@@ -9,9 +9,10 @@ import {
   User,
   X,
 } from "lucide-react";
-import { PersonRecord, SpaceRole } from "@repo/contracts";
+import { PersonRecord, SpaceRole, SseEventType } from "@repo/contracts";
 import { api } from "../../common/lib/api-client";
 import { buildOriginState } from "../../common/lib/navigation";
+import { useSSE } from "../../common/hooks/useSSE";
 import { useToast } from "../../common/context/ToastContext";
 import { useSpace } from "../../context/SpaceContext";
 import { Skeleton } from "../../common/components/ui/Skeleton";
@@ -34,11 +35,20 @@ export const ExplorePeopleView: React.FC = () => {
   const [mergeModalOpen, setMergeModalOpen] = useState(false);
   const [mergingTargetId, setMergingTargetId] = useState<string | null>(null);
   const lastSelectedIdRef = useRef<string | null>(null);
+  const sseRefreshTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setSelectedIds(new Set());
     lastSelectedIdRef.current = null;
   }, [activeSpace?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (sseRefreshTimerRef.current !== null) {
+        window.clearTimeout(sseRefreshTimerRef.current);
+      }
+    };
+  }, []);
 
   const {
     items,
@@ -60,6 +70,24 @@ export const ExplorePeopleView: React.FC = () => {
     getItemKey: (p) => p.id,
     fetchPage: ({ page, limit, search }) =>
       api.people.list({ page, limit, search, includeHidden, nonEmpty: true }),
+  });
+
+  useSSE({
+    onEvent: {
+      [SseEventType.PEOPLE_UPDATED]: (data: unknown) => {
+        const evt = data as { spaceId?: string };
+        if (evt?.spaceId && activeSpace?.id && evt.spaceId !== activeSpace.id) {
+          return;
+        }
+        if (sseRefreshTimerRef.current !== null) {
+          window.clearTimeout(sseRefreshTimerRef.current);
+        }
+        sseRefreshTimerRef.current = window.setTimeout(() => {
+          sseRefreshTimerRef.current = null;
+          reload(true);
+        }, 400);
+      },
+    },
   });
 
   const selectedPeople = useMemo(() => {

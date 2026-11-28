@@ -60,6 +60,8 @@ export function useExploreCollection<T>({
   fetchPageRef.current = fetchPage;
   const getItemKeyRef = useRef(getItemKey);
   getItemKeyRef.current = getItemKey;
+  const queryKeyRef = useRef(currentQueryKey);
+  queryKeyRef.current = currentQueryKey;
 
   const [loading, setLoading] = useState(
     !(isRestored && viewState?.queryKey === currentQueryKey),
@@ -68,12 +70,12 @@ export function useExploreCollection<T>({
   const inFlightRef = useRef(false);
 
   const loadPage = useCallback(
-    async (targetPage: number) => {
+    async (targetPage: number, silent = false) => {
       const isAppending = targetPage > 1;
       if (isAppending && inFlightRef.current) return;
       inFlightRef.current = true;
       if (isAppending) setLoadingMore(true);
-      else setLoading(true);
+      else if (!silent) setLoading(true);
 
       try {
         const res = await fetchPageRef.current({
@@ -81,6 +83,8 @@ export function useExploreCollection<T>({
           limit: pageSize,
           search: debouncedSearch || undefined,
         });
+
+        if (queryKeyRef.current !== currentQueryKey) return;
 
         setViewState((prev) => {
           if (isAppending && prev && prev.queryKey === currentQueryKey) {
@@ -111,23 +115,67 @@ export function useExploreCollection<T>({
           };
         });
       } catch {
-        toastError(errorMessage);
+        if (!silent) toastError(errorMessage);
       } finally {
         inFlightRef.current = false;
-        setLoading(false);
+        if (!silent) setLoading(false);
         setLoadingMore(false);
       }
     },
     [currentQueryKey, debouncedSearch, errorMessage, pageSize, setViewState, toastError],
   );
 
+  // Silent background revalidation across already-loaded pages so names/counts stay fresh on back navigation
+  const revalidateLoadedPages = useCallback(
+    async (maxPage: number) => {
+      const pagesToLoad = Math.max(1, maxPage);
+      try {
+        const seen = new Set<string>();
+        const merged: T[] = [];
+        let lastPagination: PaginatedItemsResponse<T>["pagination"] | null = null;
+
+        for (let p = 1; p <= pagesToLoad; p++) {
+          const res = await fetchPageRef.current({
+            page: p,
+            limit: pageSize,
+            search: debouncedSearch || undefined,
+          });
+          if (queryKeyRef.current !== currentQueryKey) return;
+          lastPagination = res.pagination;
+          for (const item of res.items) {
+            const key = getItemKeyRef.current(item);
+            if (!seen.has(key)) {
+              seen.add(key);
+              merged.push(item);
+            }
+          }
+          if (!res.pagination.hasNext) break;
+        }
+
+        if (lastPagination) {
+          setViewState({
+            items: merged,
+            page: lastPagination.page,
+            hasMore: lastPagination.hasNext,
+            total: lastPagination.total,
+            queryKey: currentQueryKey,
+          });
+        }
+      } catch {
+        // Silent background refresh should never clear restored items
+      }
+    },
+    [currentQueryKey, debouncedSearch, pageSize, setViewState],
+  );
+
   useEffect(() => {
     if (isRestored && viewStateRef.current?.queryKey === currentQueryKey) {
       setLoading(false);
+      void revalidateLoadedPages(viewStateRef.current.page);
       return;
     }
     void loadPage(1);
-  }, [currentQueryKey, isRestored, loadPage]);
+  }, [currentQueryKey, isRestored, loadPage, revalidateLoadedPages]);
 
   return {
     items: viewState?.items ?? [],
@@ -145,7 +193,13 @@ export function useExploreCollection<T>({
       }
       void loadPage((viewStateRef.current?.page ?? 1) + 1);
     },
-    reload: () => void loadPage(1),
+    reload: (silent = false) => {
+      if (silent && viewStateRef.current && viewStateRef.current.page > 1) {
+        void revalidateLoadedPages(viewStateRef.current.page);
+        return;
+      }
+      void loadPage(1, silent);
+    },
     scrollRef,
     onScroll,
   };
