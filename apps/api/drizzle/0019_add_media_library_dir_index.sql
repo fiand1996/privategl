@@ -1,0 +1,1 @@
+CREATE INDEX `idx_media_library_dir` ON `media_items` (`library_id`,`directory_path`);

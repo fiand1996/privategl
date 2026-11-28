@@ -1,0 +1,1 @@
+CREATE INDEX `idx_media_camera_make` ON `media_items` (`camera_make`);

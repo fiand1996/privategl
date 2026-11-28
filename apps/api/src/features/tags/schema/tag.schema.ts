@@ -1,0 +1,50 @@
+import { sql } from "drizzle-orm";
+import {
+  sqliteTable,
+  text,
+  integer,
+  primaryKey,
+  index,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import { spaces } from "../../spaces/schema/space.schema.js";
+import { mediaItems } from "../../photos/schema/photo.schema.js";
+
+export const tags = sqliteTable(
+  "tags",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id")
+      .notNull()
+      .references(() => spaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    index("idx_tags_space").on(table.spaceId),
+    uniqueIndex("uq_tags_space_name").on(table.spaceId, table.name),
+  ]
+);
+
+export const mediaTags = sqliteTable(
+  "media_tags",
+  {
+    mediaId: text("media_id")
+      .notNull()
+      .references(() => mediaItems.id, { onDelete: "cascade" }),
+    tagId: text("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mediaId, table.tagId] }),
+    index("idx_media_tags_tag").on(table.tagId),
+    index("idx_media_tags_tag_media").on(table.tagId, table.mediaId),
+  ]
+);
+
+export type TagDbRecord = typeof tags.$inferSelect;
+export type NewTagDbRecord = typeof tags.$inferInsert;

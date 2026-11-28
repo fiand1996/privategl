@@ -1,0 +1,61 @@
+import { headerParam, type RouteDoc } from "../../common/openapi/helpers.js";
+import {
+  BrowseFolderSchema,
+  CreateFolderSchema,
+  MoveMediaSchema,
+  UploadFolderQuerySchema,
+} from "./dto/folder.dto.js";
+
+export const folderOpenApiRoutes: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/folders/browse",
+    tag: "Folders",
+    summary: "Browse library directory tree and paginated items",
+    spaceScoped: true,
+    role: "viewer",
+    querySchema: BrowseFolderSchema,
+  },
+  {
+    method: "get",
+    path: "/folders/download-zip",
+    tag: "Folders",
+    summary: "Download folder contents recursively as a ZIP archive",
+    spaceScoped: true,
+    role: "viewer",
+    querySchema: BrowseFolderSchema,
+    responseContentType: "application/zip",
+    responseDescription: "Streamed ZIP archive",
+  },
+  {
+    method: "post",
+    path: "/folders/mkdir",
+    tag: "Folders",
+    summary: "Create a subfolder inside a library directory",
+    spaceScoped: true,
+    role: "owner",
+    status: 201,
+    bodySchema: CreateFolderSchema,
+  },
+  {
+    method: "post",
+    path: "/folders/move",
+    tag: "Folders",
+    summary: "Move media files to another library/folder on disk",
+    spaceScoped: true,
+    role: "owner",
+    bodySchema: MoveMediaSchema,
+  },
+  {
+    method: "post",
+    path: "/folders/upload",
+    tag: "Folders",
+    summary: "Upload a media file stream directly to a library folder",
+    spaceScoped: true,
+    role: "editor",
+    status: 201,
+    querySchema: UploadFolderQuerySchema,
+    params: [headerParam("X-File-Name", "Percent-encoded filename for uploaded media stream", true)],
+    binaryBodyDescription: "Raw binary file stream",
+  },
+];

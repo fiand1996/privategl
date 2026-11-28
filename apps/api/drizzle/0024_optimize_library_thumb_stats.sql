@@ -1,0 +1,1 @@
+CREATE INDEX `idx_media_space_lib_thumb` ON `media_items` (`space_id`,`library_id`,`has_thumbnail`,`is_archived`,`trashed_at`,`id`);

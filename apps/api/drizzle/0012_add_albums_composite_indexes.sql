@@ -1,0 +1,2 @@
+CREATE INDEX `idx_albums_space_type` ON `albums` (`space_id`,`album_type`);--> statement-breakpoint
+CREATE INDEX `idx_albums_space_type_dir` ON `albums` (`space_id`,`album_type`,`library_id`,`directory_path`);

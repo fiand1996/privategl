@@ -1,0 +1,89 @@
+name: privategl
+
+services:
+  privategl:
+    image: ghcr.io/fiand1996/privategl:latest
+    container_name: privategl
+    restart: unless-stopped
+    ports:
+      - "3312:3312"
+    environment:
+      - PORT=3312
+      - JWT_SECRET=${JWT_SECRET:-privategl-production-super-secret-key-change-me}
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=/app/data/app.db
+      - NODE_OPTIONS=--max-old-space-size=2048
+      # Point to privategl-ml or privategl-ml-cpu when running with --profile ml / ml-cpu:
+      # - ML_SERVICE_URL=http://privategl-ml:8000
+      # - ML_SHARED_SECRET=${ML_SHARED_SECRET:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - privategl_data:/app/data
+      - ./downloads:/downloads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3312/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Optional ML Service (NVIDIA GPU / CUDA): start with `docker compose --profile ml up -d`
+  privategl-ml:
+    image: ghcr.io/fiand1996/privategl-ml:cuda
+    container_name: privategl-ml
+    profiles: ["ml"]
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - ML_HOST=0.0.0.0
+      - ML_PORT=8000
+      - ML_DEVICE=auto
+      - ML_MODEL_DIR=/app/models
+      - ML_SHARED_SECRET=${ML_SHARED_SECRET:-}
+    volumes:
+      - privategl_ml_models:/app/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Optional ML Service (CPU-only): start with `docker compose --profile ml-cpu up -d`
+  privategl-ml-cpu:
+    image: ghcr.io/fiand1996/privategl-ml:cpu
+    container_name: privategl-ml-cpu
+    profiles: ["ml-cpu"]
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - ML_HOST=0.0.0.0
+      - ML_PORT=8000
+      - ML_DEVICE=cpu
+      - ML_MODEL_DIR=/app/models
+      - ML_SHARED_SECRET=${ML_SHARED_SECRET:-}
+    volumes:
+      - privategl_ml_models:/app/models
+
+  redis:
+    image: redis:7-alpine
+    container_name: privategl-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  privategl_data:
+  privategl_ml_models:
+  redis_data:

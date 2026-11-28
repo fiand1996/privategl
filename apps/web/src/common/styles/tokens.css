@@ -1,0 +1,297 @@
+@import "tailwindcss";
+
+@theme {
+  --spacing: 0.25rem;
+
+  --color-canvas: var(--app-canvas);
+  --color-surface: var(--app-surface);
+  --color-surface-hover: var(--app-surface-hover);
+  --color-elevated: var(--app-elevated);
+  --color-muted: var(--app-muted);
+  --color-muted-hover: var(--app-muted-hover);
+  --color-overlay: var(--app-overlay);
+
+  --color-content-primary: var(--app-content-primary);
+  --color-content-secondary: var(--app-content-secondary);
+  --color-content-muted: var(--app-content-muted);
+  --color-content-subtle: var(--app-content-subtle);
+  --color-content-inverse: var(--app-content-inverse);
+
+  --color-border-subtle: var(--app-border-subtle);
+  --color-border-default: var(--app-border-default);
+  --color-border-hover: var(--app-border-hover);
+  --color-border-strong: var(--app-border-strong);
+
+  --color-accent: var(--accent-color);
+  --color-accent-foreground: var(--accent-foreground, #ffffff);
+  --color-accent-hover: color-mix(in srgb, var(--accent-color) 86%, black);
+  --color-accent-subtle: color-mix(
+    in srgb,
+    var(--accent-color) 18%,
+    transparent
+  );
+  --color-accent-border: color-mix(
+    in srgb,
+    var(--accent-color) 36%,
+    transparent
+  );
+  --color-accent-glow: color-mix(in srgb, var(--accent-color) 28%, transparent);
+
+  --color-success: var(--app-success);
+  --color-success-hover: var(--app-success-hover);
+  --color-success-subtle: var(--app-success-subtle);
+  --color-success-border: var(--app-success-border);
+
+  --color-warning: var(--app-warning);
+  --color-warning-hover: var(--app-warning-hover);
+  --color-warning-subtle: var(--app-warning-subtle);
+  --color-warning-border: var(--app-warning-border);
+
+  --color-danger: var(--app-danger);
+  --color-danger-hover: var(--app-danger-hover);
+  --color-danger-subtle: var(--app-danger-subtle);
+  --color-danger-border: var(--app-danger-border);
+
+  --color-info: var(--app-info);
+  --color-info-hover: var(--app-info-hover);
+  --color-info-subtle: var(--app-info-subtle);
+  --color-info-border: var(--app-info-border);
+}
+
+:root {
+  color-scheme: dark;
+  /* Dark Mode Primary Accent */
+  --accent-color: #adcbfa;
+  --accent-foreground: #0d1b36;
+
+  /* Obsidian Dark Palette */
+  --app-canvas: #000000;
+  --app-surface: #121214;
+  --app-surface-hover: #1c1c20;
+  --app-elevated: #1e1e22;
+  --app-muted: #242429;
+  --app-muted-hover: #2e2e35;
+  --app-overlay: rgb(0 0 0 / 78%);
+
+  --app-content-primary: #f5f5f7;
+  --app-content-secondary: #dfdfe7;
+  --app-content-muted: #8e8e98;
+  --app-content-subtle: #52525b;
+  --app-content-inverse: #000000;
+
+  --app-border-subtle: rgb(255 255 255 / 5%);
+  --app-border-default: rgb(255 255 255 / 9%);
+  --app-border-hover: rgb(255 255 255 / 16%);
+  --app-border-strong: rgb(255 255 255 / 26%);
+
+  --app-success: #34d399;
+  --app-success-hover: #10b981;
+  --app-success-subtle: rgb(52 211 153 / 12%);
+  --app-success-border: rgb(52 211 153 / 24%);
+  --app-warning: #fbbf24;
+  --app-warning-hover: #f59e0b;
+  --app-warning-subtle: rgb(251 191 36 / 12%);
+  --app-warning-border: rgb(251 191 36 / 24%);
+  --app-danger: #f87171;
+  --app-danger-hover: #ef4444;
+  --app-danger-subtle: rgb(248 113 113 / 12%);
+  --app-danger-border: rgb(248 113 113 / 24%);
+  --app-info: #60a5fa;
+  --app-info-hover: #3b82f6;
+  --app-info-subtle: rgb(96 165 250 / 12%);
+  --app-info-border: rgb(96 165 250 / 24%);
+
+  --spacing: 0.25rem;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  /* Light Mode Primary Accent */
+  --accent-color: #4250af;
+  --accent-foreground: #ffffff;
+  /* Crisp White + Soft Periwinkle Light Palette */
+  --app-canvas: #ffffff;
+  --app-surface: #f6f8fc;
+  --app-surface-hover: #edf1f8;
+  --app-elevated: #ffffff;
+  --app-muted: #eef2f9;
+  --app-muted-hover: #e2e8f4;
+  --app-overlay: rgb(15 23 42 / 42%);
+
+  --app-content-primary: #18181b;
+  --app-content-secondary: #4b5563;
+  --app-content-muted: #6b7280;
+  --app-content-subtle: #9ca3af;
+  --app-content-inverse: #ffffff;
+
+  --app-border-subtle: rgb(15 23 42 / 5%);
+  --app-border-default: rgb(15 23 42 / 9%);
+  --app-border-hover: rgb(15 23 42 / 16%);
+  --app-border-strong: rgb(15 23 42 / 26%);
+
+  --app-success-subtle: rgb(5 150 105 / 10%);
+  --app-success-border: rgb(5 150 105 / 22%);
+  --app-success: #059669;
+  --app-success-hover: #047857;
+  --app-warning-subtle: rgb(217 119 6 / 10%);
+  --app-warning-border: rgb(217 119 6 / 22%);
+  --app-warning: #d97706;
+  --app-warning-hover: #b45309;
+  --app-danger-subtle: rgb(225 29 72 / 9%);
+  --app-danger-border: rgb(225 29 72 / 20%);
+  --app-danger: #e11d48;
+  --app-danger-hover: #be123c;
+  --app-info-subtle: rgb(37 99 235 / 9%);
+  --app-info-border: rgb(37 99 235 / 20%);
+  --app-info: #2563eb;
+  --app-info-hover: #1d4ed8;
+}
+
+:root[data-theme="system"] {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    color-scheme: light;
+    --accent-color: #4250af;
+    --accent-foreground: #ffffff;
+    --app-canvas: #ffffff;
+    --app-surface: #f6f8fc;
+    --app-surface-hover: #edf1f8;
+    --app-elevated: #ffffff;
+    --app-muted: #eef2f9;
+    --app-muted-hover: #e2e8f4;
+    --app-overlay: rgb(15 23 42 / 42%);
+    --app-content-primary: #18181b;
+    --app-content-secondary: #4b5563;
+    --app-content-muted: #6b7280;
+    --app-content-subtle: #9ca3af;
+    --app-content-inverse: #ffffff;
+    --app-border-subtle: rgb(15 23 42 / 5%);
+    --app-border-default: rgb(15 23 42 / 9%);
+    --app-border-hover: rgb(15 23 42 / 16%);
+    --app-border-strong: rgb(15 23 42 / 26%);
+    --app-success-subtle: rgb(5 150 105 / 10%);
+    --app-success-border: rgb(5 150 105 / 22%);
+    --app-warning-subtle: rgb(217 119 6 / 10%);
+    --app-warning-border: rgb(217 119 6 / 22%);
+    --app-danger-subtle: rgb(225 29 72 / 9%);
+    --app-danger-border: rgb(225 29 72 / 20%);
+    --app-info-subtle: rgb(37 99 235 / 9%);
+    --app-info-border: rgb(37 99 235 / 20%);
+    --app-success: #059669;
+    --app-success-hover: #047857;
+    --app-warning: #d97706;
+    --app-warning-hover: #b45309;
+    --app-danger: #e11d48;
+    --app-danger-hover: #be123c;
+    --app-info: #2563eb;
+    --app-info-hover: #1d4ed8;
+  }
+}
+
+:root[data-density="compact"] {
+  --spacing: 0.22rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.auth-backdrop {
+  background-image:
+    radial-gradient(
+      ellipse at 18% 12%,
+      var(--color-accent-subtle),
+      transparent 38%
+    ),
+    radial-gradient(
+      ellipse at 85% 88%,
+      var(--color-info-subtle),
+      transparent 34%
+    );
+}
+
+.auth-grid {
+  background-image:
+    linear-gradient(var(--app-border-subtle) 1px, transparent 1px),
+    linear-gradient(90deg, var(--app-border-subtle) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: linear-gradient(to bottom, black, transparent 85%);
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--color-canvas);
+  color: var(--color-content-primary);
+  font-family:
+    "Inter",
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  letter-spacing: -0.011em;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  transition:
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
+::selection {
+  color: var(--accent-foreground);
+  background: var(--accent-color);
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-hover);
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-border-strong);
+  background-clip: padding-box;
+}

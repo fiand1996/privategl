@@ -1,0 +1,1 @@
+CREATE INDEX `idx_people_space_hidden` ON `people` (`space_id`,`is_hidden`,`id`,`name`);

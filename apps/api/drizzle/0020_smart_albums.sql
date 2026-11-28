@@ -1,0 +1,1 @@
+ALTER TABLE `albums` ADD `smart_query_json` text;

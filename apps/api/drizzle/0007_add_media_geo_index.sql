@@ -1,0 +1,1 @@
+CREATE INDEX `idx_media_space_geo` ON `media_items` (`space_id`,`latitude`,`longitude`);

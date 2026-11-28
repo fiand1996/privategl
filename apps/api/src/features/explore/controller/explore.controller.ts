@@ -1,0 +1,91 @@
+import type { Request, Response, NextFunction } from "express";
+import { SpaceScopedRequest } from "../../../common/middleware/space.middleware.js";
+import { ExploreService } from "../service/explore.service.js";
+import { ExploreListQuerySchema } from "../dto/explore.dto.js";
+
+export class ExploreController {
+  public static async getSummary(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.getSummary(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async listPlaces(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const query = ExploreListQuerySchema.parse(req.query);
+      const data = await ExploreService.listPlaces(spaceId, query);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async getDuplicates(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.getDuplicates(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async getNearDuplicates(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.getNearDuplicates(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async backfillHashes(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.backfillMissingHashes(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async backfillPlaces(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.backfillMissingPlaces(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+}

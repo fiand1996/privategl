@@ -1,0 +1,15 @@
+.DS_Store
+node_modules
+.turbo
+*.log
+dist
+dist-ssr
+*.local
+.env
+.cache
+apps/api/data/
+server/dist
+public/dist
+/downloads/
+apps/api/downloads/
+extensions_store

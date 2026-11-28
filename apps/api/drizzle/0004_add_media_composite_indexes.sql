@@ -1,0 +1,2 @@
+CREATE INDEX `idx_media_dir_active` ON `media_items` (`directory_path`,`is_archived`,`trashed_at`);--> statement-breakpoint
+CREATE INDEX `idx_media_active_taken` ON `media_items` (`is_archived`,`trashed_at`,`taken_at`);
