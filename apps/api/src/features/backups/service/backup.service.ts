@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, rename, stat, unlink } from "node:fs/promises";
-import { basename, dirname, resolve, sep } from "node:path";
+import { basename, resolve, sep } from "node:path";
 import type {
   DatabaseBackupListResponse,
   DatabaseBackupRecord,
@@ -33,11 +33,7 @@ export class BackupService {
   private static isBackingUp = false;
 
   static resolveBackupDir(): string {
-    const dbPath = resolveDatabaseFilePath();
-    if (dbPath !== ":memory:") {
-      return resolve(dirname(dbPath), "backups");
-    }
-    return resolveDataDir("data/backups");
+    return resolveDataDir("backups");
   }
 
   private static async resolveSafeBackupPath(

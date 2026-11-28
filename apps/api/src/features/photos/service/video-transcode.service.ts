@@ -8,7 +8,7 @@ import { VideoProbeMetadata, VideoThumbnailService } from "./video-thumbnail.ser
 
 const log = createScopedLogger("VideoTranscodeService");
 
-const VIDEO_CACHE_DIR = resolveDataDir("data/video-cache");
+const VIDEO_CACHE_DIR = resolveDataDir("video-cache");
 const MAX_CONCURRENT_TRANSCODES = 2;
 
 const NATIVE_MP4_EXTENSIONS = new Set([".mp4", ".m4v"]);
