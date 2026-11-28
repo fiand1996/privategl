@@ -154,6 +154,7 @@ export class PeopleService {
       })
       .run();
 
+    sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
     return this.getById(id, spaceId);
   }
 
@@ -190,6 +191,7 @@ export class PeopleService {
     if (updates.name) {
       SearchIndexService.syncByPersonId(id);
     }
+    sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
     return this.getById(id, spaceId);
   }
 
@@ -234,6 +236,7 @@ export class PeopleService {
     );
     await FaceClusteringService.recomputePersonCentroid(spaceId, targetPersonId);
 
+    sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
     return this.getById(targetPersonId, spaceId);
   }
 
@@ -284,6 +287,7 @@ export class PeopleService {
       personName = p?.name || null;
     }
     SearchIndexService.syncMediaIds([mediaId]);
+    sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
 
     return {
       id: faceId,

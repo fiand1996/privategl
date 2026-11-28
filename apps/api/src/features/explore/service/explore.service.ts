@@ -84,6 +84,7 @@ const EXPLORE_SUMMARY_CACHE_TTL_MS = 5 * 60_000;
 
 export class ExploreService {
   private static pendingSummaries = new Map<string, Promise<ExploreSummaryResponse>>();
+  private static summaryEpochs = new Map<string, number>();
   private static summaryCache = new Map<
     string,
     { data: ExploreSummaryResponse; expiresAt: number }
@@ -113,11 +114,18 @@ export class ExploreService {
 
   public static invalidateSummaryCache(spaceId?: string, includeNear = true): void {
     if (spaceId) {
+      this.summaryEpochs.set(spaceId, (this.summaryEpochs.get(spaceId) ?? 0) + 1);
       this.summaryCache.delete(spaceId);
       if (includeNear) {
         this.nearDuplicatesCache.delete(spaceId);
       }
     } else {
+      for (const key of this.summaryCache.keys()) {
+        this.summaryEpochs.set(key, (this.summaryEpochs.get(key) ?? 0) + 1);
+      }
+      for (const key of this.pendingSummaries.keys()) {
+        this.summaryEpochs.set(key, (this.summaryEpochs.get(key) ?? 0) + 1);
+      }
       this.summaryCache.clear();
       if (includeNear) {
         this.nearDuplicatesCache.clear();
@@ -135,12 +143,15 @@ export class ExploreService {
     const existing = this.pendingSummaries.get(spaceId);
     if (existing) return existing;
 
+    const startEpoch = this.summaryEpochs.get(spaceId) ?? 0;
     const task = this.computeSummary(spaceId)
       .then((data) => {
-        this.summaryCache.set(spaceId, {
-          data,
-          expiresAt: Date.now() + EXPLORE_SUMMARY_CACHE_TTL_MS,
-        });
+        if ((this.summaryEpochs.get(spaceId) ?? 0) === startEpoch) {
+          this.summaryCache.set(spaceId, {
+            data,
+            expiresAt: Date.now() + EXPLORE_SUMMARY_CACHE_TTL_MS,
+          });
+        }
         return data;
       })
       .finally(() => {

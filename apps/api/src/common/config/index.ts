@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 function readEnv(key: string): string | undefined {
   const raw = process.env[key];
@@ -137,6 +137,16 @@ export const CONFIG = {
   FAL_IMAGE_MODEL: readEnv("FAL_IMAGE_MODEL") ?? "fal-ai/flux-pro/kontext",
 };
 
+export function resolveDataRootDir(): string {
+  const explicit = readEnv("DATA_DIR");
+  if (explicit) return resolve(explicit);
+  if (CONFIG.DATABASE_URL !== ":memory:") {
+    return dirname(resolve(CONFIG.DATABASE_URL));
+  }
+  return resolve(process.cwd(), "data");
+}
+
 export function resolveDataDir(relPath: string): string {
-  return resolve(process.cwd(), relPath);
+  const normalized = relPath.replace(/^data(?:[\\/]+|$)/, "");
+  return normalized ? resolve(resolveDataRootDir(), normalized) : resolveDataRootDir();
 }

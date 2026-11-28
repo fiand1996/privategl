@@ -97,6 +97,7 @@ export const HoverMediaPreview: React.FC<HoverMediaPreviewProps> = ({
         src={api.photos.getThumbnailUrl(item.id, thumbnailSize, item.updatedAt)}
         alt={item.title || item.filename}
         loading="lazy"
+        decoding="async"
         className={className}
       />
 

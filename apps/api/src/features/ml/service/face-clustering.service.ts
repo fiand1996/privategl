@@ -9,6 +9,7 @@ import { people, mediaFaces } from "../../people/schema/people.schema.js";
 import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.schema.js";
 import { ThumbnailService } from "../../photos/service/thumbnail.service.js";
 import { SearchIndexService } from "../../photos/service/search-index.service.js";
+import { resolveDataDir } from "../../../common/config/index.js";
 import { BoundingBox, DetectionSource, MlClusterFacesResponse } from "@repo/contracts";
 import {
   bufferToFloat32,
@@ -17,7 +18,7 @@ import {
   computeNormalizedCentroid,
 } from "../../../common/utils/vector.utils.js";
 
-const AVATAR_CACHE_DIR = resolve(process.cwd(), "data", "avatars");
+const AVATAR_CACHE_DIR = resolveDataDir("avatars");
 const FACE_ASSIGN_THRESHOLD = 0.58;
 const FACE_CLUSTER_THRESHOLD = 0.6;
 const MIN_AUTO_CLUSTER_FACES = 2;

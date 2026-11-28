@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../../../common/db/index.js";
 import { mediaItems } from "../schema/photo.schema.js";
 import { VideoThumbnailService } from "./video-thumbnail.service.js";
+import { resolveDataDir } from "../../../common/config/index.js";
 import { createScopedLogger } from "../../../common/logger/index.js";
 import { RAW_EXTENSIONS } from "../../../common/constants/media.constants.js";
 import { withTimeout } from "../../../common/utils/async.utils.js";
@@ -18,7 +19,7 @@ const log = createScopedLogger("ThumbnailService");
 sharp.concurrency(1);
 sharp.cache({ memory: 80, files: 16, items: 64 });
 
-const DEFAULT_THUMBNAIL_DIR = resolve(process.cwd(), "data", "thumbnails");
+const DEFAULT_THUMBNAIL_DIR = resolveDataDir("thumbnails");
 
 export type ThumbnailSize = "small" | "medium" | "large";
 
