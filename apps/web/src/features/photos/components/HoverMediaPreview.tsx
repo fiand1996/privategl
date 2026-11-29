@@ -195,8 +195,8 @@ export const MediaTypeBadge: React.FC<MediaTypeBadgeProps> = ({
 
   const containerClass =
     variant === "folder"
-      ? "pointer-events-none absolute bottom-2 right-2 z-10 flex items-center gap-1 rounded-full bg-canvas/85 px-2 py-0.5 text-[10px] font-semibold text-content-primary backdrop-blur-xs"
-      : "pointer-events-none absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1 rounded bg-overlay/85 px-1.5 py-0.5 text-[10px] font-medium text-content-primary backdrop-blur-xs";
+      ? "pointer-events-none absolute bottom-2 right-2 z-10 flex items-center gap-1 rounded-full bg-media-badge px-2 py-0.5 text-[10px] font-semibold text-media-badge-foreground backdrop-blur-xs"
+      : "pointer-events-none absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1 rounded bg-media-badge px-1.5 py-0.5 text-[10px] font-medium text-media-badge-foreground backdrop-blur-xs";
 
   return (
     <div className={containerClass}>
