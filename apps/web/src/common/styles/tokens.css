@@ -10,6 +10,8 @@
   --color-muted: var(--app-muted);
   --color-muted-hover: var(--app-muted-hover);
   --color-overlay: var(--app-overlay);
+  --color-media-badge: var(--app-media-badge);
+  --color-media-badge-foreground: var(--app-media-badge-foreground);
 
   --color-content-primary: var(--app-content-primary);
   --color-content-secondary: var(--app-content-secondary);
@@ -72,6 +74,8 @@
   --app-muted: #242429;
   --app-muted-hover: #2e2e35;
   --app-overlay: rgb(0 0 0 / 78%);
+  --app-media-badge: rgb(0 0 0 / 72%);
+  --app-media-badge-foreground: #ffffff;
 
   --app-content-primary: #f5f5f7;
   --app-content-secondary: #dfdfe7;
@@ -117,6 +121,8 @@
   --app-muted: #eef2f9;
   --app-muted-hover: #e2e8f4;
   --app-overlay: rgb(15 23 42 / 42%);
+  --app-media-badge: rgb(15 23 42 / 72%);
+  --app-media-badge-foreground: #ffffff;
 
   --app-content-primary: #18181b;
   --app-content-secondary: #4b5563;
@@ -163,6 +169,8 @@
     --app-muted: #eef2f9;
     --app-muted-hover: #e2e8f4;
     --app-overlay: rgb(15 23 42 / 42%);
+    --app-media-badge: rgb(15 23 42 / 72%);
+    --app-media-badge-foreground: #ffffff;
     --app-content-primary: #18181b;
     --app-content-secondary: #4b5563;
     --app-content-muted: #6b7280;
