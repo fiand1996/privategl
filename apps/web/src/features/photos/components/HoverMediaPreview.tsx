@@ -3,6 +3,30 @@ import { Play } from "lucide-react";
 import { MediaItemRecord, MediaType } from "@repo/contracts";
 import { api } from "../../../common/lib/api-client";
 
+const RAW_MIME_TYPES = new Set([
+  "image/x-adobe-dng",
+  "image/x-canon-cr2",
+  "image/x-canon-cr3",
+  "image/x-nikon-nef",
+  "image/x-sony-arw",
+  "image/x-panasonic-rw2",
+  "image/x-olympus-orf",
+  "image/x-pentax-pef",
+  "image/x-fuji-raf",
+]);
+
+const RAW_FILE_EXTENSIONS = [
+  ".cr2",
+  ".cr3",
+  ".nef",
+  ".arw",
+  ".dng",
+  ".rw2",
+  ".orf",
+  ".pef",
+  ".raf",
+];
+
 export function isAnimatedImage(
   item: Pick<MediaItemRecord, "mimeType" | "filename"> & { isAnimated?: boolean }
 ): boolean {
@@ -11,6 +35,15 @@ export function isAnimatedImage(
     item.mimeType.toLowerCase() === "image/gif" ||
     item.filename.toLowerCase().endsWith(".gif")
   );
+}
+
+export function isRawImage(
+  item: Pick<MediaItemRecord, "mimeType" | "filename">
+): boolean {
+  const mime = item.mimeType.toLowerCase();
+  if (RAW_MIME_TYPES.has(mime)) return true;
+  const lowerName = item.filename.toLowerCase();
+  return RAW_FILE_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
 }
 
 export function formatMediaDuration(seconds: number | null): string | null {
@@ -143,27 +176,31 @@ export const MediaTypeBadge: React.FC<MediaTypeBadgeProps> = ({
 }) => {
   const isVideo = item.mediaType === MediaType.VIDEO;
   const isAnimated = !isVideo && isAnimatedImage(item);
+  const isRaw = !isVideo && !isAnimated && isRawImage(item);
 
-  if (!isVideo && !isAnimated) return null;
+  if (!isVideo && !isAnimated && !isRaw) return null;
 
   const duration = isVideo ? formatMediaDuration(item.durationSeconds) : null;
   const isGif =
     item.mimeType.toLowerCase() === "image/gif" ||
     item.filename.toLowerCase().endsWith(".gif");
-  const label = isVideo ? duration ?? "Video" : isGif ? "GIF" : "ANIM";
+  const label = isVideo
+    ? duration ?? "Video"
+    : isGif
+      ? "GIF"
+      : isAnimated
+        ? "ANIM"
+        : "RAW";
+  const showPlayIcon = isVideo || isAnimated;
 
-  if (variant === "folder") {
-    return (
-      <div className="pointer-events-none absolute bottom-2 right-2 z-10 flex items-center gap-1 rounded-full bg-canvas/85 px-2 py-0.5 text-[10px] font-semibold text-content-primary backdrop-blur-xs">
-        <Play className="h-2.5 w-2.5 fill-current" />
-        <span>{label}</span>
-      </div>
-    );
-  }
+  const containerClass =
+    variant === "folder"
+      ? "pointer-events-none absolute bottom-2 right-2 z-10 flex items-center gap-1 rounded-full bg-canvas/85 px-2 py-0.5 text-[10px] font-semibold text-content-primary backdrop-blur-xs"
+      : "pointer-events-none absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1 rounded bg-overlay/85 px-1.5 py-0.5 text-[10px] font-medium text-content-primary backdrop-blur-xs";
 
   return (
-    <div className="pointer-events-none absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1 rounded bg-overlay/85 px-1.5 py-0.5 text-[10px] font-medium text-content-primary backdrop-blur-xs">
-      <Play className="h-2.5 w-2.5 fill-current" />
+    <div className={containerClass}>
+      {showPlayIcon && <Play className="h-2.5 w-2.5 fill-current" />}
       <span>{label}</span>
     </div>
   );
