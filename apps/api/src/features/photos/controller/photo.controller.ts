@@ -1,17 +1,22 @@
 import type { Request, Response, NextFunction } from "express";
+import type { AuthenticatedRequest } from "../../../common/middleware/auth.middleware.js";
 import { SpaceScopedRequest } from "../../../common/middleware/space.middleware.js";
 import { PhotoService } from "../service/photo.service.js";
 import { PhotoEditService } from "../service/photo-edit.service.js";
+import { ImageEditProviderService } from "../service/prompt-edit-providers.js";
 import { ZipDownloadService } from "../service/zip-download.service.js";
 import {
   AiEditPreviewSchema,
   BulkUpdatePhotosSchema,
+  CreateImageEditProviderSchema,
   DeleteMediaSchema,
   DownloadPhotosZipSchema,
   EditPhotoSchema,
   QueryGearFilterOptionsSchema,
   QueryMapClustersSchema,
   QueryPhotosSchema,
+  TestImageEditProviderSchema,
+  UpdateImageEditProviderSchema,
   UpdateSinglePhotoSchema,
 } from "../dto/photo.dto.js";
 
@@ -228,6 +233,77 @@ export class PhotoController {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
       const data = await PhotoService.emptyTrash(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async listEditProviders(
+    _req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const data = ImageEditProviderService.listProviders();
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async createEditProvider(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { userId } = (req as AuthenticatedRequest).user;
+      const input = CreateImageEditProviderSchema.parse(req.body ?? {});
+      const data = ImageEditProviderService.createProvider(input, userId);
+      res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async updateEditProvider(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const id = String(req.params.id);
+      const input = UpdateImageEditProviderSchema.parse(req.body ?? {});
+      const data = ImageEditProviderService.updateProvider(id, input);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async deleteEditProvider(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const id = String(req.params.id);
+      ImageEditProviderService.deleteProvider(id);
+      res.json({ success: true, data: { deleted: true } });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async testEditProvider(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const input = TestImageEditProviderSchema.parse(req.body ?? {});
+      const data = await ImageEditProviderService.testProvider(input);
       res.json({ success: true, data });
     } catch (err) {
       next(err);

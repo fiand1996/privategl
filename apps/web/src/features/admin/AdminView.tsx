@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   Sliders,
   Users,
+  Wand2,
 } from "lucide-react";
 import React from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
@@ -14,9 +15,16 @@ import { DashboardView } from "../dashboard/DashboardView";
 import { UsersView } from "../users/UsersView";
 import { AssistantProvidersPanel } from "./AssistantProvidersPanel";
 import { DatabaseBackupsPanel } from "./DatabaseBackupsPanel";
+import { ImageEditProvidersPanel } from "./ImageEditProvidersPanel";
 import { ServerSettingsPanel } from "./ServerSettingsPanel";
 
-type AdminTab = "health" | "users" | "settings" | "assistant" | "backups";
+type AdminTab =
+  | "health"
+  | "users"
+  | "settings"
+  | "assistant"
+  | "image-edit"
+  | "backups";
 
 export const AdminView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -35,6 +43,7 @@ export const AdminView: React.FC = () => {
     rawTab === "users" ||
     rawTab === "settings" ||
     rawTab === "assistant" ||
+    rawTab === "image-edit" ||
     rawTab === "backups"
       ? rawTab
       : "health";
@@ -63,6 +72,11 @@ export const AdminView: React.FC = () => {
       id: "assistant",
       label: "AI Assistant",
       icon: Bot,
+    },
+    {
+      id: "image-edit",
+      label: "Image Edit AI",
+      icon: Wand2,
     },
     {
       id: "backups",
@@ -121,6 +135,7 @@ export const AdminView: React.FC = () => {
         {currentTab === "users" && <UsersView />}
         {currentTab === "settings" && <ServerSettingsPanel />}
         {currentTab === "assistant" && <AssistantProvidersPanel />}
+        {currentTab === "image-edit" && <ImageEditProvidersPanel />}
         {currentTab === "backups" && <DatabaseBackupsPanel />}
       </div>
     </div>
