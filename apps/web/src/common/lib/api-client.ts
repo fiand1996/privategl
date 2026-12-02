@@ -81,6 +81,7 @@ import type {
   QueryUsersInput,
   RegenerateThumbnailsResult,
   RegisterInput,
+  ReleaseUpdateStatus,
   SingleUpdateMediaInput,
   SpaceAssistantPolicy,
   SpaceRecord,
@@ -277,6 +278,10 @@ export const api = {
 
   health: {
     check: () => api.get<HealthCheckResult>("/health"),
+    checkUpdate: (refresh = false) =>
+      api.get<ReleaseUpdateStatus>(
+        refresh ? "/health/update?refresh=true" : "/health/update",
+      ),
   },
 
   settings: {

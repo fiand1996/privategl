@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   resumeInterruptedScansOnBoot: true,
   mlEnabled: false,
   mlAutoProcess: false,
+  checkUpdatesEnabled: true,
 };
 
 function parseClampedInt(
@@ -86,6 +87,9 @@ export class SettingsService {
       mlAutoProcess: map.has("mlAutoProcess")
         ? map.get("mlAutoProcess") === "true"
         : DEFAULT_SETTINGS.mlAutoProcess,
+      checkUpdatesEnabled: map.has("checkUpdatesEnabled")
+        ? map.get("checkUpdatesEnabled") === "true"
+        : DEFAULT_SETTINGS.checkUpdatesEnabled,
     };
   }
 
@@ -155,6 +159,8 @@ export class SettingsService {
       upsert("mlEnabled", String(input.mlEnabled));
     if (input.mlAutoProcess !== undefined)
       upsert("mlAutoProcess", String(input.mlAutoProcess));
+    if (input.checkUpdatesEnabled !== undefined)
+      upsert("checkUpdatesEnabled", String(input.checkUpdatesEnabled));
 
     if (
       input.autoScanIntervalMinutes !== undefined ||

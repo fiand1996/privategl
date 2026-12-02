@@ -1,11 +1,15 @@
 import {
   CleanupThumbnailsResult,
   MlEngineStatusResponse,
+  normalizeSemverString,
+  ReleaseUpdateStatus,
   UserRole,
 } from "@repo/contracts";
 import {
+  ArrowUpRight,
   Clock,
   Cpu,
+  Globe,
   Layers,
   Pause,
   Play,
@@ -76,6 +80,10 @@ export const ServerSettingsPanel: React.FC = () => {
   const [thumbnailConcurrency, setThumbnailConcurrency] = useState(2);
   const [resumeInterruptedScansOnBoot, setResumeInterruptedScansOnBoot] =
     useState(true);
+  const [checkUpdatesEnabled, setCheckUpdatesEnabled] = useState(true);
+  const [updateStatus, setUpdateStatus] =
+    useState<ReleaseUpdateStatus | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const loadMlStatus = async (forceRefresh = false) => {
     try {
@@ -83,6 +91,15 @@ export const ServerSettingsPanel: React.FC = () => {
       setMlStatus(st);
     } catch {
       setMlStatus(null);
+    }
+  };
+
+  const loadUpdateStatus = async (forceRefresh = false) => {
+    try {
+      const status = await api.health.checkUpdate(forceRefresh);
+      setUpdateStatus(status);
+    } catch {
+      // Silent offline fallback
     }
   };
 
@@ -103,10 +120,12 @@ export const ServerSettingsPanel: React.FC = () => {
           );
           setMlEnabled(Boolean(s.mlEnabled));
           setMlAutoProcess(Boolean(s.mlAutoProcess));
+          setCheckUpdatesEnabled(s.checkUpdatesEnabled ?? true);
         }
       })
       .catch(() => {});
     void loadMlStatus();
+    void loadUpdateStatus(false);
     return () => {
       active = false;
     };
@@ -145,6 +164,7 @@ export const ServerSettingsPanel: React.FC = () => {
         resumeInterruptedScansOnBoot,
         mlEnabled,
         mlAutoProcess,
+        checkUpdatesEnabled,
       });
       setTrashRetentionDays(updated.trashRetentionDays);
       setAutoScanIntervalMinutes(updated.autoScanIntervalMinutes);
@@ -155,7 +175,9 @@ export const ServerSettingsPanel: React.FC = () => {
       setResumeInterruptedScansOnBoot(updated.resumeInterruptedScansOnBoot);
       setMlEnabled(Boolean(updated.mlEnabled));
       setMlAutoProcess(Boolean(updated.mlAutoProcess));
+      setCheckUpdatesEnabled(updated.checkUpdatesEnabled ?? true);
       await loadMlStatus();
+      await loadUpdateStatus(false);
       toastSuccess("Server configuration updated successfully");
     } catch {
       toastError("Failed to save server configuration");
@@ -810,6 +832,140 @@ export const ServerSettingsPanel: React.FC = () => {
             )}
           </div>
         )}
+      </Card>
+
+      {/* Section 5: System Updates (GitHub Releases) */}
+      <Card className="p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-info-subtle text-info flex items-center justify-center">
+              <Globe className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-content-primary">
+                Release Update Notifications
+              </h3>
+              <p className="text-xs text-content-muted">
+                Periodically check GitHub Releases and notify administrators when
+                a newer PrivateGL version is available
+              </p>
+            </div>
+          </div>
+          <Badge
+            variant={
+              updateStatus?.hasUpdate
+                ? "info"
+                : checkUpdatesEnabled
+                  ? "success"
+                  : "outline"
+            }
+          >
+            {updateStatus?.hasUpdate && updateStatus.latestVersion
+              ? `v${normalizeSemverString(updateStatus.latestVersion)} Available`
+              : checkUpdatesEnabled
+                ? "Enabled"
+                : "Disabled"}
+          </Badge>
+        </div>
+
+        <div className="space-y-3 text-xs">
+          <label className="inline-flex items-center gap-2 cursor-pointer select-none text-content-primary">
+            <input
+              type="checkbox"
+              checked={checkUpdatesEnabled}
+              onChange={(e) => setCheckUpdatesEnabled(e.target.checked)}
+              className="rounded border-border-default bg-canvas text-accent focus:ring-accent"
+            />
+            <span>
+              Check GitHub Releases automatically for new versions (Admins only)
+            </span>
+          </label>
+
+          {updateStatus && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-border-subtle bg-canvas p-3">
+              <div>
+                <span className="text-content-muted block">Running Version</span>
+                <span className="font-mono font-semibold text-content-primary">
+                  v{normalizeSemverString(updateStatus.currentVersion)}
+                </span>
+              </div>
+              <div>
+                <span className="text-content-muted block">Latest GitHub</span>
+                <span className="font-mono font-semibold text-content-primary">
+                  {updateStatus.latestVersion
+                    ? `v${normalizeSemverString(updateStatus.latestVersion)}`
+                    : updateStatus.enabled
+                      ? "Unavailable"
+                      : "Disabled"}
+                </span>
+              </div>
+              <div>
+                <span className="text-content-muted block">Last Checked</span>
+                <span className="font-mono font-semibold text-content-primary">
+                  {updateStatus.checkedAt
+                    ? new Date(updateStatus.checkedAt).toLocaleString()
+                    : "Not checked yet"}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!checkUpdatesEnabled || checkingUpdate}
+              onClick={async () => {
+                setCheckingUpdate(true);
+                try {
+                  const res = await api.health.checkUpdate(true);
+                  setUpdateStatus(res);
+                  if (!res.enabled) {
+                    toastSuccess(
+                      "Save settings first to enable update checking",
+                    );
+                  } else if (res.hasUpdate && res.latestVersion) {
+                    toastSuccess(
+                      `New release v${normalizeSemverString(res.latestVersion)} available`,
+                    );
+                  } else if (res.latestVersion) {
+                    toastSuccess("PrivateGL is up to date");
+                  } else {
+                    toastError(
+                      "Could not reach GitHub Releases (offline or rate-limited)",
+                    );
+                  }
+                } catch {
+                  toastError("Failed to check for updates");
+                } finally {
+                  setCheckingUpdate(false);
+                }
+              }}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`}
+              />
+              <span>{checkingUpdate ? "Checking..." : "Check Now"}</span>
+            </Button>
+
+            {updateStatus?.hasUpdate && updateStatus.releaseUrl && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() =>
+                  window.open(
+                    updateStatus.releaseUrl as string,
+                    "_blank",
+                    "noopener,noreferrer",
+                  )
+                }
+              >
+                <span>Open Release</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        </div>
       </Card>
     </div>
   );

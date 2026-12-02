@@ -43,6 +43,8 @@ COPY --from=deps /app/apps ./apps
 COPY --from=deps /app/packages ./packages
 COPY . .
 
+ARG APP_VERSION=0.0.0
+ENV APP_VERSION=$APP_VERSION
 ENV NODE_ENV=production
 
 RUN pnpm build
