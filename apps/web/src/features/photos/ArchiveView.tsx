@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Archive } from "lucide-react";
 import { api } from "../../common/lib/api-client";
 import { useToast } from "../../common/context/ToastContext";
+import { useSpace } from "../../context/SpaceContext";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { EmptyState } from "../../common/components/ui/EmptyState";
@@ -16,8 +17,10 @@ import {
   MediaSelectionBar,
   mergeTimelineGroups,
   removeMediaIdsFromGroups,
+  replaceMediaItemsInGroups,
   triggerSelectedZipDownload,
 } from "./components/MediaSelectionBar";
+import { useMediaSseSync } from "./hooks/useMediaSseSync";
 import {
   MediaItemRecord,
   MediaTimelineGroup,
@@ -35,6 +38,7 @@ interface ArchiveViewState {
 
 export const ArchiveView: React.FC = () => {
   const { error: toastError, info: toastInfo, success: toastSuccess } = useToast();
+  const { activeSpace } = useSpace();
 
   const {
     state: viewState,
@@ -109,6 +113,22 @@ export const ArchiveView: React.FC = () => {
       setLoading(false);
     }
   }, [isRestored, loadArchive]);
+
+  useMediaSseSync({
+    activeSpaceId: activeSpace?.id,
+    items: allPhotos,
+    viewMode: "archive",
+    onPatchItems: (updatedItems) => {
+      setGroups((prev) => replaceMediaItemsInGroups(prev, updatedItems));
+    },
+    onRemoveIds: (ids) => {
+      setGroups((prev) => removeMediaIdsFromGroups(prev, ids));
+      setTotalItems((n) => Math.max(0, n - ids.size));
+    },
+    onReload: () => {
+      void loadArchive(undefined, true);
+    },
+  });
 
   const handleContainerScroll = (e: React.UIEvent<HTMLDivElement>) => {
     onScroll(e);
@@ -273,6 +293,7 @@ export const ArchiveView: React.FC = () => {
 
       <MediaSelectionBar
         selectedCount={selectedIds.size}
+        selectedItems={allPhotos.filter((p) => selectedIds.has(p.id))}
         totalLoadedCount={allPhotos.length}
         mode="archive"
         busy={actionBusy}

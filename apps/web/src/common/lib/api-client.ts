@@ -17,6 +17,14 @@ import type {
   AppSettings,
   AssignExistingFaceInput,
   AssignFaceInput,
+  AssistantChatInput,
+  AssistantConfirmActionInput,
+  AssistantConfirmActionResult,
+  AssistantConversationDetailResponse,
+  AssistantConversationRecord,
+  AssistantProviderConfig,
+  AssistantStatusResponse,
+  AssistantStreamEvent,
   AuthSetupStatus,
   AuthTokenResult,
   AuthUser,
@@ -26,6 +34,7 @@ import type {
   CleanupThumbnailsResult,
   CreateApiKeyInput,
   CreateApiKeyResult,
+  CreateAssistantProviderInput,
   CreateFolderInput,
   CreateLibraryInput,
   CreatePersonInput,
@@ -71,11 +80,15 @@ import type {
   RegenerateThumbnailsResult,
   RegisterInput,
   SingleUpdateMediaInput,
+  SpaceAssistantPolicy,
   SpaceRecord,
   SseEventType,
   TagRecord,
+  TestAssistantProviderInput,
+  TestAssistantProviderResult,
   TriggerScanInput,
   UnassignedFaceRecord,
+  UpdateAssistantProviderInput,
   UpdateLibraryInput,
   UpdatePersonInput,
   UpdateProfileInput,
@@ -674,5 +687,121 @@ export const api = {
     unloadVram: () => api.post<{ unloaded: boolean }>("/ml/unload"),
     searchByRegion: (input: MlSearchByRegionRequest) =>
       api.post<MediaTimelineResponse>("/ml/search-region", input),
+  },
+
+  assistant: {
+    getStatus: () => api.get<AssistantStatusResponse>("/assistant/status"),
+    getSpacePolicy: (spaceId?: string) =>
+      request<SpaceAssistantPolicy>("/assistant/policy", {
+        method: "GET",
+        ...(spaceId ? { headers: { "X-Space-Id": spaceId } } : {}),
+      }),
+    updateSpacePolicy: (
+      input: Partial<SpaceAssistantPolicy>,
+      spaceId?: string,
+    ) =>
+      request<SpaceAssistantPolicy>("/assistant/policy", {
+        method: "PATCH",
+        body: JSON.stringify(input),
+        ...(spaceId ? { headers: { "X-Space-Id": spaceId } } : {}),
+      }),
+    listProviders: () =>
+      api.get<AssistantProviderConfig[]>("/assistant/providers"),
+    createProvider: (input: CreateAssistantProviderInput) =>
+      api.post<AssistantProviderConfig>("/assistant/providers", input),
+    updateProvider: (id: string, input: UpdateAssistantProviderInput) =>
+      api.patch<AssistantProviderConfig>(`/assistant/providers/${id}`, input),
+    deleteProvider: (id: string) =>
+      api.delete<{ deleted: boolean }>(`/assistant/providers/${id}`),
+    testProvider: (input: TestAssistantProviderInput) =>
+      api.post<TestAssistantProviderResult>("/assistant/providers/test", input),
+    listConversations: () =>
+      api.get<AssistantConversationRecord[]>("/assistant/conversations"),
+    getConversation: (id: string) =>
+      api.get<AssistantConversationDetailResponse>(
+        `/assistant/conversations/${id}`,
+      ),
+    deleteConversation: (id: string) =>
+      api.delete<{ deleted: boolean }>(`/assistant/conversations/${id}`),
+    confirmAction: (input: AssistantConfirmActionInput) =>
+      api.post<AssistantConfirmActionResult>(
+        "/assistant/actions/confirm",
+        input,
+      ),
+    streamChat: async (
+      input: AssistantChatInput,
+      options: {
+        onEvent: (event: AssistantStreamEvent) => void;
+        signal?: AbortSignal;
+      },
+    ): Promise<void> => {
+      const token = getStoredToken();
+      const spaceId = getStoredSpaceId();
+      const headers = new Headers({
+        "Content-Type": "application/json",
+      });
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      if (spaceId) headers.set("X-Space-Id", spaceId);
+
+      const res = await fetch(`${API_BASE}/assistant/chat`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(input),
+        signal: options.signal,
+      });
+
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as ApiResponse<unknown>;
+        const err = json.error || {
+          code: "REQUEST_FAILED",
+          message: res.statusText || "Assistant request failed",
+        };
+        throw new ApiError(err.code, err.message, res.status, err.details);
+      }
+
+      if (!res.body) {
+        throw new ApiError("EMPTY_STREAM", "Assistant stream returned empty body", 500);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      const emitFrame = (frame: string) => {
+        const dataLines = frame
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart());
+        if (dataLines.length === 0) return;
+        const rawJson = dataLines.join("\n");
+        try {
+          const parsed = JSON.parse(rawJson) as AssistantStreamEvent;
+          options.onEvent(parsed);
+        } catch {
+          // Ignore malformed SSE chunk
+        }
+      };
+
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() ?? "";
+
+          for (const frame of frames) {
+            emitFrame(frame);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          emitFrame(buffer);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    },
   },
 };

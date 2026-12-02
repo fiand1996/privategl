@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./common/components/layout/AppLayout";
+import { AssistantDrawerProvider } from "./context/AssistantDrawerContext";
 import { useAuth } from "./context/AuthContext";
 import { useSpace } from "./context/SpaceContext";
 
@@ -33,6 +34,7 @@ const FoldersView = lazyView(() => import("./features/folders/FoldersView"), "Fo
 const SpacesView = lazyView(() => import("./features/spaces/SpacesView"), "SpacesView");
 const LibrariesView = lazyView(() => import("./features/libraries/LibrariesView"), "LibrariesView");
 const SettingsView = lazyView(() => import("./features/settings/SettingsView"), "SettingsView");
+const AssistantView = lazyView(() => import("./features/assistant/AssistantView"), "AssistantView");
 const ArchiveView = lazyView(() => import("./features/photos/ArchiveView"), "ArchiveView");
 const TrashView = lazyView(() => import("./features/photos/TrashView"), "TrashView");
 const AdminView = lazyView(() => import("./features/admin/AdminView"), "AdminView");
@@ -70,7 +72,8 @@ export const App: React.FC = () => {
 
   return (
     <BrowserRouter>
-      <Suspense fallback={<FullScreenLoader />}>
+      <AssistantDrawerProvider>
+        <Suspense fallback={<FullScreenLoader />}>
         <Routes>
           {/* Dedicated Full-Width Search Experience (No Sidebar) */}
           <Route
@@ -101,6 +104,9 @@ export const App: React.FC = () => {
 
             {/* Folders Filesystem View */}
             <Route path="/folders" element={<FoldersView />} />
+
+            {/* AI Assistant */}
+            <Route path="/assistant" element={<AssistantView />} />
 
             {/* Dedicated Space Management & Libraries Routes */}
             <Route path="/spaces" element={<SpacesView />} />
@@ -134,7 +140,8 @@ export const App: React.FC = () => {
             <Route path="*" element={<Navigate to="/photos" replace />} />
           </Route>
         </Routes>
-      </Suspense>
+        </Suspense>
+      </AssistantDrawerProvider>
     </BrowserRouter>
   );
 };

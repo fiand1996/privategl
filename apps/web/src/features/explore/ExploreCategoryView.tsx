@@ -519,6 +519,7 @@ export const ExploreCategoryView: React.FC = () => {
       {/* Floating Selection Bar */}
       <MediaSelectionBar
         selectedCount={selectedIds.size}
+        selectedItems={allPhotos.filter((p) => selectedIds.has(p.id))}
         totalLoadedCount={allPhotos.length}
         mode="library"
         busy={bulkBusy}

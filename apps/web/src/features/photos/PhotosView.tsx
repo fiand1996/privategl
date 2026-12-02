@@ -4,7 +4,6 @@ import {
   MediaType,
   MlReindexModule,
   SpaceRole,
-  SseEventType,
 } from "@repo/contracts";
 import {
   Heart,
@@ -35,7 +34,7 @@ import {
 } from "./components/MediaDateGroupHeader";
 import { useToast } from "../../common/context/ToastContext";
 import { executeMlReindex } from "./utils/ml-reindex";
-import { useSSE } from "../../common/hooks/useSSE";
+import { useMediaSseSync } from "./hooks/useMediaSseSync";
 import { api, getStoredSpaceId } from "../../common/lib/api-client";
 import { useSpace } from "../../context/SpaceContext";
 import { LightboxModal } from "./LightboxModal";
@@ -53,6 +52,7 @@ import {
   MediaSelectionBar,
   mergeTimelineGroups,
   removeMediaIdsFromGroups,
+  replaceMediaItemsInGroups,
   triggerSelectedZipDownload,
 } from "./components/MediaSelectionBar";
 
@@ -244,21 +244,6 @@ export const PhotosView: React.FC = () => {
     loadTimeline();
   }, [currentFilterKey, loadTimeline]);
 
-  // SSE real-time listener for silent revalidation
-  useSSE({
-    onEvent: {
-      [SseEventType.SCAN_COMPLETED]: () => {
-        loadTimeline(undefined, true);
-      },
-      [SseEventType.MEDIA_SCANNED]: () => {
-        loadTimeline(undefined, true);
-      },
-      [SseEventType.MEDIA_UPDATED]: () => {
-        loadTimeline(undefined, true);
-      },
-    },
-  });
-
   const groupEndIndexMap = useMemo(() => {
     const map = new Map<string, number>();
     let running = 0;
@@ -446,6 +431,41 @@ export const PhotosView: React.FC = () => {
       return nextCount;
     });
   }, []);
+
+  useMediaSseSync({
+    activeSpaceId: currentSpaceId,
+    items: allPhotos,
+    viewMode: "library",
+    listenScanEvents: true,
+    onPatchItems: (updatedItems) => {
+      const filteredOutIds: string[] = [];
+      const matchingItems: MediaItemRecord[] = [];
+      for (const item of updatedItems) {
+        if (
+          (favoriteOnly && !item.isFavorite) ||
+          (minRating !== null && item.rating < minRating)
+        ) {
+          filteredOutIds.push(item.id);
+        } else {
+          matchingItems.push(item);
+        }
+      }
+      if (filteredOutIds.length > 0) {
+        removeIdsFromView(filteredOutIds);
+      }
+      if (matchingItems.length > 0) {
+        setGroups((prev) => {
+          const next = replaceMediaItemsInGroups(prev, matchingItems);
+          if (timelineCache) timelineCache.groups = next;
+          return next;
+        });
+      }
+    },
+    onRemoveIds: (ids) => removeIdsFromView(Array.from(ids)),
+    onReload: () => {
+      void loadTimeline(undefined, true);
+    },
+  });
 
   const handleBulkArchive = async () => {
     if (selectedIds.size === 0 || bulkBusy) return;
@@ -858,6 +878,7 @@ export const PhotosView: React.FC = () => {
       {/* Floating Bottom Selection Actions Pill */}
       <MediaSelectionBar
         selectedCount={selectedIds.size}
+        selectedItems={allPhotos.filter((p) => selectedIds.has(p.id))}
         totalLoadedCount={allPhotos.length}
         mode="library"
         busy={bulkBusy}

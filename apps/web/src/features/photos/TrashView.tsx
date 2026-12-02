@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Trash2, Clock, Settings } from "lucide-react";
 import { api } from "../../common/lib/api-client";
 import { useToast } from "../../common/context/ToastContext";
+import { useSpace } from "../../context/SpaceContext";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { EmptyState } from "../../common/components/ui/EmptyState";
@@ -18,7 +19,9 @@ import {
   MediaSelectionBar,
   mergeTimelineGroups,
   removeMediaIdsFromGroups,
+  replaceMediaItemsInGroups,
 } from "./components/MediaSelectionBar";
+import { useMediaSseSync } from "./hooks/useMediaSseSync";
 import {
   MediaItemRecord,
   MediaTimelineGroup,
@@ -43,6 +46,7 @@ interface TrashViewState {
 export const TrashView: React.FC = () => {
   const navigate = useNavigate();
   const { error: toastError, success: toastSuccess } = useToast();
+  const { activeSpace } = useSpace();
 
   const {
     state: viewState,
@@ -125,6 +129,22 @@ export const TrashView: React.FC = () => {
       setLoading(false);
     }
   }, [isRestored, loadTrash]);
+
+  useMediaSseSync({
+    activeSpaceId: activeSpace?.id,
+    items: allPhotos,
+    viewMode: "trash",
+    onPatchItems: (updatedItems) => {
+      setGroups((prev) => replaceMediaItemsInGroups(prev, updatedItems));
+    },
+    onRemoveIds: (ids) => {
+      setGroups((prev) => removeMediaIdsFromGroups(prev, ids));
+      setTotalItems((n) => Math.max(0, n - ids.size));
+    },
+    onReload: () => {
+      void loadTrash(undefined, true);
+    },
+  });
 
   const handleContainerScroll = (e: React.UIEvent<HTMLDivElement>) => {
     onScroll(e);

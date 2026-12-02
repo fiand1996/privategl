@@ -51,6 +51,9 @@ import {
   SmartAlbumRule,
   DetectionSource,
   SseEventType,
+  MediaUpdatedReason,
+  type MediaUpdatedSseData,
+  type MediaDeletedSseData,
 } from "@repo/contracts";
 import { sseManager } from "../../../common/sse/sse-manager.js";
 import {
@@ -1447,15 +1450,24 @@ export class PhotoService {
       }
     });
 
-    if (input.takenAt) {
-      sseManager.broadcast(SseEventType.MEDIA_UPDATED, { id, spaceId });
-    } else if (
-      typeof input.isFavorite === "boolean" ||
-      typeof input.isArchived === "boolean" ||
-      typeof input.isTrashed === "boolean" ||
-      typeof input.rating === "number"
-    ) {
-      sseManager.notifySpaceMutation(spaceId);
+    const updatedReasons: MediaUpdatedReason[] = [];
+    if (input.takenAt) updatedReasons.push(MediaUpdatedReason.TAKEN_AT);
+    if (typeof input.title !== "undefined" || typeof input.description !== "undefined") {
+      updatedReasons.push(MediaUpdatedReason.METADATA);
+    }
+    if (typeof input.isFavorite === "boolean") updatedReasons.push(MediaUpdatedReason.FAVORITE);
+    if (typeof input.isArchived === "boolean") updatedReasons.push(MediaUpdatedReason.ARCHIVE);
+    if (typeof input.isTrashed === "boolean") updatedReasons.push(MediaUpdatedReason.TRASH);
+    if (typeof input.rating === "number") updatedReasons.push(MediaUpdatedReason.RATING);
+    if (Array.isArray(input.tagIds)) updatedReasons.push(MediaUpdatedReason.TAGS);
+
+    if (updatedReasons.length > 0) {
+      sseManager.broadcast<MediaUpdatedSseData>(SseEventType.MEDIA_UPDATED, {
+        spaceId,
+        id,
+        mediaIds: [id],
+        reasons: updatedReasons,
+      });
     }
     if (Array.isArray(input.tagIds)) {
       sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId });
@@ -1639,18 +1651,39 @@ export class PhotoService {
       }
     });
 
-    if (input.takenAt) {
-      sseManager.broadcast(SseEventType.MEDIA_UPDATED, { spaceId });
-    } else if (
-      typeof input.isFavorite === "boolean" ||
-      typeof input.isArchived === "boolean" ||
-      typeof input.isTrashed === "boolean" ||
-      typeof input.rating === "number"
-    ) {
-      sseManager.notifySpaceMutation(spaceId);
+    const hasTagChange = Boolean(
+      (input.tagsToAdd && input.tagsToAdd.length > 0) ||
+        (input.tagsToRemove && input.tagsToRemove.length > 0)
+    );
+    const hasPeopleChange = Boolean(
+      (input.peopleToAdd && input.peopleToAdd.length > 0) ||
+        (input.peopleToRemove && input.peopleToRemove.length > 0)
+    );
+    const updatedReasons: MediaUpdatedReason[] = [];
+    if (input.takenAt) updatedReasons.push(MediaUpdatedReason.TAKEN_AT);
+    if (typeof input.title !== "undefined" || typeof input.description !== "undefined") {
+      updatedReasons.push(MediaUpdatedReason.METADATA);
     }
-    if ((input.tagsToAdd && input.tagsToAdd.length > 0) || (input.tagsToRemove && input.tagsToRemove.length > 0)) {
+    if (typeof input.isFavorite === "boolean") updatedReasons.push(MediaUpdatedReason.FAVORITE);
+    if (typeof input.isArchived === "boolean") updatedReasons.push(MediaUpdatedReason.ARCHIVE);
+    if (typeof input.isTrashed === "boolean") updatedReasons.push(MediaUpdatedReason.TRASH);
+    if (typeof input.rating === "number") updatedReasons.push(MediaUpdatedReason.RATING);
+    if (hasTagChange) updatedReasons.push(MediaUpdatedReason.TAGS);
+    if (hasPeopleChange) updatedReasons.push(MediaUpdatedReason.PEOPLE);
+
+    const sseMediaIds = ownedIds.length <= 200 ? ownedIds : undefined;
+    if (updatedReasons.length > 0) {
+      sseManager.broadcast<MediaUpdatedSseData>(SseEventType.MEDIA_UPDATED, {
+        spaceId,
+        mediaIds: sseMediaIds,
+        reasons: updatedReasons,
+      });
+    }
+    if (hasTagChange) {
       sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId });
+    }
+    if (hasPeopleChange) {
+      sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
     }
 
     if (
@@ -1813,7 +1846,10 @@ export class PhotoService {
     );
 
     if (deletedIds.length > 0) {
-      sseManager.notifySpaceMutation(spaceId);
+      sseManager.broadcast<MediaDeletedSseData>(SseEventType.MEDIA_DELETED, {
+        spaceId,
+        mediaIds: deletedIds.length <= 200 ? deletedIds : undefined,
+      });
     }
 
     return {

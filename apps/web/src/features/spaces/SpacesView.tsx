@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { SpaceMlPreset, SpaceRecord, SpaceRole } from "@repo/contracts";
 import {
+  Bot,
   CheckCircle2,
   FolderSync,
   HardDrive,
@@ -26,6 +27,7 @@ import {
 import { useToast } from "../../common/context/ToastContext";
 import { useSpace } from "../../context/SpaceContext";
 import { SpaceFormModal } from "./components/SpaceFormModal";
+import { SpaceAssistantPolicyModal } from "./components/SpaceAssistantPolicyModal";
 
 export const SpacesView: React.FC = () => {
   const navigate = useNavigate();
@@ -42,6 +44,7 @@ export const SpacesView: React.FC = () => {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingSpace, setEditingSpace] = useState<SpaceRecord | null>(null);
+  const [policySpace, setPolicySpace] = useState<SpaceRecord | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SpaceRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -204,6 +207,14 @@ export const SpacesView: React.FC = () => {
                         )}
                         <button
                           type="button"
+                          onClick={() => setPolicySpace(space)}
+                          className="p-1.5 rounded-lg text-content-muted hover:text-accent hover:bg-surface-hover transition-colors cursor-pointer"
+                          title="AI Assistant Policy"
+                        >
+                          <Bot className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEditModal(space)}
                           className="p-1.5 rounded-lg text-content-muted hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer"
                           title="Edit Space"
@@ -326,6 +337,14 @@ export const SpacesView: React.FC = () => {
         editingSpace={editingSpace}
         onCreateSpace={createSpace}
         onUpdateSpace={updateSpace}
+      />
+
+      {/* Space AI Assistant Policy Modal */}
+      <SpaceAssistantPolicyModal
+        isOpen={Boolean(policySpace)}
+        spaceId={policySpace?.id ?? null}
+        spaceName={policySpace?.name}
+        onClose={() => setPolicySpace(null)}
       />
 
       {/* Delete Confirmation */}

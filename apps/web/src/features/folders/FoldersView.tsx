@@ -1321,6 +1321,7 @@ export const FoldersView: React.FC = () => {
       {/* Floating Bulk Selection Actions Pill */}
       <MediaSelectionBar
         selectedCount={selectedIds.size}
+        selectedItems={visibleMedia.filter((m) => selectedIds.has(m.id))}
         totalLoadedCount={visibleMedia.length}
         mode="library"
         busy={bulkBusy}
