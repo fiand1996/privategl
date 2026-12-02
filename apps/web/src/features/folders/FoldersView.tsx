@@ -1,46 +1,14 @@
 import {
   FolderBrowseResponse,
   FolderSortOption,
-  FolderSubdirectory,
   LibraryRecord,
   MediaItemRecord,
-  MediaType,
 } from "@repo/contracts";
-import {
-  Archive,
-  ArrowUp,
-  Check,
-  CheckSquare,
-  ChevronRight,
-  Download,
-  Folder,
-  FolderInput,
-  FolderOpen,
-  FolderPlus,
-  HardDrive,
-  Heart,
-  LayoutGrid,
-  List,
-  Play,
-  Search,
-  Square,
-  Star,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { FolderOpen, Search } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "../../common/components/ui/Button";
 import { EmptyState } from "../../common/components/ui/EmptyState";
-import { Input } from "../../common/components/ui/Input";
-import { Modal } from "../../common/components/ui/Modal";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useToast } from "../../common/context/ToastContext";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
@@ -51,63 +19,28 @@ import {
   BulkMetadataMode,
   BulkTagsAndDateModal,
 } from "../photos/components/BulkTagsAndDateModal";
-import { LightboxModal } from "../photos/LightboxModal";
-import {
-  HoverMediaPreview,
-  MediaTypeBadge,
-  isAnimatedImage,
-  useHoverPlay,
-} from "../photos/components/HoverMediaPreview";
 import {
   MediaSelectionBar,
   triggerSelectedZipDownload,
 } from "../photos/components/MediaSelectionBar";
 import { useMediaBulkActions } from "../photos/hooks/useMediaBulkActions";
+import { LightboxModal } from "../photos/LightboxModal";
+import { FolderExplorerHeader } from "./components/FolderExplorerHeader";
+import { FolderGridTile, FolderMediaGridCard } from "./components/FolderGridCards";
+import { FolderListTable } from "./components/FolderListTable";
+import {
+  CreateFolderModal,
+  FolderDropOverlay,
+  FolderUploadQueuePanel,
+} from "./components/FolderUploadPanel";
 import { MoveToFolderModal } from "./components/MoveToFolderModal";
-
-type ViewMode = "grid" | "list";
-
-const VIEW_MODE_STORAGE_KEY = "privategl:folders:viewMode";
-
-interface FoldersViewCache {
-  queryKey: string;
-  sort?: FolderSortOption;
-  query?: string;
-  data: FolderBrowseResponse;
-}
-
-function getInitialViewMode(): ViewMode {
-  try {
-    const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-    if (saved === "list" || saved === "grid") return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return "grid";
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = bytes / 1024;
-  let unitIdx = 0;
-  while (value >= 1024 && unitIdx < units.length - 1) {
-    value /= 1024;
-    unitIdx++;
-  }
-  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIdx]}`;
-}
-
-function formatShortDate(iso: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
+import {
+  FOLDER_VIEW_MODE_STORAGE_KEY,
+  FolderUploadQueueItem,
+  FolderViewMode,
+  FoldersViewCache,
+  getInitialFolderViewMode,
+} from "./utils/folderFormatters";
 
 export const FoldersView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -136,7 +69,7 @@ export const FoldersView: React.FC = () => {
   );
 
   // File Manager toolbar state (server-backed sort + debounced search)
-  const [viewMode, setViewMode] = useState<ViewMode>(getInitialViewMode);
+  const [viewMode, setViewMode] = useState<FolderViewMode>(getInitialFolderViewMode);
   const [sortOption, setSortOption] = useState<FolderSortOption>(() =>
     canRestoreCurrentNav && restoredState?.sort
       ? restoredState.sort
@@ -183,25 +116,17 @@ export const FoldersView: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
-  const [uploadItems, setUploadItems] = useState<
-    {
-      id: string;
-      filename: string;
-      progress: number;
-      status: "uploading" | "done" | "error";
-      error?: string;
-    }[]
-  >([]);
+  const [uploadItems, setUploadItems] = useState<FolderUploadQueueItem[]>([]);
 
   // Lightbox
   const [lightboxPhoto, setLightboxPhoto] = useState<MediaItemRecord | null>(
     null,
   );
 
-  const handleChangeViewMode = (mode: ViewMode) => {
+  const handleChangeViewMode = (mode: FolderViewMode) => {
     setViewMode(mode);
     try {
-      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+      localStorage.setItem(FOLDER_VIEW_MODE_STORAGE_KEY, mode);
     } catch {
       // ignore storage errors
     }
@@ -741,7 +666,7 @@ export const FoldersView: React.FC = () => {
         toastError(`${failCount} file(s) failed to upload`);
       }
     },
-    [navKey, sortOption, debouncedQuery, loadFolder, toastSuccess, toastError],
+    [activeLibraryId, urlPath, navKey, sortOption, debouncedQuery, loadFolder, toastSuccess, toastError],
   );
 
   if (loadingLibs) {
@@ -770,6 +695,7 @@ export const FoldersView: React.FC = () => {
   const breadcrumbs = browseData?.breadcrumbs || [];
   const totalVisible = visibleFolders.length + visibleMedia.length;
   const totalMediaCount = browseData?.totalMedia ?? visibleMedia.length;
+  const currentFolderName = breadcrumbs[breadcrumbs.length - 1]?.name || "this folder";
 
   return (
     <div
@@ -815,221 +741,34 @@ export const FoldersView: React.FC = () => {
         }}
       />
 
-      {isDraggingFiles && (
-        <div className="pointer-events-none fixed inset-4 z-40 flex items-center justify-center rounded-3xl border-2 border-dashed border-accent bg-canvas/85 backdrop-blur-md">
-          <div className="flex flex-col items-center gap-2 text-center px-6">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-accent-subtle text-accent">
-              <Upload className="h-6 w-6" />
-            </div>
-            <p className="text-sm font-semibold text-content-primary">
-              Drop files to upload to{" "}
-              {breadcrumbs[breadcrumbs.length - 1]?.name || "this folder"}
-            </p>
-            <p className="text-xs text-content-muted">
-              Supports Photos, Videos, and Camera RAW formats
-            </p>
-          </div>
-        </div>
-      )}
+      <FolderDropOverlay visible={isDraggingFiles} folderName={currentFolderName} />
 
-      {/* Explorer Header & Address Bar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-3 sm:p-4">
-        {/* Top bar: Up button + Breadcrumbs + Library Selector */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={breadcrumbs.length <= 1}
-            onClick={handleUpLevel}
-            title="Up one folder"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-canvas text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <ArrowUp className="h-4 w-4" />
-          </button>
-
-          {/* Address Breadcrumb Trail */}
-          <nav
-            aria-label="Folder breadcrumbs"
-            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-xl border border-border-subtle bg-canvas px-3 py-1.5 text-xs"
-          >
-            {breadcrumbs.map((crumb, idx) => {
-              const isLast = idx === breadcrumbs.length - 1;
-              return (
-                <React.Fragment key={crumb.path || "__root__"}>
-                  {idx > 0 && (
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-content-subtle" />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigatePath(crumb.path)}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 transition-colors cursor-pointer ${
-                      isLast
-                        ? "bg-elevated text-content-primary font-semibold"
-                        : "text-content-muted hover:text-content-primary hover:bg-surface-hover"
-                    }`}
-                  >
-                    {idx === 0 && <HardDrive className="h-3.5 w-3.5 text-accent" />}
-                    <span>{crumb.name}</span>
-                  </button>
-                </React.Fragment>
-              );
-            })}
-          </nav>
-
-          {/* Library Switcher */}
-          {libraries.length > 1 && (
-            <select
-              value={activeLibraryId}
-              onChange={(e) => handleSelectLibrary(e.target.value)}
-              aria-label="Select library"
-              className="h-9 rounded-xl border border-border-default bg-canvas px-3 text-xs font-medium text-content-primary focus:outline-none focus:ring-2 focus:ring-accent"
-            >
-              {libraries.map((lib) => (
-                <option key={lib.id} value={lib.id}>
-                  {lib.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {/* Controls row: Counts + Select All + Filter + Sort + Grid/List */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-border-subtle">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-content-muted px-1">
-              {visibleFolders.length} folder{visibleFolders.length === 1 ? "" : "s"} ·{" "}
-              {totalMediaCount.toLocaleString()} file{totalMediaCount === 1 ? "" : "s"}
-            </span>
-
-            {visibleMedia.length > 0 && (
-              <button
-                type="button"
-                onClick={toggleSelectAllMedia}
-                className="flex items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer"
-                title={
-                  allVisibleMediaSelected
-                    ? "Deselect all files in this folder"
-                    : "Select all files in this folder"
-                }
-              >
-                {allVisibleMediaSelected ? (
-                  <CheckSquare className="h-3.5 w-3.5 text-accent" />
-                ) : (
-                  <Square className="h-3.5 w-3.5 text-content-muted" />
-                )}
-                <span>
-                  {allVisibleMediaSelected
-                    ? "Deselect All"
-                    : `Select All (${visibleMedia.length})`}
-                </span>
-              </button>
-            )}
-
-            {selectedIds.size > 0 && (
-              <span className="text-[11px] text-content-subtle hidden sm:inline">
-                Tip: Hold Shift + Click to select a range
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Download Current Folder as ZIP */}
-            {activeLibraryId && (visibleFolders.length > 0 || visibleMedia.length > 0) && (
-              <a
-                href={api.folders.getDownloadZipUrl(activeLibraryId, urlPath || undefined)}
-                download
-                title="Download all media in this folder (and subfolders) as ZIP"
-                className="flex h-8 items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5 text-accent" />
-                <span className="hidden md:inline">Download ZIP</span>
-              </a>
-            )}
-
-            {/* New Folder */}
-            <button
-              type="button"
-              onClick={() => {
-                setNewFolderName("");
-                setMkdirOpen(true);
-              }}
-              title="Create new folder"
-              className="flex h-8 items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer"
-            >
-              <FolderPlus className="h-3.5 w-3.5 text-accent" />
-              <span className="hidden md:inline">New Folder</span>
-            </button>
-
-            {/* Upload Files */}
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="Upload photos or videos into this folder"
-              className="flex h-8 items-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-semibold text-accent-foreground hover:opacity-90 transition-opacity cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>Upload</span>
-            </button>
-
-            {/* Inline Folder Filter */}
-            <div className="w-44 sm:w-56">
-              <Input
-                placeholder="Filter this folder..."
-                value={filterText}
-                onChange={(e) => setFilterText(e.target.value)}
-                leftIcon={<Search className="h-3.5 w-3.5" />}
-                className="h-8 py-1 text-xs"
-              />
-            </div>
-
-            {/* Sort Selector */}
-            <select
-              value={sortOption}
-              onChange={(e) => setSortOption(e.target.value as FolderSortOption)}
-              aria-label="Sort folder contents"
-              className="h-8 rounded-xl border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-content-secondary focus:outline-none focus:ring-2 focus:ring-accent"
-            >
-              <option value={FolderSortOption.NAME_ASC}>Name (A–Z)</option>
-              <option value={FolderSortOption.NAME_DESC}>Name (Z–A)</option>
-              <option value={FolderSortOption.NEWEST}>Newest first</option>
-              <option value={FolderSortOption.LARGEST}>Largest first</option>
-            </select>
-
-            {/* Grid / List View Switcher */}
-            <div
-              role="group"
-              aria-label="View mode"
-              className="flex items-center rounded-xl border border-border-subtle bg-canvas p-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => handleChangeViewMode("grid")}
-                title="Grid View"
-                className={`flex h-7 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer ${
-                  viewMode === "grid"
-                    ? "bg-elevated text-content-primary shadow-xs"
-                    : "text-content-muted hover:text-content-primary"
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Grid</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeViewMode("list")}
-                title="List View"
-                className={`flex h-7 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer ${
-                  viewMode === "list"
-                    ? "bg-elevated text-content-primary shadow-xs"
-                    : "text-content-muted hover:text-content-primary"
-                }`}
-              >
-                <List className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">List</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <FolderExplorerHeader
+        breadcrumbs={breadcrumbs}
+        libraries={libraries}
+        activeLibraryId={activeLibraryId}
+        urlPath={urlPath}
+        folderCount={visibleFolders.length}
+        mediaCount={visibleMedia.length}
+        totalMediaCount={totalMediaCount}
+        selectedCount={selectedIds.size}
+        allVisibleMediaSelected={allVisibleMediaSelected}
+        filterText={filterText}
+        sortOption={sortOption}
+        viewMode={viewMode}
+        onUpLevel={handleUpLevel}
+        onNavigatePath={handleNavigatePath}
+        onSelectLibrary={handleSelectLibrary}
+        onToggleSelectAllMedia={toggleSelectAllMedia}
+        onOpenNewFolder={() => {
+          setNewFolderName("");
+          setMkdirOpen(true);
+        }}
+        onTriggerUpload={() => fileInputRef.current?.click()}
+        onFilterTextChange={setFilterText}
+        onSortChange={setSortOption}
+        onChangeViewMode={handleChangeViewMode}
+      />
 
       {/* Main Unified File Manager Body */}
       {loadingBrowse && !browseData ? (
@@ -1053,7 +792,6 @@ export const FoldersView: React.FC = () => {
           />
         )
       ) : viewMode === "grid" ? (
-        /* Unified Explorer Grid: Folders first, seamlessly followed by Media Files */
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3">
           {visibleFolders.map((folder) => (
             <FolderGridTile
@@ -1081,207 +819,19 @@ export const FoldersView: React.FC = () => {
           ))}
         </div>
       ) : (
-        /* Unified Explorer List / Details View */
-        <div className="overflow-x-auto rounded-2xl border border-border-subtle bg-surface">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-border-subtle bg-canvas/60 text-[11px] font-semibold uppercase tracking-wider text-content-muted">
-                <th className="w-10 px-3 py-2.5 text-center">
-                  {visibleMedia.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={toggleSelectAllMedia}
-                      aria-label="Toggle select all files"
-                      className="inline-flex h-5 w-5 items-center justify-center rounded border border-border-default bg-surface text-content-primary cursor-pointer"
-                    >
-                      {allVisibleMediaSelected && (
-                        <Check className="h-3.5 w-3.5 text-accent" />
-                      )}
-                    </button>
-                  )}
-                </th>
-                <th className="px-3 py-2.5">Name</th>
-                <th className="hidden md:table-cell px-3 py-2.5">Details</th>
-                <th className="hidden sm:table-cell px-3 py-2.5 w-24">Size</th>
-                <th className="hidden lg:table-cell px-3 py-2.5 w-32">Date</th>
-                <th className="px-3 py-2.5 text-right w-28">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle text-xs">
-              {visibleFolders.map((folder) => (
-                <tr
-                  key={folder.path}
-                  onClick={() => handleNavigatePath(folder.path)}
-                  className="group hover:bg-surface-hover transition-colors cursor-pointer"
-                >
-                  <td className="px-3 py-2.5 text-center text-content-subtle">
-                    —
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-border-subtle bg-accent-subtle flex items-center justify-center text-accent">
-                        {folder.coverMediaId ? (
-                          <>
-                            <img
-                              src={api.photos.getThumbnailUrl(
-                                folder.coverMediaId,
-                                "small",
-                              )}
-                              alt={folder.name}
-                              loading="lazy"
-                              className="h-full w-full object-cover"
-                            />
-                            <span className="absolute bottom-0.5 right-0.5 rounded bg-canvas/85 p-0.5 text-accent">
-                              <Folder className="h-2.5 w-2.5 fill-current" />
-                            </span>
-                          </>
-                        ) : (
-                          <Folder className="h-4.5 w-4.5" />
-                        )}
-                      </div>
-                      <span className="truncate font-semibold text-content-primary group-hover:text-accent transition-colors">
-                        {folder.name}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="hidden md:table-cell px-3 py-2.5 text-content-muted">
-                    Folder · {folder.itemCount} item{folder.itemCount === 1 ? "" : "s"}
-                  </td>
-                  <td className="hidden sm:table-cell px-3 py-2.5 text-content-subtle">
-                    —
-                  </td>
-                  <td className="hidden lg:table-cell px-3 py-2.5 text-content-subtle">
-                    —
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-content-muted group-hover:text-accent">
-                      Open
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </span>
-                  </td>
-                </tr>
-              ))}
-
-              {visibleMedia.map((item) => {
-                const isSelected = selectedIds.has(item.id);
-                return (
-                  <tr
-                    key={item.id}
-                    onClick={(e) =>
-                      applyMediaSelection(
-                        item.id,
-                        e.shiftKey,
-                        e.metaKey || e.ctrlKey,
-                      )
-                    }
-                    className={`group transition-colors cursor-pointer ${
-                      isSelected ? "bg-accent-subtle/60" : "hover:bg-surface-hover"
-                    }`}
-                  >
-                    <td
-                      className="px-3 py-2 text-center"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        applyMediaSelection(item.id, e.shiftKey, true);
-                      }}
-                    >
-                      <span
-                        className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
-                          isSelected
-                            ? "border-accent bg-accent text-accent-foreground"
-                            : "border-border-default bg-canvas text-transparent group-hover:border-border-hover"
-                        }`}
-                      >
-                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 max-w-xs sm:max-w-md">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-border-subtle bg-muted">
-                          <img
-                            src={api.photos.getThumbnailUrl(item.id, "small", item.updatedAt)}
-                            alt={item.filename}
-                            loading="lazy"
-                            className="h-full w-full object-cover"
-                          />
-                          {item.mediaType === MediaType.VIDEO && (
-                            <span className="absolute inset-0 flex items-center justify-center bg-canvas/40 text-content-primary">
-                              <Play className="h-3 w-3 fill-current" />
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className="truncate font-medium text-content-primary"
-                          title={item.filename}
-                        >
-                          {item.filename}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="hidden md:table-cell px-3 py-2 text-content-muted whitespace-nowrap">
-                      {item.width && item.height
-                        ? `${item.width} × ${item.height}`
-                        : item.mediaType}
-                    </td>
-                    <td className="hidden sm:table-cell px-3 py-2 text-content-secondary whitespace-nowrap">
-                      {formatBytes(item.sizeBytes)}
-                    </td>
-                    <td className="hidden lg:table-cell px-3 py-2 text-content-muted whitespace-nowrap">
-                      {formatShortDate(item.takenAt || item.createdAt)}
-                    </td>
-                    <td
-                      className="px-3 py-2 text-right"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="inline-flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => void handleToggleFavorite(item, e)}
-                          title={item.isFavorite ? "Unfavorite" : "Favorite"}
-                          className={`rounded-lg p-1.5 transition-colors cursor-pointer ${
-                            item.isFavorite
-                              ? "text-danger hover:bg-danger-subtle"
-                              : "text-content-muted opacity-0 group-hover:opacity-100 hover:text-content-primary hover:bg-muted"
-                          }`}
-                        >
-                          <Heart
-                            className={`h-3.5 w-3.5 ${
-                              item.isFavorite ? "fill-current" : ""
-                            }`}
-                          />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMoveTargetIds([item.id])}
-                          title="Move to folder"
-                          className="rounded-lg p-1.5 text-content-muted opacity-0 group-hover:opacity-100 hover:text-content-primary hover:bg-muted transition-colors cursor-pointer"
-                        >
-                          <FolderInput className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => void handleSingleArchive(item, e)}
-                          title="Archive"
-                          className="rounded-lg p-1.5 text-content-muted opacity-0 group-hover:opacity-100 hover:text-content-primary hover:bg-muted transition-colors cursor-pointer"
-                        >
-                          <Archive className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => void handleSingleTrash(item, e)}
-                          title="Move to Trash"
-                          className="rounded-lg p-1.5 text-content-muted opacity-0 group-hover:opacity-100 hover:text-danger hover:bg-danger-subtle transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <FolderListTable
+          visibleFolders={visibleFolders}
+          visibleMedia={visibleMedia}
+          selectedIds={selectedIds}
+          allVisibleMediaSelected={allVisibleMediaSelected}
+          onNavigatePath={handleNavigatePath}
+          onToggleSelectAllMedia={toggleSelectAllMedia}
+          onApplyMediaSelection={applyMediaSelection}
+          onToggleFavorite={(item, e) => void handleToggleFavorite(item, e)}
+          onMoveItem={(mediaId) => setMoveTargetIds([mediaId])}
+          onArchiveItem={(item, e) => void handleSingleArchive(item, e)}
+          onTrashItem={(item, e) => void handleSingleTrash(item, e)}
+        />
       )}
 
       {browseData?.hasMore && browseData.nextCursor && (
@@ -1368,103 +918,20 @@ export const FoldersView: React.FC = () => {
         }}
       />
 
-      {/* Create New Folder Modal */}
-      <Modal
+      <CreateFolderModal
         isOpen={mkdirOpen}
+        parentFolderName={breadcrumbs[breadcrumbs.length - 1]?.name || "current directory"}
+        folderName={newFolderName}
+        busy={mkdirBusy}
+        onFolderNameChange={setNewFolderName}
         onClose={() => setMkdirOpen(false)}
-        title="New Folder"
-        description={`Create a subfolder inside ${breadcrumbs[breadcrumbs.length - 1]?.name || "current directory"}.`}
-        maxWidth="sm"
-      >
-        <form onSubmit={handleCreateFolderSubmit} className="space-y-4">
-          <Input
-            label="Folder Name"
-            placeholder="e.g., Vacation 2026"
-            value={newFolderName}
-            onChange={(e) => setNewFolderName(e.target.value)}
-            autoFocus
-          />
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setMkdirOpen(false)}
-              disabled={mkdirBusy}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              isLoading={mkdirBusy}
-              disabled={!newFolderName.trim()}
-            >
-              Create Folder
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        onSubmit={handleCreateFolderSubmit}
+      />
 
-      {/* Live Upload Queue Progress Panel */}
-      {uploadItems.length > 0 && (
-        <div className="fixed bottom-5 right-5 z-40 w-80 max-w-[calc(100vw-2.5rem)] rounded-2xl border border-border-default bg-elevated/95 backdrop-blur-xl shadow-2xl overflow-hidden">
-          <div className="flex items-center justify-between border-b border-border-subtle px-3.5 py-2.5">
-            <span className="text-xs font-semibold text-content-primary">
-              Uploads ({uploadItems.filter((u) => u.status === "done").length}/
-              {uploadItems.length})
-            </span>
-            <button
-              type="button"
-              onClick={() => setUploadItems([])}
-              className="rounded-full p-1 text-content-muted hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer"
-              title="Clear upload list"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <div className="max-h-48 overflow-y-auto divide-y divide-border-subtle">
-            {uploadItems.map((u) => (
-              <div key={u.id} className="px-3.5 py-2 space-y-1">
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span
-                    className="truncate font-medium text-content-primary"
-                    title={u.filename}
-                  >
-                    {u.filename}
-                  </span>
-                  <span
-                    className={`shrink-0 font-mono ${
-                      u.status === "done"
-                        ? "text-success"
-                        : u.status === "error"
-                          ? "text-danger"
-                          : "text-accent"
-                    }`}
-                  >
-                    {u.status === "done"
-                      ? "Done"
-                      : u.status === "error"
-                        ? "Error"
-                        : `${u.progress}%`}
-                  </span>
-                </div>
-                {u.status === "uploading" && (
-                  <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full bg-accent transition-[width] duration-150"
-                      style={{ width: `${u.progress}%` }}
-                    />
-                  </div>
-                )}
-                {u.status === "error" && u.error && (
-                  <p className="text-[10px] text-danger truncate">{u.error}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <FolderUploadQueuePanel
+        items={uploadItems}
+        onClear={() => setUploadItems([])}
+      />
 
       {/* Add to Virtual Album Modal */}
       <AddToVirtualAlbumModal
@@ -1526,162 +993,5 @@ export const FoldersView: React.FC = () => {
         />
       )}
     </div>
-  );
-};
-
-interface FolderMediaGridCardProps {
-  item: MediaItemRecord;
-  isSelected: boolean;
-  hasSelection: boolean;
-  onClick: (e: React.MouseEvent) => void;
-  onSelectToggle: (e: React.MouseEvent) => void;
-  onToggleFavorite: (e: React.MouseEvent) => void;
-}
-
-const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
-  item,
-  isSelected,
-  hasSelection,
-  onClick,
-  onSelectToggle,
-  onToggleFavorite,
-}) => {
-  const canHoverPlay = item.mediaType === MediaType.VIDEO || isAnimatedImage(item);
-  const { shouldPlay, onMouseEnter, onMouseLeave } = useHoverPlay(canHoverPlay);
-
-  return (
-    <div
-      onClick={onClick}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-surface transition-all cursor-pointer select-none ${
-        isSelected
-          ? "border-accent ring-2 ring-accent/70"
-          : "border-border-subtle hover:border-border-hover hover:bg-surface-hover"
-      }`}
-    >
-      {/* Media Square Thumbnail */}
-      <div className="relative aspect-square w-full overflow-hidden bg-muted">
-        <HoverMediaPreview
-          item={item}
-          thumbnailSize="small"
-          shouldPlay={shouldPlay}
-          className={`h-full w-full object-cover transition-transform duration-300 ${
-            isSelected ? "scale-[0.94] rounded-xl" : "group-hover:scale-105"
-          }`}
-        />
-
-        {/* Selection Checkbox */}
-        <button
-          type="button"
-          aria-label={`Select ${item.filename}`}
-          onClick={onSelectToggle}
-          className={`absolute top-2 left-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border transition-all cursor-pointer ${
-            isSelected
-              ? "border-accent bg-accent text-accent-foreground shadow-sm opacity-100"
-              : `border-border-strong bg-canvas/80 text-content-primary backdrop-blur-xs ${
-                  hasSelection
-                    ? "opacity-90"
-                    : "opacity-0 group-hover:opacity-100"
-                }`
-          }`}
-        >
-          {isSelected && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
-        </button>
-
-        {/* Favorite Heart Quick Toggle */}
-        <button
-          type="button"
-          aria-label={
-            item.isFavorite ? "Remove from favorites" : "Add to favorites"
-          }
-          onClick={onToggleFavorite}
-          className={`absolute top-2 right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full backdrop-blur-xs transition-all cursor-pointer ${
-            item.isFavorite
-              ? "bg-canvas/80 text-danger opacity-100"
-              : "bg-canvas/70 text-content-secondary hover:text-content-primary opacity-0 group-hover:opacity-100"
-          }`}
-        >
-          <Heart
-            className={`h-3.5 w-3.5 ${item.isFavorite ? "fill-current" : ""}`}
-          />
-        </button>
-
-        {/* Rating Star Pill */}
-        {item.rating > 0 && (
-          <div className="absolute bottom-2 left-2 z-10 flex items-center gap-0.5 rounded-full bg-canvas/85 px-1.5 py-0.5 text-[10px] font-semibold text-warning backdrop-blur-xs">
-            <Star className="h-2.5 w-2.5 fill-warning" />
-            <span>{item.rating}</span>
-          </div>
-        )}
-
-        {/* Bottom Right Video / Animated GIF Badge */}
-        <MediaTypeBadge item={item} variant="folder" />
-      </div>
-
-      {/* Explorer File Caption */}
-      <div className="flex items-center justify-between gap-1.5 border-t border-border-subtle px-2.5 py-2 bg-surface">
-        <span
-          className="truncate text-xs font-medium text-content-primary"
-          title={item.filename}
-        >
-          {item.filename}
-        </span>
-        <span className="shrink-0 text-[10px] text-content-muted">
-          {formatBytes(item.sizeBytes)}
-        </span>
-      </div>
-    </div>
-  );
-};
-
-interface FolderGridTileProps {
-  folder: FolderSubdirectory;
-  onOpen: () => void;
-}
-
-const FolderGridTile: React.FC<FolderGridTileProps> = ({ folder, onOpen }) => {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="group relative flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface hover:border-border-hover hover:bg-surface-hover transition-all text-left cursor-pointer"
-    >
-      {/* Square Folder Preview Area */}
-      <div className="relative aspect-square w-full overflow-hidden bg-muted flex items-center justify-center">
-        {folder.coverMediaId ? (
-          <>
-            <img
-              src={api.photos.getThumbnailUrl(folder.coverMediaId, "small")}
-              alt={folder.name}
-              loading="lazy"
-              className="h-full w-full object-cover opacity-85 group-hover:scale-105 group-hover:opacity-100 transition-all duration-300"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-canvas/80 via-canvas/15 to-transparent" />
-            <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-canvas/85 px-2 py-0.5 text-[10px] font-semibold text-accent backdrop-blur-xs">
-              <Folder className="h-3 w-3 fill-current" />
-              <span>Folder</span>
-            </div>
-          </>
-        ) : (
-          <div className="flex flex-col items-center gap-1.5 text-accent/80 group-hover:text-accent transition-colors">
-            <Folder className="h-12 w-12 stroke-[1.5]" />
-          </div>
-        )}
-      </div>
-
-      {/* Folder Footer Caption */}
-      <div className="flex items-center justify-between gap-2 border-t border-border-subtle bg-surface px-2.5 py-2">
-        <span
-          className="truncate text-xs font-semibold text-content-primary group-hover:text-accent transition-colors"
-          title={folder.name}
-        >
-          {folder.name}
-        </span>
-        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-content-muted">
-          {folder.itemCount}
-        </span>
-      </div>
-    </button>
   );
 };
