@@ -18,6 +18,7 @@ Designed for personal photo libraries, Camera RAW archives, videos, screenshots,
 - **📁 Albums & Folder Browser**: Organize with auto-discovered folder albums or custom virtual albums, browse your directory tree, upload via drag-and-drop, move files, and download selections as ZIP archives.
 - **🎨 Built-In Photo & AI Editor**: Rotate and crop photos directly in the Lightbox, or optionally remove backgrounds and upscale 2x via local ML—or edit with text prompts via external AI (Gemini / fal.ai)—saving as a copy or overwriting the original.
 - **🧠 Optional Machine Learning Features**: Optionally connect a local or remote GPU ML service to unlock natural-language visual search, automatic photo & illustration tagging, face/character grouping, and text search inside screenshots and documents.
+- **🤖 Optional AI Gallery Assistant**: Connect local or cloud LLM providers (OpenAI-compatible, Gemini, Anthropic) with privacy & Space controls to search your library, inspect duplicates, ask about selected photos or the active page in the drawer, and organize metadata, capture dates, tags, people, ratings, albums, or Trash with confirmation-gated actions.
 - **🎨 Customizable Themes & Mobile-Friendly UI**: Switch between dark and light themes with custom accent colors, designed to feel crisp on both desktop and mobile screens.
 
 ---

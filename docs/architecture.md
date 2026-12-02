@@ -38,9 +38,9 @@ PrivateGL separates the React SPA (`apps/web`), the Express 5 API & BullMQ worke
 
 ## 📦 Monorepo Workspace Map
 
-- `packages/contracts`: Shared Zod-aligned TypeScript enums, tuples, and DTO interfaces (`SpaceRole`, `MediaType`, `AlbumType`, `ScanStatus`, `SseEventType`, `MlEngineStatusResponse`, etc.).
-- `apps/api`: Express 5 backend organized into feature-first modules (`auth`, `users`, `api-keys`, `settings`, `health`, `events`, `spaces`, `libraries`, `photos`, `albums`, `folders`, `explore`, `moments`, `people`, `tags`, `ml`), plus `common/openapi` assembling per-feature `*.openapi.ts` Zod specs into `/api/openapi.json` and offline Swagger UI at `/api/docs` (`ENABLE_SWAGGER`, disabled by default in `production`).
-- `apps/web`: React 19 SPA with route-based `React.lazy` splitting + Rolldown `codeSplitting`, `AuthContext`, `SpaceContext`, `useViewRestoration` / `useScrollRestoration`, `useSSE`, and a semantic CSS token design system (`apps/web/src/common/styles/tokens.css`).
+- `packages/contracts`: Shared Zod-aligned TypeScript enums, tuples, and DTO interfaces (`SpaceRole`, `MediaType`, `AlbumType`, `ScanStatus`, `SseEventType`, `MediaUpdatedReason`, `MlEngineStatusResponse`, etc.).
+- `apps/api`: Express 5 backend organized into feature-first modules (`auth`, `users`, `api-keys`, `settings`, `health`, `events`, `spaces`, `libraries`, `photos`, `albums`, `folders`, `explore`, `moments`, `people`, `tags`, `ml`, `assistant`, `backups`), plus `common/openapi` assembling per-feature `*.openapi.ts` Zod specs into `/api/openapi.json` and offline Swagger UI at `/api/docs` (`ENABLE_SWAGGER`, disabled by default in `production`).
+- `apps/web`: React 19 SPA with route-based `React.lazy` splitting + Rolldown `codeSplitting`, `AuthContext`, `SpaceContext`, `AssistantDrawerContext`, `useViewRestoration` / `useScrollRestoration`, shared singleton `useSSE`, and a semantic CSS token design system (`apps/web/src/common/styles/tokens.css`).
 - `apps/ml`: Standalone Python `FastAPI` service isolated from `pnpm` workspaces and Node.js builds.
 
 ---
@@ -75,10 +75,15 @@ PrivateGL separates the React SPA (`apps/web`), the Express 5 API & BullMQ worke
 
 - Supports rotate/crop via `sharp`, local ML background removal (`briaai/RMBG-1.4`) and 2x tiled upscaling (`Real-ESRGAN` ONNX), plus an extensible `PromptEditProvider` registry supporting **Gemini** and **fal.ai** external AI prompt editing with temporary preview caching (`Save as Copy` or `Overwrite`).
 
+### 6. AI Gallery Assistant (`features/assistant`)
+
+- Supports multiple admin-configured LLM providers (`openai_compatible`, `gemini`, `anthropic`) with provider reachability & model-list validation (`model-check.helper.ts`), per-provider privacy controls (`allowMetadataContext`, `allowOcrContext`, `allowVisionImages`), and Space-level assistant policies.
+- Executes read-only gallery searches and duplicate inspection (`find_duplicates`), and prepares confirmation-gated write proposals (metadata & capture-date edits, favorites, ratings, tags, people tagging, virtual/smart album management, archive, and soft Trash/restore) via the global navbar drawer (`AssistantDrawerContext`, with active page context via `useAssistantPageContext`, user-friendly tool labels, and failed-message retry/edit) or `/assistant`.
+
 ---
 
 ## 🔄 Request & Indexing Lifecycle
 
 1. **Ingest**: Libraries are scanned manually, on startup, via scheduled intervals, or live via `fs.watch` (`AutoScanService`).
 2. **Background Processing**: New media items are queued into `thumbnail-processing-queue` and (if enabled on the Space and globally) `ml-processing-queue`.
-3. **Live UI Updates**: Workers broadcast `SCAN_PROGRESS`, `MEDIA_UPDATED`, `TAG_UPDATED`, and `PEOPLE_UPDATED` over `GET /api/v1/events` (SSE), updating active views cleanly without flicker.
+3. **Live UI Updates**: Workers and mutation services broadcast targeted `SCAN_PROGRESS`, `MEDIA_UPDATED` (`{ spaceId, mediaIds, reasons }`), `MEDIA_DELETED`, `ALBUM_UPDATED`, `TAG_UPDATED`, and `PEOPLE_UPDATED` events over `GET /api/v1/events` (SSE), allowing `LightboxModal` and grid views (`useMediaSseSync`) to patch visible items in-place without resetting scroll position or cursor pagination.
