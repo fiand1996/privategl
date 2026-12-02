@@ -9,3 +9,4 @@ export * from "../../features/tags/schema/tag.schema.js";
 export * from "../../features/people/schema/people.schema.js";
 export * from "../../features/moments/schema/moment.schema.js";
 export * from "../../features/ml/schema/ml.schema.js";
+export * from "../../features/assistant/schema/assistant.schema.js";

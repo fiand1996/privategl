@@ -9,12 +9,12 @@ Source of truth for AI agents and contributors working on **PrivateGL**.
 - **Monorepo**: `pnpm` workspaces + Turborepo (`packages/contracts`, `packages/eslint-config`, `packages/typescript-config`).
 - **Backend (`apps/api`)**: Node.js 24+, Express 5, Drizzle ORM + `better-sqlite3` (SQLite WAL), BullMQ + `ioredis`, `sharp` (`libvips`), `exifr`, `local-geolookup`, `ffmpeg`/`ffprobe` (optional CLI binaries), Pino.
   - `src/common/`: Cross-cutting infrastructure (`config`, `db`, `errors`, `logger`, `middleware`, `openapi`, `queue`, `sse`, `utils`).
-  - `src/features/`: Self-contained modules — `auth`, `users`, `api-keys`, `settings`, `health`, `events`, `spaces`, `libraries`, `photos`, `albums`, `folders`, `explore`, `moments`, `people`, `tags`, `ml`.
+  - `src/features/`: Self-contained modules — `auth`, `users`, `api-keys`, `settings`, `health`, `events`, `spaces`, `libraries`, `photos`, `albums`, `folders`, `explore`, `moments`, `people`, `tags`, `ml`, `assistant`, `backups`.
   - `data/`: Runtime SQLite (`app.db`), sharded thumbnails (`data/thumbnails/<size>/<p1>/<p2>/<id>.webp`), cropped face avatars (`data/avatars/`), and transcoded video proxies (`data/transcoded/`). **Run backend commands with `cwd = apps/api` or pass explicit paths.**
 - **Frontend (`apps/web`)**: React 19, Vite, React Router v7, Tailwind CSS v4 (route-split via `React.lazy` in `App.tsx` + Rolldown `codeSplitting` in `vite.config.ts`).
   - `src/common/`: Shared layout (`AppLayout`, `Sidebar`), UI primitives (`common/components/ui/`), shared constants (`common/constants/ml-modules.ts`), contexts (`common/context/`: `ToastContext`, `AppearanceContext`), hooks (`useSSE`, `useScrollRestoration`, `useViewRestoration`), typed API client (`common/lib/api-client.ts`), semantic CSS tokens (`common/styles/tokens.css`).
-  - `src/context/`: `AuthContext.tsx` (JWT + cached-user resilience), `SpaceContext.tsx` (active Space selection).
-  - `src/features/`: `auth`, `photos`, `explore`, `map`, `search`, `albums`, `folders`, `spaces`, `libraries`, `admin`, `dashboard`, `users`, `api-keys`, `settings`.
+  - `src/context/`: `AuthContext.tsx` (JWT + cached-user resilience), `SpaceContext.tsx` (active Space selection), `AssistantDrawerContext.tsx` (global Assistant drawer + Ask AI handoff).
+  - `src/features/`: `auth`, `photos`, `explore`, `map`, `search`, `albums`, `folders`, `spaces`, `libraries`, `assistant`, `admin`, `dashboard`, `users`, `api-keys`, `settings`.
 - **Optional ML Service (`apps/ml`)**: Python `FastAPI` + PyTorch SigLIP (`google/siglip-base-patch16-256-multilingual`) + ONNX Runtime GPU (`InsightFace buffalo_l`, `RapidOCR` PP-OCRv4, `SmilingWolf/wd-vit-tagger-v3`). Designed to run locally or on a dedicated Windows/Linux GPU host over HTTP.
 - **Shared Contracts (`packages/contracts`)**: Zod types, TypeScript enums/tuples, and DTOs shared between API and Web. Rebuild contracts (`pnpm --filter @repo/contracts build`) whenever modifying shared types.
 
@@ -81,6 +81,8 @@ Every backend feature in `apps/api/src/features/<feature>/` follows:
 ### 8. SSE & Logging
 
 - `GET /api/v1/events` streams `text/event-stream` (`X-Accel-Buffering: no`), sends 20s heartbeats, and cleans up on `req.on("close", ...)`.
+- `sseManager.notifySpaceMutation(spaceId)` only notifies internal in-process `broadcastListeners` (cache invalidation); use `sseManager.broadcast(...)` with typed payloads (`MediaUpdatedSseData` `{ spaceId, id, mediaIds, reasons }`, `MediaDeletedSseData`, `AlbumUpdatedSseData`) whenever browser clients need live updates.
+- Frontend `useSSE` (`common/hooks/useSSE.ts`) shares a single tab-scoped `EventSource` connection; grid views (`useMediaSseSync`) and `LightboxModal` filter by `spaceId` and patch matching `mediaIds` in-place to preserve scroll and cursor pagination.
 - Use Pino child loggers (`createScopedLogger("FeatureName")`) on the backend; avoid `console.log`.
 
 ### 9. Optional ML Service & Queues (`apps/ml` & `features/ml`)

@@ -12,10 +12,12 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   X,
 } from "lucide-react";
-import React, { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
+import { useAssistantDrawer } from "../../../context/AssistantDrawerContext";
 import { useAuth } from "../../../context/AuthContext";
 import { useSpace } from "../../../context/SpaceContext";
 import { GlobalSearchBar } from "../../../features/search/components/GlobalSearchBar";
@@ -25,10 +27,21 @@ import { api } from "../../lib/api-client";
 import { AppLogo } from "../app/Logo";
 import { Sidebar } from "./Sidebar";
 
+const AssistantView = lazy(async () => {
+  const mod = await import("../../../features/assistant/AssistantView");
+  return { default: mod.AssistantView };
+});
+
 export const AppLayout: React.FC = () => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const { activeSpaceId } = useSpace();
+  const {
+    isOpen: assistantOpen,
+    isOnAssistantPage,
+    closeDrawer: closeAssistantDrawer,
+    toggleDrawer: toggleAssistantDrawer,
+  } = useAssistantDrawer();
   const { ref: scrollContainerRef, onScroll: handleContainerScroll } =
     useScrollRestoration<HTMLDivElement>();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -63,6 +76,23 @@ export const AppLayout: React.FC = () => {
       setServerOffline(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (isOnAssistantPage) {
+      closeAssistantDrawer();
+    }
+  }, [isOnAssistantPage, closeAssistantDrawer]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        toggleAssistantDrawer();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [toggleAssistantDrawer]);
 
   useEffect(() => {
     void loadLibraryStats();
@@ -176,6 +206,27 @@ export const AppLayout: React.FC = () => {
               </span>
             </button>
           )}
+
+          {/* AI Assistant Quick Drawer Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setUserMenuOpen(false);
+              setMobileNavOpen(false);
+              toggleAssistantDrawer();
+            }}
+            aria-label="Toggle AI Assistant"
+            aria-expanded={assistantOpen || isOnAssistantPage}
+            title="AI Assistant (⌘J / Ctrl+J)"
+            className={`h-9 inline-flex items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer ${
+              assistantOpen || isOnAssistantPage
+                ? "border-accent-border bg-accent-subtle text-accent"
+                : "border-border-default bg-surface text-content-secondary hover:bg-surface-hover hover:text-content-primary"
+            }`}
+          >
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span className="hidden lg:inline">Assistant</span>
+          </button>
 
           {/* User Avatar & Dropdown Card */}
           <div className="relative">
@@ -292,6 +343,43 @@ export const AppLayout: React.FC = () => {
             </Suspense>
           </div>
         </main>
+
+        {/* Right Side AI Assistant Drawer */}
+        {assistantOpen && !isOnAssistantPage && (
+          <>
+            <div
+              onClick={closeAssistantDrawer}
+              className="fixed inset-0 top-18 z-30 bg-overlay/70 backdrop-blur-[1px]"
+              aria-hidden="true"
+            />
+            <aside
+              aria-label="AI Assistant Drawer"
+              className="fixed top-18 bottom-0 right-0 z-40 w-full max-w-[460px] border-l border-border-default bg-canvas shadow-2xl flex flex-col animate-in fade-in slide-in-from-right-4 duration-150"
+            >
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center p-8">
+                    <img
+                      src="/loading.svg"
+                      alt="Loading..."
+                      className="h-8 w-8 select-none opacity-75"
+                    />
+                  </div>
+                }
+              >
+                <AssistantView
+                  key={activeSpaceId || "default"}
+                  variant="drawer"
+                  onClose={closeAssistantDrawer}
+                  onExpand={() => {
+                    closeAssistantDrawer();
+                    navigate("/assistant");
+                  }}
+                />
+              </Suspense>
+            </aside>
+          </>
+        )}
       </div>
     </div>
   );

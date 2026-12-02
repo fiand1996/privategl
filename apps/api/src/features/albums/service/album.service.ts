@@ -9,9 +9,12 @@ import { PhotoService } from "../../photos/service/photo.service.js";
 import {
   AlbumRecord,
   AlbumType,
+  AlbumUpdatedAction,
+  type AlbumUpdatedSseData,
   AlbumsListResponse,
   CreateVirtualAlbumInput,
   QueryAlbumsInput,
+  SseEventType,
   UpdateVirtualAlbumInput,
   MediaItemRecord,
 } from "@repo/contracts";
@@ -544,7 +547,11 @@ export class AlbumService {
       }
     });
 
-    sseManager.notifySpaceMutation(spaceId);
+    sseManager.broadcast<AlbumUpdatedSseData>(SseEventType.ALBUM_UPDATED, {
+      spaceId,
+      albumId: id,
+      action: AlbumUpdatedAction.CREATED,
+    });
     return this.getById(id, spaceId);
   }
 
@@ -635,7 +642,11 @@ export class AlbumService {
       }
     });
 
-    sseManager.notifySpaceMutation(spaceId);
+    sseManager.broadcast<AlbumUpdatedSseData>(SseEventType.ALBUM_UPDATED, {
+      spaceId,
+      albumId: id,
+      action: AlbumUpdatedAction.UPDATED,
+    });
     return this.getById(id, spaceId);
   }
 
@@ -649,6 +660,10 @@ export class AlbumService {
     }
 
     db.delete(albums).where(and(eq(albums.id, id), eq(albums.spaceId, spaceId))).run();
-    sseManager.notifySpaceMutation(spaceId);
+    sseManager.broadcast<AlbumUpdatedSseData>(SseEventType.ALBUM_UPDATED, {
+      spaceId,
+      albumId: id,
+      action: AlbumUpdatedAction.DELETED,
+    });
   }
 }

@@ -26,6 +26,7 @@ import { tagRouter } from "./features/tags/router/tag.router.js";
 import { libraryRouter } from "./features/libraries/router/library.router.js";
 import { momentRouter } from "./features/moments/router/moment.router.js";
 import { mlRouter } from "./features/ml/router/ml.router.js";
+import { assistantRouter } from "./features/assistant/router/assistant.router.js";
 
 const app = express();
 
@@ -63,6 +64,7 @@ apiRouter.use("/tags", tagRouter);
 apiRouter.use("/libraries", libraryRouter);
 apiRouter.use("/moments", momentRouter);
 apiRouter.use("/ml", mlRouter);
+apiRouter.use("/assistant", assistantRouter);
 
 app.use(CONFIG.API_PREFIX, apiRouter);
 

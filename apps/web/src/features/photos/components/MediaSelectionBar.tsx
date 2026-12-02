@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   Archive,
   ArchiveRestore,
+  Bot,
   Calendar,
   CheckSquare,
   Download,
@@ -23,6 +24,7 @@ import {
   SpaceRole,
 } from "@repo/contracts";
 import { api } from "../../../common/lib/api-client";
+import { useAssistantDrawer } from "../../../context/AssistantDrawerContext";
 import { useSpace } from "../../../context/SpaceContext";
 import { getAvailableMlReindexOptions } from "../utils/ml-reindex";
 import { MlReindexMenu } from "./MlReindexMenu";
@@ -51,6 +53,29 @@ export function patchMediaInGroups(
       idsToPatch.has(item.id) ? { ...item, ...patch } : item,
     ),
   }));
+}
+
+export function replaceMediaItemsInGroups(
+  groups: MediaTimelineGroup[],
+  updatedItems: MediaItemRecord[],
+): MediaTimelineGroup[] {
+  if (updatedItems.length === 0) return groups;
+  const byId = new Map(updatedItems.map((item) => [item.id, item]));
+  let changed = false;
+
+  const next = groups.map((group) => {
+    let groupChanged = false;
+    const items = group.items.map((item) => {
+      const replacement = byId.get(item.id);
+      if (!replacement) return item;
+      groupChanged = true;
+      changed = true;
+      return replacement;
+    });
+    return groupChanged ? { ...group, items } : group;
+  });
+
+  return changed ? next : groups;
 }
 
 export function removeMediaIdsFromGroups(
@@ -113,6 +138,7 @@ export function mergeTimelineGroups(
 
 interface MediaSelectionBarProps {
   selectedCount: number;
+  selectedItems?: MediaItemRecord[];
   totalLoadedCount?: number;
   mode?: "library" | "archive" | "trash";
   busy?: boolean;
@@ -140,6 +166,7 @@ const ACTION_BTN_BASE =
 
 export const MediaSelectionBar: React.FC<MediaSelectionBarProps> = ({
   selectedCount,
+  selectedItems,
   totalLoadedCount,
   mode = "library",
   busy = false,
@@ -162,6 +189,7 @@ export const MediaSelectionBar: React.FC<MediaSelectionBarProps> = ({
   onDeselect,
 }) => {
   const { activeSpace } = useSpace();
+  const { openWithMedia } = useAssistantDrawer();
   const [rateMenuOpen, setRateMenuOpen] = useState(false);
   const [mlMenuOpen, setMlMenuOpen] = useState(false);
 
@@ -367,6 +395,23 @@ export const MediaSelectionBar: React.FC<MediaSelectionBarProps> = ({
             >
               <FolderInput className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden lg:inline">Move</span>
+            </button>
+          )}
+
+          {mode !== "trash" && selectedItems && selectedItems.length > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => openWithMedia(selectedItems.slice(0, 6))}
+              className={`${ACTION_BTN_BASE} text-content-secondary hover:text-accent hover:bg-accent-subtle`}
+              title={
+                selectedItems.length > 6
+                  ? "Ask AI Assistant (first 6 selected items)"
+                  : "Ask AI Assistant about selected items"
+              }
+            >
+              <Bot className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden lg:inline">Ask AI</span>
             </button>
           )}
 

@@ -62,6 +62,42 @@ export const SSE_EVENT_TYPES = [
   SseEventType.ML_UPDATED,
 ] as const;
 
+export enum MediaUpdatedReason {
+  METADATA = "metadata",
+  TAKEN_AT = "taken_at",
+  FAVORITE = "favorite",
+  ARCHIVE = "archive",
+  TRASH = "trash",
+  RATING = "rating",
+  EDIT = "edit",
+  TAGS = "tags",
+  PEOPLE = "people",
+}
+
+export const MEDIA_UPDATED_REASONS = [
+  MediaUpdatedReason.METADATA,
+  MediaUpdatedReason.TAKEN_AT,
+  MediaUpdatedReason.FAVORITE,
+  MediaUpdatedReason.ARCHIVE,
+  MediaUpdatedReason.TRASH,
+  MediaUpdatedReason.RATING,
+  MediaUpdatedReason.EDIT,
+  MediaUpdatedReason.TAGS,
+  MediaUpdatedReason.PEOPLE,
+] as const;
+
+export enum AlbumUpdatedAction {
+  CREATED = "created",
+  UPDATED = "updated",
+  DELETED = "deleted",
+}
+
+export const ALBUM_UPDATED_ACTIONS = [
+  AlbumUpdatedAction.CREATED,
+  AlbumUpdatedAction.UPDATED,
+  AlbumUpdatedAction.DELETED,
+] as const;
+
 export enum MediaType {
   PHOTO = "photo",
   VIDEO = "video",

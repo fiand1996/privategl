@@ -1,17 +1,21 @@
 import {
   EditPhotoResult,
+  MediaDeletedSseData,
   MediaItemRecord,
   MediaType,
+  MediaUpdatedSseData,
   MlReindexModule,
   PersonRecord,
   PhotoEditSaveMode,
   SpaceMlPreset,
   SpaceRole,
+  SseEventType,
   TagRecord,
 } from "@repo/contracts";
 import {
   Archive,
   ArchiveRestore,
+  Bot,
   Calendar,
   Camera,
   Check,
@@ -54,6 +58,8 @@ import { Button } from "../../common/components/ui/Button";
 import { ConfirmDialog } from "../../common/components/ui/ConfirmDialog";
 import { OsmMiniMap } from "../../common/components/map/OsmMiniMap";
 import { useToast } from "../../common/context/ToastContext";
+import { useSSE } from "../../common/hooks/useSSE";
+import { useAssistantDrawer } from "../../context/AssistantDrawerContext";
 import { useSpace } from "../../context/SpaceContext";
 import { api } from "../../common/lib/api-client";
 import { MlReindexMenu } from "./components/MlReindexMenu";
@@ -122,7 +128,7 @@ function toDatetimeLocalInput(iso: string): string {
 }
 
 export const LightboxModal: React.FC<LightboxModalProps> = ({
-  photo,
+  photo: photoProp,
   allPhotos,
   onClose,
   onNavigate,
@@ -132,6 +138,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { openWithMedia } = useAssistantDrawer();
   const navigateWithReturn = useCallback(
     (targetUrl: string) => {
       onClose();
@@ -164,12 +171,17 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     originX: number;
     originY: number;
   } | null>(null);
-  const prevPhotoIdRef = useRef<string | undefined>(photo?.id);
+  const prevPhotoIdRef = useRef<string | undefined>(photoProp?.id);
 
   // Full details state (includes faces & tags fetched cleanly by ID)
   const [detailedPhoto, setDetailedPhoto] = useState<MediaItemRecord | null>(
-    photo,
+    photoProp,
   );
+  const photo =
+    detailedPhoto && photoProp && detailedPhoto.id === photoProp.id
+      ? detailedPhoto
+      : photoProp;
+
   const [addingPerson, setAddingPerson] = useState(false);
   const [peopleOptions, setPeopleOptions] = useState<PersonRecord[]>([]);
   const [personNameInput, setPersonNameInput] = useState("");
@@ -183,6 +195,24 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   // Editable Metadata
   const [title, setTitle] = useState(photo?.title || "");
   const [description, setDescription] = useState(photo?.description || "");
+  const lastSyncedMetaRef = useRef<{
+    id?: string;
+    title: string;
+    description: string;
+  }>({
+    id: photo?.id,
+    title: photo?.title || "",
+    description: photo?.description || "",
+  });
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const descriptionRef = useRef(description);
+  descriptionRef.current = description;
+  const photoPropRef = useRef(photoProp);
+  photoPropRef.current = photoProp;
+  const onPhotoUpdatedRef = useRef(onPhotoUpdated);
+  onPhotoUpdatedRef.current = onPhotoUpdated;
+
   const [editingDate, setEditingDate] = useState(false);
   const [dateInput, setDateInput] = useState("");
   const [savingDate, setSavingDate] = useState(false);
@@ -209,19 +239,38 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     startY: number;
   } | null>(null);
   const [videoPreparing, setVideoPreparing] = useState(
-    photo?.mediaType === MediaType.VIDEO,
+    photoProp?.mediaType === MediaType.VIDEO,
   );
 
-  const photoId = photo?.id;
+  const photoId = photoProp?.id;
   const photoTitle = photo?.title || "";
   const photoDesc = photo?.description || "";
+
+  const applyFetchedDetail = useCallback((full: MediaItemRecord) => {
+    setDetailedPhoto(full);
+    const currentProp = photoPropRef.current;
+    if (
+      currentProp &&
+      currentProp.id === full.id &&
+      (currentProp.title !== full.title ||
+        currentProp.description !== full.description ||
+        currentProp.rating !== full.rating ||
+        currentProp.isFavorite !== full.isFavorite ||
+        currentProp.isArchived !== full.isArchived ||
+        currentProp.trashedAt !== full.trashedAt ||
+        currentProp.takenAt !== full.takenAt ||
+        currentProp.updatedAt !== full.updatedAt)
+    ) {
+      onPhotoUpdatedRef.current(full);
+    }
+  }, []);
 
   useEffect(() => {
     if (prevPhotoIdRef.current !== photoId) {
       prevPhotoIdRef.current = photoId;
       setZoomLevel(1);
       setPanOffset({ x: 0, y: 0 });
-      setVideoPreparing(photo?.mediaType === MediaType.VIDEO);
+      setVideoPreparing(photoProp?.mediaType === MediaType.VIDEO);
       setAddingPerson(false);
       setPersonNameInput("");
       setAddingTag(false);
@@ -232,15 +281,44 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       setMlMenuOpen(false);
       setRegionMode(false);
       setRegionBox(null);
+      setDetailedPhoto(photoProp);
+      const nextTitle = photoProp?.title || "";
+      const nextDesc = photoProp?.description || "";
+      lastSyncedMetaRef.current = {
+        id: photoId,
+        title: nextTitle,
+        description: nextDesc,
+      };
+      setTitle(nextTitle);
+      setDescription(nextDesc);
+      return;
     }
-    setDetailedPhoto(photo);
 
+    if (!photoProp) {
+      setDetailedPhoto(null);
+      return;
+    }
+
+    setDetailedPhoto((prev) =>
+      prev && prev.id === photoProp.id
+        ? {
+            ...prev,
+            ...photoProp,
+            faces: photoProp.faces ?? prev.faces,
+            tags: photoProp.tags ?? prev.tags,
+            ocrText: photoProp.ocrText ?? prev.ocrText,
+          }
+        : photoProp,
+    );
+  }, [photoId, photoProp]);
+
+  useEffect(() => {
     if (!photoId) return;
     let cancelled = false;
     api.photos
       .getById(photoId)
       .then((full) => {
-        if (!cancelled) setDetailedPhoto(full);
+        if (!cancelled) applyFetchedDetail(full);
       })
       .catch(() => {
         // fallback cleanly to lightweight timeline item
@@ -249,7 +327,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [photoId, photo]);
+  }, [photoId, applyFetchedDetail]);
 
   useEffect(() => {
     if (!addingPerson) return;
@@ -293,10 +371,36 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   }, [addingTag, tagNameInput]);
 
   useEffect(() => {
-    if (photoId) {
+    if (!photoId) return;
+    if (lastSyncedMetaRef.current.id !== photoId) {
+      lastSyncedMetaRef.current = {
+        id: photoId,
+        title: photoTitle,
+        description: photoDesc,
+      };
       setTitle(photoTitle);
       setDescription(photoDesc);
+      return;
     }
+
+    if (
+      photoTitle === lastSyncedMetaRef.current.title &&
+      photoDesc === lastSyncedMetaRef.current.description
+    ) {
+      return;
+    }
+
+    if (titleRef.current === lastSyncedMetaRef.current.title) {
+      setTitle(photoTitle);
+    }
+    if (descriptionRef.current === lastSyncedMetaRef.current.description) {
+      setDescription(photoDesc);
+    }
+    lastSyncedMetaRef.current = {
+      id: photoId,
+      title: photoTitle,
+      description: photoDesc,
+    };
   }, [photoId, photoTitle, photoDesc]);
 
   const currentIndex = photo
@@ -337,12 +441,64 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     [allPhotos, currentIndex, onClose, onNavigate, onPhotoRemoved],
   );
 
+  const sseRefreshTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (sseRefreshTimerRef.current !== null) {
+        window.clearTimeout(sseRefreshTimerRef.current);
+      }
+    };
+  }, []);
+
+  useSSE({
+    enabled: Boolean(photoId),
+    onEvent: {
+      [SseEventType.MEDIA_UPDATED]: (raw: unknown) => {
+        if (!photoId) return;
+        const data = (raw ?? {}) as MediaUpdatedSseData;
+        if (data.spaceId && activeSpace?.id && data.spaceId !== activeSpace.id) {
+          return;
+        }
+        const targetIds = data.mediaIds ?? (data.id ? [data.id] : []);
+        if (targetIds.length > 0 && !targetIds.includes(photoId)) {
+          return;
+        }
+        if (sseRefreshTimerRef.current !== null) {
+          window.clearTimeout(sseRefreshTimerRef.current);
+        }
+        sseRefreshTimerRef.current = window.setTimeout(() => {
+          sseRefreshTimerRef.current = null;
+          api.photos
+            .getById(photoId)
+            .then((full) => {
+              if (prevPhotoIdRef.current === full.id) {
+                applyFetchedDetail(full);
+              }
+            })
+            .catch(() => {});
+        }, 150);
+      },
+      [SseEventType.MEDIA_DELETED]: (raw: unknown) => {
+        if (!photoId) return;
+        const data = (raw ?? {}) as MediaDeletedSseData;
+        if (data.spaceId && activeSpace?.id && data.spaceId !== activeSpace.id) {
+          return;
+        }
+        if (data.mediaIds && !data.mediaIds.includes(photoId)) {
+          return;
+        }
+        advanceAfterRemoval(photoId);
+      },
+    },
+  });
+
   const handleToggleFavorite = useCallback(async () => {
     if (!photo) return;
     try {
       const updated = await api.photos.update(photo.id, {
         isFavorite: !photo.isFavorite,
       });
+      setDetailedPhoto(updated);
       onPhotoUpdated(updated);
       toastInfo(
         updated.isFavorite ? "Added to favorites" : "Removed from favorites",
@@ -360,6 +516,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         const updated = await api.photos.update(photo.id, {
           rating: newRating,
         });
+        setDetailedPhoto(updated);
         onPhotoUpdated(updated);
         toastInfo(
           newRating > 0
@@ -381,6 +538,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       const updated = await api.photos.update(photo.id, {
         isArchived: nextArchived,
       });
+      setDetailedPhoto(updated);
       onPhotoUpdated(updated);
       toastSuccess(nextArchived ? "Moved to Archive" : "Restored from Archive");
       if (onPhotoRemoved) {
@@ -406,6 +564,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     setIsActionBusy(true);
     try {
       const updated = await api.photos.update(photo.id, { isTrashed: true });
+      setDetailedPhoto(updated);
       onPhotoUpdated(updated);
       toastSuccess("Moved to Trash");
       if (onPhotoRemoved) {
@@ -431,6 +590,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     setIsActionBusy(true);
     try {
       const updated = await api.photos.update(photo.id, { isTrashed: false });
+      setDetailedPhoto(updated);
       onPhotoUpdated(updated);
       toastSuccess(
         updated.isArchived ? "Restored to Archive" : "Restored to Photos",
@@ -476,6 +636,12 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         title: title.trim() || undefined,
         description: description.trim() || undefined,
       });
+      setDetailedPhoto(updated);
+      lastSyncedMetaRef.current = {
+        id: updated.id,
+        title: updated.title || "",
+        description: updated.description || "",
+      };
       onPhotoUpdated(updated);
       toastSuccess("Metadata saved successfully");
     } catch {
@@ -1052,6 +1218,22 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               title="Search Similar by Region / Object"
             >
               <Focus className="h-4 w-4" />
+            </button>
+          )}
+
+          {/* Ask AI Assistant */}
+          {!photo.trashedAt && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = detailedPhoto ?? photo;
+                onClose();
+                openWithMedia([target]);
+              }}
+              className="hidden sm:flex h-9 w-9 rounded-full items-center justify-center text-content-secondary hover:text-accent hover:bg-accent-subtle transition-colors cursor-pointer"
+              title="Ask AI Assistant about this item"
+            >
+              <Bot className="h-4 w-4" />
             </button>
           )}
 

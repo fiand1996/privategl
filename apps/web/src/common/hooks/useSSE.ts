@@ -8,11 +8,108 @@ export interface UseSseOptions {
   onEvent?: Partial<Record<SseEventType, (data: unknown) => void>>;
 }
 
+interface SharedSseSubscriber {
+  onOpen: () => void;
+  onError: () => void;
+  onMessage: (evtType: SseEventType | null, message: SseMessage) => void;
+}
+
+// Single shared EventSource per browser tab avoids exhausting HTTP/1.1 connection limits
+// when multiple views, layout chrome, and modals subscribe simultaneously.
+class SharedSseHub {
+  private eventSource: EventSource | null = null;
+  private activeToken: string | null = null;
+  private isConnected = false;
+  private subscribers = new Set<SharedSseSubscriber>();
+
+  public subscribe(sub: SharedSseSubscriber): () => void {
+    this.subscribers.add(sub);
+    this.ensureConnected();
+    if (this.isConnected) {
+      sub.onOpen();
+    }
+
+    return () => {
+      this.subscribers.delete(sub);
+      if (this.subscribers.size === 0) {
+        this.close();
+      }
+    };
+  }
+
+  public reconnect(): void {
+    if (this.subscribers.size === 0) return;
+    this.close();
+    this.ensureConnected();
+  }
+
+  private ensureConnected(): void {
+    const token = getStoredToken();
+    if (this.eventSource && this.activeToken === token) {
+      return;
+    }
+    this.close();
+
+    this.activeToken = token;
+    const url = `/api/v1/events${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+    const es = new EventSource(url);
+    this.eventSource = es;
+
+    es.onopen = () => {
+      this.isConnected = true;
+      for (const sub of this.subscribers) {
+        sub.onOpen();
+      }
+    };
+
+    es.onerror = () => {
+      this.isConnected = false;
+      for (const sub of this.subscribers) {
+        sub.onError();
+      }
+    };
+
+    es.onmessage = (event) => {
+      try {
+        const parsed = JSON.parse(event.data) as SseMessage;
+        for (const sub of this.subscribers) {
+          sub.onMessage(null, parsed);
+        }
+      } catch {
+        // ignore parse error
+      }
+    };
+
+    for (const evtType of Object.values(SseEventType)) {
+      es.addEventListener(evtType, (event: MessageEvent) => {
+        try {
+          const parsed = JSON.parse(event.data) as SseMessage;
+          for (const sub of this.subscribers) {
+            sub.onMessage(evtType, parsed);
+          }
+        } catch {
+          // ignore parse error
+        }
+      });
+    }
+  }
+
+  private close(): void {
+    if (this.eventSource) {
+      this.eventSource.close();
+      this.eventSource = null;
+    }
+    this.activeToken = null;
+    this.isConnected = false;
+  }
+}
+
+const sharedSseHub = new SharedSseHub();
+
 export function useSSE(options: UseSseOptions = {}) {
   const { enabled = true, onMessage, onEvent } = options;
   const [isConnected, setIsConnected] = useState(false);
   const [events, setEvents] = useState<SseMessage[]>([]);
-  const eventSourceRef = useRef<EventSource | null>(null);
 
   const onMessageRef = useRef(onMessage);
   onMessageRef.current = onMessage;
@@ -20,77 +117,47 @@ export function useSSE(options: UseSseOptions = {}) {
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 
-  const connect = useCallback(() => {
-    if (!enabled) return;
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
+  useEffect(() => {
+    if (!enabled) {
+      setIsConnected(false);
+      return;
     }
 
-    const token = getStoredToken();
-    const url = `/api/v1/events${token ? `?token=${encodeURIComponent(token)}` : ""}`;
-    const es = new EventSource(url);
-    eventSourceRef.current = es;
-
-    es.onopen = () => {
-      setIsConnected(true);
-    };
-
-    es.onerror = () => {
-      setIsConnected(false);
-      // EventSource automatically handles reconnecting
-    };
-
-    // Generic message handler (SSE default event)
-    es.onmessage = (event) => {
-      try {
-        const parsed = JSON.parse(event.data) as SseMessage;
-        setEvents((prev) => [parsed, ...prev.slice(0, 49)]); // Keep last 50
+    const unsubscribe = sharedSseHub.subscribe({
+      onOpen: () => setIsConnected(true),
+      onError: () => setIsConnected(false),
+      onMessage: (evtType, parsed) => {
+        setEvents((prev) => [parsed, ...prev.slice(0, 49)]);
         onMessageRef.current?.(parsed);
-      } catch {
-        // ignore parse error
-      }
-    };
-
-    // Specific event listeners for all typed events
-    const eventTypes = Object.values(SseEventType);
-    for (const evtType of eventTypes) {
-      es.addEventListener(evtType, (event: MessageEvent) => {
-        try {
-          const parsed = JSON.parse(event.data) as SseMessage;
-          setEvents((prev) => [parsed, ...prev.slice(0, 49)]);
-          onMessageRef.current?.(parsed);
-
-          const handler = onEventRef.current?.[evtType as SseEventType];
+        if (evtType) {
+          const handler = onEventRef.current?.[evtType];
           if (handler) {
             handler(parsed.data);
           }
-        } catch {
-          // ignore parse error
         }
-      });
-    }
-  }, [enabled]);
-
-  useEffect(() => {
-    connect();
+      },
+    });
 
     return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
+      unsubscribe();
       setIsConnected(false);
     };
-  }, [connect]);
+  }, [enabled]);
 
   const clearEvents = useCallback(() => {
     setEvents([]);
   }, []);
 
+  const reconnect = useCallback(() => {
+    if (enabled) {
+      sharedSseHub.reconnect();
+    }
+  }, [enabled]);
+
   return {
     isConnected,
     events,
     clearEvents,
-    reconnect: connect,
+    reconnect,
   };
 }

@@ -1074,6 +1074,7 @@ export const SearchView: React.FC = () => {
       {/* Floating Bulk Selection Pill */}
       <MediaSelectionBar
         selectedCount={selectedIds.size}
+        selectedItems={allPhotos.filter((p) => selectedIds.has(p.id))}
         totalLoadedCount={allPhotos.length}
         mode={
           filters.libraryScope === MediaTimelineView.ARCHIVE

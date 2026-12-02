@@ -25,6 +25,7 @@ import { momentOpenApiRoutes } from "../../features/moments/moment.openapi.js";
 import { peopleOpenApiRoutes } from "../../features/people/people.openapi.js";
 import { tagOpenApiRoutes } from "../../features/tags/tag.openapi.js";
 import { mlOpenApiRoutes } from "../../features/ml/ml.openapi.js";
+import { assistantOpenApiRoutes } from "../../features/assistant/assistant.openapi.js";
 
 const ROUTES: RouteDoc[] = [
   ...healthOpenApiRoutes,
@@ -44,6 +45,7 @@ const ROUTES: RouteDoc[] = [
   ...peopleOpenApiRoutes,
   ...tagOpenApiRoutes,
   ...mlOpenApiRoutes,
+  ...assistantOpenApiRoutes,
 ];
 
 let cachedSpec: Record<string, unknown> | null = null;
