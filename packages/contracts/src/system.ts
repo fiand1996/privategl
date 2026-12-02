@@ -29,6 +29,75 @@ export interface HealthCheckResult {
   };
 }
 
+export interface ReleaseUpdateStatus {
+  enabled: boolean;
+  currentVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  releaseUrl: string | null;
+  releaseName: string | null;
+  publishedAt: string | null;
+  checkedAt: string | null;
+}
+
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string | null;
+}
+
+export function normalizeSemverString(raw: string): string {
+  return raw.trim().replace(/^v/i, "");
+}
+
+export function parseSemver(raw: string): ParsedSemver | null {
+  const cleaned = normalizeSemverString(raw);
+  const match = cleaned.match(
+    /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/,
+  );
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] ?? null,
+  };
+}
+
+export function isComparableVersion(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const parsed = parseSemver(raw);
+  if (!parsed) return false;
+  return !(
+    parsed.major === 0 &&
+    parsed.minor === 0 &&
+    parsed.patch === 0 &&
+    !parsed.prerelease
+  );
+}
+
+/**
+ * Returns >0 if `a > b`, <0 if `a < b`, 0 if equal (or unparseable fallback).
+ */
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return 0;
+
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+
+  // Release version > prerelease version (e.g. 0.3.0 > 0.3.0-rc.1)
+  if (!pa.prerelease && pb.prerelease) return 1;
+  if (pa.prerelease && !pb.prerelease) return -1;
+  if (pa.prerelease && pb.prerelease) {
+    return pa.prerelease.localeCompare(pb.prerelease);
+  }
+  return 0;
+}
+
 // ==========================================
 // Settings DTOs
 // ==========================================
@@ -47,6 +116,7 @@ export interface AppSettings {
   resumeInterruptedScansOnBoot: boolean; // auto-resume scanning libraries after restart
   mlEnabled: boolean; // Master opt-in switch for optional Machine Learning engine
   mlAutoProcess: boolean; // Auto-queue newly scanned/uploaded media for enabled ML pipelines
+  checkUpdatesEnabled: boolean; // Periodically check GitHub Releases for new versions
 }
 
 export interface UpdateSettingsInput {
@@ -63,6 +133,7 @@ export interface UpdateSettingsInput {
   resumeInterruptedScansOnBoot?: boolean;
   mlEnabled?: boolean;
   mlAutoProcess?: boolean;
+  checkUpdatesEnabled?: boolean;
 }
 
 export interface MediaProcessingSettings {

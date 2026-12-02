@@ -24,6 +24,8 @@ export interface SmartAlbumRule {
   dateFrom?: string;
   dateTo?: string;
   includeArchived?: boolean;
+  /** Optional list of sub-rules combined with OR semantics (single-level). */
+  anyOf?: SmartAlbumRule[];
 }
 
 export interface AlbumRecord {

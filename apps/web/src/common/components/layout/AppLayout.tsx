@@ -1,6 +1,9 @@
 import {
+  compareSemver,
   HealthCheckResult,
+  isComparableVersion,
   LibraryStorageStats,
+  ReleaseUpdateStatus,
   ScanProgressEventData,
   SseEventType,
   UserRole,
@@ -15,7 +18,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { useAssistantDrawer } from "../../../context/AssistantDrawerContext";
 import { useAuth } from "../../../context/AuthContext";
@@ -25,6 +28,13 @@ import { useSSE } from "../../hooks/useSSE";
 import { useScrollRestoration } from "../../hooks/useScrollRestoration";
 import { api } from "../../lib/api-client";
 import { AppLogo } from "../app/Logo";
+import {
+  ignoreUpdateVersion,
+  isUpdateDismissed,
+  ReleaseUpdateModal,
+  ServerMismatchBanner,
+  snoozeUpdateReminder,
+} from "../app/VersionNotices";
 import { Sidebar } from "./Sidebar";
 
 const AssistantView = lazy(async () => {
@@ -57,6 +67,14 @@ export const AppLayout: React.FC = () => {
     null,
   );
   const [serverOffline, setServerOffline] = useState(false);
+  const [versionMismatchBackend, setVersionMismatchBackend] = useState<
+    string | null
+  >(null);
+  const [releaseUpdate, setReleaseUpdate] =
+    useState<ReleaseUpdateStatus | null>(null);
+  const [releaseModalOpen, setReleaseModalOpen] = useState(false);
+  const initialServerVersionRef = useRef<string | null>(null);
+  const lastHealthCheckAtRef = useRef<number>(0);
 
   const loadLibraryStats = useCallback(async () => {
     try {
@@ -68,10 +86,32 @@ export const AppLayout: React.FC = () => {
   }, []);
 
   const loadServerHealth = useCallback(async () => {
+    lastHealthCheckAtRef.current = Date.now();
     try {
       const health = await api.health.check();
       setServerHealth(health);
       setServerOffline(false);
+
+      const runningVersion = health.version;
+      if (!initialServerVersionRef.current && runningVersion) {
+        initialServerVersionRef.current = runningVersion;
+      }
+
+      const bundleVersion =
+        typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0";
+      const bundleNewer =
+        isComparableVersion(bundleVersion) &&
+        isComparableVersion(runningVersion) &&
+        compareSemver(runningVersion, bundleVersion) > 0;
+      const sessionNewer =
+        initialServerVersionRef.current !== null &&
+        isComparableVersion(initialServerVersionRef.current) &&
+        isComparableVersion(runningVersion) &&
+        compareSemver(runningVersion, initialServerVersionRef.current) > 0;
+
+      if (bundleNewer || sessionNewer) {
+        setVersionMismatchBackend(runningVersion);
+      }
     } catch {
       setServerOffline(true);
     }
@@ -100,15 +140,60 @@ export const AppLayout: React.FC = () => {
     const healthTimer = window.setInterval(() => {
       void loadServerHealth();
     }, 60_000);
+    const handleWindowFocus = () => {
+      if (Date.now() - lastHealthCheckAtRef.current > 15_000) {
+        void loadServerHealth();
+      }
+    };
     const handleRefresh = () => {
       void loadLibraryStats();
     };
+    window.addEventListener("focus", handleWindowFocus);
     window.addEventListener("privategl:stats-dirty", handleRefresh);
     return () => {
       window.clearInterval(healthTimer);
+      window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("privategl:stats-dirty", handleRefresh);
     };
   }, [loadLibraryStats, loadServerHealth, activeSpaceId]);
+
+  useEffect(() => {
+    if (user?.role !== UserRole.ADMIN) {
+      setReleaseUpdate(null);
+      setReleaseModalOpen(false);
+      return;
+    }
+
+    let active = true;
+    const checkLatestRelease = async () => {
+      try {
+        const status = await api.health.checkUpdate(false);
+        if (!active) return;
+        setReleaseUpdate(status);
+        if (
+          status.enabled &&
+          status.hasUpdate &&
+          status.latestVersion &&
+          status.releaseUrl &&
+          !isUpdateDismissed(status.latestVersion)
+        ) {
+          setReleaseModalOpen(true);
+        }
+      } catch {
+        // Silent degradation when offline or rate-limited
+      }
+    };
+
+    void checkLatestRelease();
+    const updateTimer = window.setInterval(() => {
+      void checkLatestRelease();
+    }, 6 * 60 * 60 * 1000);
+
+    return () => {
+      active = false;
+      window.clearInterval(updateTimer);
+    };
+  }, [user?.role]);
 
   useSSE({
     onEvent: {
@@ -323,6 +408,15 @@ export const AppLayout: React.FC = () => {
         />
 
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+          {versionMismatchBackend && (
+            <ServerMismatchBanner
+              frontendVersion={
+                typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0"
+              }
+              backendVersion={versionMismatchBackend}
+              onReload={() => window.location.reload()}
+            />
+          )}
           <div
             ref={scrollContainerRef}
             onScroll={handleContainerScroll}
@@ -381,6 +475,20 @@ export const AppLayout: React.FC = () => {
           </>
         )}
       </div>
+
+      <ReleaseUpdateModal
+        isOpen={releaseModalOpen}
+        update={releaseUpdate}
+        onCloseSession={() => setReleaseModalOpen(false)}
+        onRemindLater={() => {
+          snoozeUpdateReminder();
+          setReleaseModalOpen(false);
+        }}
+        onIgnore={(version) => {
+          ignoreUpdateVersion(version);
+          setReleaseModalOpen(false);
+        }}
+      />
     </div>
   );
 };

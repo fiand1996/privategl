@@ -14,5 +14,6 @@ export const UpdateSettingsSchema = z.object({
   resumeInterruptedScansOnBoot: z.boolean().optional(),
   mlEnabled: z.boolean().optional(),
   mlAutoProcess: z.boolean().optional(),
+  checkUpdatesEnabled: z.boolean().optional(),
 });
 export type UpdateSettingsInput = z.infer<typeof UpdateSettingsSchema>;

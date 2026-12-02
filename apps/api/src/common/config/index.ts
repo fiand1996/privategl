@@ -131,6 +131,7 @@ export const CONFIG = {
     readEnv("ML_SERVICE_URL") ?? "http://127.0.0.1:8000"
   ).replace(/\/+$/, ""),
   ML_SHARED_SECRET: readEnv("ML_SHARED_SECRET") ?? "",
+  GITHUB_REPO: readEnv("GITHUB_REPO") ?? "fiand1996/privategl",
 };
 
 export function resolveDataRootDir(): string {

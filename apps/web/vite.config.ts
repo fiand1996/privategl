@@ -4,6 +4,9 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  define: {
+    __APP_VERSION__: JSON.stringify(process.env.APP_VERSION || "0.0.0"),
+  },
   build: {
     rolldownOptions: {
       output: {

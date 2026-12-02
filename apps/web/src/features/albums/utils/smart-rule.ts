@@ -1,6 +1,6 @@
 import { MediaTimelineView, MediaType, SmartAlbumRule } from "@repo/contracts";
 
-export function formatSmartRuleChips(
+function formatFlatSmartRuleChips(
   rule: SmartAlbumRule | null | undefined,
 ): string[] {
   if (!rule) return [];
@@ -62,30 +62,53 @@ export function formatSmartRuleChips(
   return chips;
 }
 
+export function formatSmartRuleChips(
+  rule: SmartAlbumRule | null | undefined,
+): string[] {
+  if (!rule) return [];
+  if (rule.anyOf && rule.anyOf.length > 0) {
+    const { anyOf, ...shared } = rule;
+    const branchLabels = anyOf
+      .map((branch) =>
+        formatFlatSmartRuleChips({ ...shared, ...branch, anyOf: undefined }),
+      )
+      .filter((branchChips) => branchChips.length > 0)
+      .map((branchChips) => branchChips.join(" + "));
+    return branchLabels.map((label, idx) =>
+      idx === 0 ? label : `OR ${label}`,
+    );
+  }
+  return formatFlatSmartRuleChips(rule);
+}
+
 export function buildSmartRuleSearchUrl(rule: SmartAlbumRule): string {
+  const effectiveRule: SmartAlbumRule =
+    rule.anyOf && rule.anyOf.length > 0
+      ? { ...rule, ...rule.anyOf[0], anyOf: undefined }
+      : rule;
   const params = new URLSearchParams();
-  if (rule.search?.trim()) params.set("q", rule.search.trim());
-  if (rule.searchType && rule.searchType !== "context") {
-    params.set("type", rule.searchType);
+  if (effectiveRule.search?.trim()) params.set("q", effectiveRule.search.trim());
+  if (effectiveRule.searchType && effectiveRule.searchType !== "context") {
+    params.set("type", effectiveRule.searchType);
   }
-  if (rule.personIds && rule.personIds.length > 0) {
-    params.set("people", rule.personIds.join(","));
+  if (effectiveRule.personIds && effectiveRule.personIds.length > 0) {
+    params.set("people", effectiveRule.personIds.join(","));
   }
-  if (rule.mediaType) params.set("media", rule.mediaType);
-  if (rule.favoriteOnly) params.set("fav", "1");
-  if (rule.hasOcr) params.set("ocr", "1");
-  if (rule.cameraMake) params.set("make", rule.cameraMake);
-  if (rule.cameraModel) params.set("model", rule.cameraModel);
-  if (rule.lensModel) params.set("lens", rule.lensModel);
-  if (rule.locationCountry) params.set("country", rule.locationCountry);
-  if (rule.locationState) params.set("state", rule.locationState);
-  if (rule.locationCity) params.set("city", rule.locationCity);
-  if (rule.dateFrom || rule.dateTo) {
+  if (effectiveRule.mediaType) params.set("media", effectiveRule.mediaType);
+  if (effectiveRule.favoriteOnly) params.set("fav", "1");
+  if (effectiveRule.hasOcr) params.set("ocr", "1");
+  if (effectiveRule.cameraMake) params.set("make", effectiveRule.cameraMake);
+  if (effectiveRule.cameraModel) params.set("model", effectiveRule.cameraModel);
+  if (effectiveRule.lensModel) params.set("lens", effectiveRule.lensModel);
+  if (effectiveRule.locationCountry) params.set("country", effectiveRule.locationCountry);
+  if (effectiveRule.locationState) params.set("state", effectiveRule.locationState);
+  if (effectiveRule.locationCity) params.set("city", effectiveRule.locationCity);
+  if (effectiveRule.dateFrom || effectiveRule.dateTo) {
     params.set("date", "custom");
-    if (rule.dateFrom) params.set("from", rule.dateFrom);
-    if (rule.dateTo) params.set("to", rule.dateTo);
+    if (effectiveRule.dateFrom) params.set("from", effectiveRule.dateFrom);
+    if (effectiveRule.dateTo) params.set("to", effectiveRule.dateTo);
   }
-  if (rule.includeArchived) {
+  if (effectiveRule.includeArchived) {
     params.set("scope", MediaTimelineView.ARCHIVE);
   }
   const qs = params.toString();

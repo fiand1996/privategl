@@ -18,6 +18,7 @@ import {
   asOptionalString,
   asStringArray,
   canProposeWriteActions,
+  parseSmartQuery,
   summarizeMediaForLlm,
 } from "../helper/assistant-tool-args.helper.js";
 
@@ -42,6 +43,36 @@ export async function executeReadTool(
         mediaTypeRaw === MediaType.PHOTO || mediaTypeRaw === MediaType.VIDEO
           ? mediaTypeRaw
           : undefined;
+
+      if (Array.isArray(args.anyOf) && args.anyOf.length > 0) {
+        const personId = asOptionalString(args.personId);
+        const tagId = asOptionalString(args.tagId);
+        const smartRule = parseSmartQuery({
+          ...args,
+          ...(personId ? { personIds: [personId] } : {}),
+          ...(tagId ? { tagIds: [tagId] } : {}),
+        });
+        if (smartRule?.anyOf && smartRule.anyOf.length > 0) {
+          const timeline = await PhotoService.queryBySmartRule(
+            ctx.spaceId,
+            smartRule,
+            { limit }
+          );
+          const items = timeline.groups.flatMap((g) => g.items).slice(0, limit);
+          return {
+            llmResultJson: JSON.stringify({
+              appliedQuery: { anyOf: smartRule.anyOf },
+              totalMatched:
+                timeline.totalItems >= 0 ? timeline.totalItems : items.length,
+              returnedCount: items.length,
+              items: items.map((item) => summarizeMediaForLlm(item, ctx.privacy)),
+            }),
+            summary: `Found ${items.length} media item(s)`,
+            resultCount: items.length,
+            matchedMedia: items,
+          };
+        }
+      }
 
       const query: MediaQueryInput = {
         view: MediaTimelineView.LIBRARY,
@@ -424,15 +455,6 @@ export async function executeReadTool(
     }
 
     case "set_media_results": {
-      if (!ctx.allowVision) {
-        return {
-          llmResultJson: JSON.stringify({
-            error: "Visual result filtering requires vision to be enabled.",
-          }),
-          summary: "Vision disabled",
-        };
-      }
-
       const uniqueIds = Array.from(new Set(asStringArray(args.mediaIds))).slice(
         0,
         30

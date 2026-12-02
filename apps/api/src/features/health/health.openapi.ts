@@ -8,4 +8,21 @@ export const healthOpenApiRoutes: RouteDoc[] = [
     summary: "Check API, SQLite, and Redis health",
     auth: false,
   },
+  {
+    method: "get",
+    path: "/health/update",
+    tag: "Health",
+    summary: "Check GitHub latest release update status",
+    auth: true,
+    role: "admin",
+    params: [
+      {
+        name: "refresh",
+        in: "query",
+        required: false,
+        description: "Set to true or 1 to bypass the 6-hour in-memory release cache",
+        schema: { type: "boolean" },
+      },
+    ],
+  },
 ];
