@@ -9,12 +9,15 @@ import { ExploreService } from "../../explore/service/explore.service.js";
 import { PeopleService } from "../../people/service/people.service.js";
 import { PhotoService } from "../../photos/service/photo.service.js";
 import { TagService } from "../../tags/service/tag.service.js";
+import { loadVisionInspectionAttachments } from "../helper/assistant-prompt.helper.js";
 import {
   AssistantToolExecutionContext,
   AssistantToolExecutionOutcome,
   asOptionalBoolean,
   asOptionalNumber,
   asOptionalString,
+  asStringArray,
+  canProposeWriteActions,
   summarizeMediaForLlm,
 } from "../helper/assistant-tool-args.helper.js";
 
@@ -67,6 +70,10 @@ export async function executeReadTool(
 
       return {
         llmResultJson: JSON.stringify({
+          appliedQuery: {
+            search: query.search ?? null,
+            searchType,
+          },
           totalMatched: timeline.totalItems >= 0 ? timeline.totalItems : items.length,
           returnedCount: items.length,
           items: items.map((item) => summarizeMediaForLlm(item, ctx.privacy)),
@@ -328,6 +335,136 @@ export async function executeReadTool(
         summary: `Found ${totalGroupCount} duplicate group(s)`,
         resultCount: totalGroupCount,
         matchedMedia: Array.from(previewMap.values()),
+      };
+    }
+
+    case "inspect_media_images": {
+      if (!ctx.allowVision) {
+        return {
+          llmResultJson: JSON.stringify({
+            error: "Visual inspection is disabled for this Space or provider.",
+          }),
+          summary: "Visual inspection disabled",
+        };
+      }
+
+      const budget = ctx.remainingVisionBudget ?? 6;
+      if (budget <= 0) {
+        return {
+          llmResultJson: JSON.stringify({
+            inspectedCount: 0,
+            remainingVisionBudget: 0,
+            note: "Per-turn visual inspection limit reached. Filter results with set_media_results and execute any remaining requested propose_* tools before replying.",
+          }),
+          summary: "Visual inspection budget reached",
+          resultCount: 0,
+        };
+      }
+
+      const uniqueIds = Array.from(new Set(asStringArray(args.mediaIds))).slice(
+        0,
+        Math.min(6, budget)
+      );
+      if (uniqueIds.length === 0) {
+        return {
+          llmResultJson: JSON.stringify({ error: "mediaIds is required" }),
+          summary: "No media IDs provided",
+        };
+      }
+
+      const items: MediaItemRecord[] = [];
+      for (const mediaId of uniqueIds) {
+        try {
+          const item = await PhotoService.getById(mediaId, ctx.spaceId);
+          items.push(item);
+        } catch {
+          // Skip missing or out-of-space IDs cleanly
+        }
+      }
+
+      const loaded = await loadVisionInspectionAttachments(
+        items,
+        ctx.privacy.maxVisionImageSize
+      );
+
+      if (loaded.length === 0) {
+        return {
+          llmResultJson: JSON.stringify({
+            inspectedCount: 0,
+            error: "Could not load thumbnail previews for the requested items.",
+          }),
+          summary: "No thumbnails available",
+          resultCount: 0,
+        };
+      }
+
+      return {
+        llmResultJson: JSON.stringify({
+          inspectedCount: loaded.length,
+          items: loaded.map((entry, idx) => ({
+            imageIndex: idx + 1,
+            mediaId: entry.item.id,
+            filename: entry.item.filename,
+            title: entry.item.title,
+            takenAt: entry.item.takenAt,
+          })),
+        }),
+        summary: `Loaded ${loaded.length} thumbnail(s) for visual inspection`,
+        resultCount: loaded.length,
+        visionImages: loaded.map((entry) => entry.attachment),
+        visionPromptNote: `[Visual inspection thumbnails attached in order: ${loaded
+          .map(
+            (entry, idx) =>
+              `(${idx + 1}) ${entry.item.filename} [id: ${entry.item.id}]`
+          )
+          .join(
+            ", "
+          )}. Inspect each image carefully against the user's request.]`,
+      };
+    }
+
+    case "set_media_results": {
+      if (!ctx.allowVision) {
+        return {
+          llmResultJson: JSON.stringify({
+            error: "Visual result filtering requires vision to be enabled.",
+          }),
+          summary: "Vision disabled",
+        };
+      }
+
+      const uniqueIds = Array.from(new Set(asStringArray(args.mediaIds))).slice(
+        0,
+        30
+      );
+      const items: MediaItemRecord[] = [];
+      for (const mediaId of uniqueIds) {
+        try {
+          const item = await PhotoService.getById(mediaId, ctx.spaceId);
+          items.push(item);
+        } catch {
+          // Skip missing or out-of-space IDs cleanly
+        }
+      }
+
+      return {
+        llmResultJson: JSON.stringify({
+          displayedCount: items.length,
+          mediaIds: items.map((item) => item.id),
+          ...(canProposeWriteActions(ctx)
+            ? {
+                nextStep:
+                  "Verify whether the user's latest message also requested actions (such as favorite, rating, album creation, tags, or trash) and invoke the corresponding propose_* tools before sending your final reply.",
+              }
+            : {}),
+        }),
+        summary:
+          items.length > 0
+            ? `Filtered results to ${items.length} verified item(s)`
+            : "Cleared unverified candidate results",
+        resultCount: items.length,
+        matchedMedia: items,
+        clearMatchedMedia: items.length === 0,
       };
     }
 

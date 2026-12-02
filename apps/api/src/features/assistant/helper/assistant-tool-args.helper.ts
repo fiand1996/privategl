@@ -8,10 +8,14 @@ import {
   SpaceRole,
 } from "@repo/contracts";
 
+import type { LlmImageAttachment } from "../provider/assistant-provider.types.js";
+
 export interface AssistantToolExecutionContext {
   spaceId: string;
   spaceRole: SpaceRole;
   allowActionProposals: boolean;
+  allowVision?: boolean;
+  remainingVisionBudget?: number;
   privacy: AssistantPrivacyPolicy;
 }
 
@@ -21,6 +25,9 @@ export interface AssistantToolExecutionOutcome {
   resultCount?: number;
   matchedMedia?: MediaItemRecord[];
   matchedQuery?: MediaQueryInput;
+  clearMatchedMedia?: boolean;
+  visionImages?: LlmImageAttachment[];
+  visionPromptNote?: string;
   proposedAction?: AssistantProposedAction;
 }
 

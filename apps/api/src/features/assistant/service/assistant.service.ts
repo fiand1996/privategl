@@ -31,11 +31,14 @@ import {
 } from "../../../common/errors/index.js";
 import { PhotoService } from "../../photos/service/photo.service.js";
 import {
+  buildConversationHistoryMessages,
+  buildEmptyResponseFallback,
   buildSystemPrompt,
   loadVisionAttachments,
 } from "../helper/assistant-prompt.helper.js";
 import type {
   LlmChatMessage,
+  LlmImageAttachment,
   LlmToolCall,
 } from "../provider/assistant-provider.types.js";
 import { getAssistantProviderAdapter } from "../provider/provider-factory.js";
@@ -52,6 +55,7 @@ import { AssistantProviderService } from "./assistant-provider.service.js";
 import { AssistantToolsService } from "./assistant-tools.service.js";
 
 const MAX_TOOL_ITERATIONS = 5;
+const MAX_VISION_IMAGES_PER_TURN = 8;
 const HISTORY_LIMIT = 16;
 
 export class AssistantService {
@@ -254,10 +258,7 @@ export class AssistantService {
           allowVision,
         }),
       },
-      ...historyRows.map((h) => ({
-        role: h.role as LlmChatMessage["role"],
-        content: h.content,
-      })),
+      ...buildConversationHistoryMessages(historyRows),
     ];
 
     let userPromptContent = input.message;
@@ -307,6 +308,8 @@ export class AssistantService {
       spaceId,
       spaceRole,
       allowActionProposals: policy.allowActionProposals,
+      allowVision,
+      remainingVisionBudget: MAX_VISION_IMAGES_PER_TURN,
       privacy: providerConfig.privacy,
     };
     const toolDefs = allowTools
@@ -316,9 +319,11 @@ export class AssistantService {
     const adapter = getAssistantProviderAdapter(runtimeConfig.protocol);
     const toolInvocations: AssistantToolInvocation[] = [];
     const proposedActions: AssistantProposedAction[] = [];
+    const seenActionKeys = new Set<string>();
     let matchedMedia: MediaItemRecord[] = [];
     let matchedQuery: MediaQueryInput | null = null;
     let assistantText = "";
+    let completedWithoutTools = false;
 
     for (let round = 0; round < MAX_TOOL_ITERATIONS; round++) {
       let roundText = "";
@@ -345,6 +350,7 @@ export class AssistantService {
       }
 
       if (pendingToolCalls.length === 0) {
+        completedWithoutTools = true;
         break;
       }
 
@@ -353,6 +359,9 @@ export class AssistantService {
         content: roundText,
         toolCalls: pendingToolCalls,
       });
+
+      const roundVisionImages: LlmImageAttachment[] = [];
+      const roundVisionNotes: string[] = [];
 
       for (const call of pendingToolCalls) {
         const runningStatus: AssistantToolInvocation = {
@@ -389,7 +398,12 @@ export class AssistantService {
             tool: completedStatus,
           });
 
-          if (outcome.matchedMedia) {
+          if (
+            outcome.matchedMedia &&
+            (outcome.clearMatchedMedia ||
+              outcome.matchedMedia.length > 0 ||
+              matchedMedia.length === 0)
+          ) {
             matchedMedia = outcome.matchedMedia;
             matchedQuery = outcome.matchedQuery ?? null;
             emit({
@@ -402,14 +416,29 @@ export class AssistantService {
             });
           }
 
+          if (outcome.visionImages && outcome.visionImages.length > 0) {
+            toolCtx.remainingVisionBudget = Math.max(
+              0,
+              toolCtx.remainingVisionBudget - outcome.visionImages.length
+            );
+            roundVisionImages.push(...outcome.visionImages);
+            if (outcome.visionPromptNote) {
+              roundVisionNotes.push(outcome.visionPromptNote);
+            }
+          }
+
           if (outcome.proposedAction) {
-            proposedActions.push(outcome.proposedAction);
-            emit({
-              event: AssistantStreamEventType.PROPOSED_ACTION,
-              conversationId: conversation.id,
-              messageId: assistantMsgId,
-              action: outcome.proposedAction,
-            });
+            const actionKey = `${outcome.proposedAction.type}:${JSON.stringify(outcome.proposedAction.payload)}`;
+            if (!seenActionKeys.has(actionKey)) {
+              seenActionKeys.add(actionKey);
+              proposedActions.push(outcome.proposedAction);
+              emit({
+                event: AssistantStreamEventType.PROPOSED_ACTION,
+                conversationId: conversation.id,
+                messageId: assistantMsgId,
+                action: outcome.proposedAction,
+              });
+            }
           }
 
           llmMessages.push({
@@ -442,6 +471,56 @@ export class AssistantService {
           });
         }
       }
+
+      if (roundVisionImages.length > 0) {
+        llmMessages.push({
+          role: "user",
+          content:
+            roundVisionNotes.join("\n") ||
+            "[Visual inspection thumbnails attached. Inspect carefully against the user's request.]",
+          images: roundVisionImages,
+        });
+      }
+    }
+
+    // Force a final text-only synthesis pass if the max tool iteration budget was exhausted
+    if (!completedWithoutTools && toolInvocations.length > 0) {
+      llmMessages.push({
+        role: "system",
+        content:
+          "Tool step limit reached. Do not call any more tools. Provide a concise final answer to the user's latest message in their language based strictly on the tool outputs observed above.",
+      });
+      for await (const chunk of adapter.streamChat({
+        config: runtimeConfig,
+        messages: llmMessages,
+        tools: toolDefs,
+        toolChoice: "none",
+        signal,
+      })) {
+        if (chunk.type === "text_delta") {
+          assistantText += chunk.delta;
+          emit({
+            event: AssistantStreamEventType.TEXT_DELTA,
+            conversationId: conversation.id,
+            messageId: assistantMsgId,
+            delta: chunk.delta,
+          });
+        }
+      }
+    }
+
+    if (assistantText.trim().length === 0) {
+      const fallback = buildEmptyResponseFallback(
+        toolInvocations,
+        matchedMedia.length
+      );
+      assistantText = fallback;
+      emit({
+        event: AssistantStreamEventType.TEXT_DELTA,
+        conversationId: conversation.id,
+        messageId: assistantMsgId,
+        delta: fallback,
+      });
     }
 
     const assistantCreatedAt = new Date();

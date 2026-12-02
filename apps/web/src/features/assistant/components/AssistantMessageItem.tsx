@@ -275,7 +275,12 @@ export const AssistantMessageItem: React.FC<AssistantMessageItemProps> = ({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        disabled={busy}
+                        disabled={busy || streaming}
+                        title={
+                          streaming
+                            ? "Wait for the assistant response to finish"
+                            : undefined
+                        }
                         onClick={() =>
                           onActionDecision(
                             msg,
@@ -298,7 +303,13 @@ export const AssistantMessageItem: React.FC<AssistantMessageItemProps> = ({
                             ? "danger"
                             : "primary"
                         }
+                        disabled={busy || streaming}
                         isLoading={busy}
+                        title={
+                          streaming
+                            ? "Wait for the assistant response to finish"
+                            : undefined
+                        }
                         onClick={() =>
                           onActionDecision(
                             msg,

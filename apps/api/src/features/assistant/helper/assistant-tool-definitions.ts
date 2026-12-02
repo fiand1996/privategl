@@ -34,17 +34,20 @@ const READ_TOOLS: LlmToolDefinition[] = [
   {
     name: "search_media",
     description:
-      "Search photos and videos in the active Space using natural language keywords, semantic search, date range, camera gear, location, rating, favorites, OCR, personId, or tagId.",
+      "Search photos and videos in the active Space. Choose searchType='semantic' for visual scenes, objects, outfits, poses, or concepts using a specific descriptive English phrase (e.g. 'apple balanced on head', 'woman wearing bikini' — never broad single nouns like 'head' or 'girl'). Choose searchType='context' for metadata keywords (filenames, tags, descriptions, locations, OCR text).",
     parametersSchema: {
       type: "object",
       properties: {
         search: {
           type: "string",
-          description: "Search keywords or semantic scene description",
+          description:
+            "Search query: use a specific descriptive English visual phrase for searchType='semantic', or metadata/tag/OCR keywords for searchType='context'",
         },
         searchType: {
           type: "string",
           enum: ["context", "semantic", "filename", "description", "path"],
+          description:
+            "'semantic' searches visual image embeddings (best for scenes, objects, clothing, actions); 'context' searches text metadata, tags, descriptions, filenames, locations, and OCR (default); 'filename', 'description', 'path' restrict matching to that field.",
         },
         mediaType: { type: "string", enum: ["photo", "video"] },
         favoriteOnly: { type: "boolean" },
@@ -354,11 +357,50 @@ const PROPOSAL_TOOLS: LlmToolDefinition[] = [
   },
 ];
 
+const VISION_TOOLS: LlmToolDefinition[] = [
+  {
+    name: "inspect_media_images",
+    description:
+      "Load thumbnail previews of up to 6 top-ranked candidate media IDs to visually inspect their actual image contents (max 8 thumbnails inspected per user turn). Use ONLY after search_media returns semantic candidates for specific visual details (objects, clothing, poses, colors, or spatial relations like 'apple on head') when metadata alone cannot confirm which items match.",
+    parametersSchema: {
+      type: "object",
+      properties: {
+        mediaIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Up to 6 top-ranked candidate media IDs to visually inspect",
+        },
+      },
+      required: ["mediaIds"],
+    },
+  },
+  {
+    name: "set_media_results",
+    description:
+      "Update the gallery result cards shown to the user after visual inspection so only verified matching mediaIds remain displayed (pass [] if none match). You may call this together with requested propose_* action tools in the same turn.",
+    parametersSchema: {
+      type: "object",
+      properties: {
+        mediaIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Verified matching media IDs (or [] if none match)",
+        },
+      },
+      required: ["mediaIds"],
+    },
+  },
+];
+
 export function buildToolDefinitions(
   ctx: AssistantToolExecutionContext
 ): LlmToolDefinition[] {
-  if (!canProposeWriteActions(ctx)) {
-    return READ_TOOLS;
+  const tools = [...READ_TOOLS];
+  if (ctx.allowVision) {
+    tools.push(...VISION_TOOLS);
   }
-  return [...READ_TOOLS, ...PROPOSAL_TOOLS];
+  if (canProposeWriteActions(ctx)) {
+    tools.push(...PROPOSAL_TOOLS);
+  }
+  return tools;
 }
