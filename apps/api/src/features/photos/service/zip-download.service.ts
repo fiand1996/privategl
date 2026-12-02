@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { basename, relative, sep } from "node:path";
 import type { Request, Response } from "express";
 import { ZipArchive, type ArchiverError } from "archiver";
-import { and, eq, inArray, like, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { AlbumType } from "@repo/contracts";
 import { db } from "../../../common/db/index.js";
 import { activeMediaCondition, mediaItems } from "../schema/photo.schema.js";
@@ -29,7 +29,7 @@ import {
 
 export class ZipDownloadService {
   public static async streamZipArchive(
-    req: Request,
+    _req: Request,
     res: Response,
     rawZipFilename: string,
     entries: ZipEntrySource[]
@@ -59,25 +59,54 @@ export class ZipDownloadService {
     // makes streaming near-instant without spiking server CPU.
     const archive = new ZipArchive({ store: true });
     const usedNames = new Set<string>();
-
     let aborted = false;
-    const handleClientClose = () => {
-      if (!res.writableEnded) {
-        aborted = true;
-        archive.abort();
-        log.debug({ zipFilename }, "Client closed connection; aborted ZIP stream");
-      }
-    };
-    req.on("close", handleClientClose);
 
     archive.on("warning", (err: ArchiverError) => {
       log.warn({ err, zipFilename }, "ZIP archiver warning");
     });
 
     await new Promise<void>((resolveStream, rejectStream) => {
-      res.on("finish", () => resolveStream());
-      res.on("error", (err) => rejectStream(err));
-      archive.on("error", (err: ArchiverError) => rejectStream(err));
+      const cleanup = () => {
+        res.off("close", handleClientClose);
+        res.off("finish", handleFinish);
+        res.off("error", handleError);
+        archive.off("error", handleError);
+      };
+
+      const handleFinish = () => {
+        cleanup();
+        resolveStream();
+      };
+
+      const handleError = (err: unknown) => {
+        cleanup();
+        if (aborted) {
+          resolveStream();
+          return;
+        }
+        if (res.headersSent) {
+          log.error({ err, zipFilename }, "ZIP stream failed after headers sent");
+          res.destroy();
+          resolveStream();
+          return;
+        }
+        rejectStream(err);
+      };
+
+      const handleClientClose = () => {
+        if (!res.writableFinished && !aborted) {
+          aborted = true;
+          archive.abort();
+          log.debug({ zipFilename }, "Client closed connection; aborted ZIP stream");
+          cleanup();
+          resolveStream();
+        }
+      };
+
+      res.on("close", handleClientClose);
+      res.on("finish", handleFinish);
+      res.on("error", handleError);
+      archive.on("error", handleError);
 
       archive.pipe(res);
 
@@ -87,9 +116,7 @@ export class ZipDownloadService {
         archive.file(entry.absolutePath, { name: uniqueName });
       }
 
-      void archive.finalize().catch(rejectStream);
-    }).finally(() => {
-      req.off("close", handleClientClose);
+      void archive.finalize().catch(handleError);
     });
   }
 
@@ -220,6 +247,8 @@ export class ZipDownloadService {
       subPath
     );
 
+    const escapedPrefix = `${resolvedPath.replace(/[\\%_]/g, "\\$&")}${sep}%`;
+
     const rows = db
       .select({
         filename: mediaItems.filename,
@@ -232,7 +261,7 @@ export class ZipDownloadService {
           eq(mediaItems.spaceId, spaceId),
           or(
             eq(mediaItems.directoryPath, resolvedPath),
-            like(mediaItems.directoryPath, `${resolvedPath}${sep}%`)
+            sql`${mediaItems.directoryPath} LIKE ${escapedPrefix} ESCAPE '\\'`
           ),
           activeMediaCondition()
         )
