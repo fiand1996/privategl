@@ -46,7 +46,7 @@ export class EventsController {
       sseManager.sendToClient(clientId, SseEventType.SCAN_PROGRESS, scan);
     }
 
-    req.on("close", () => {
+    res.on("close", () => {
       cleanup();
     });
   }

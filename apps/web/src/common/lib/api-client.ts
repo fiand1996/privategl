@@ -467,7 +467,9 @@ export const api = {
 
       document.body.appendChild(form);
       form.submit();
-      document.body.removeChild(form);
+      window.setTimeout(() => {
+        form.remove();
+      }, 5000);
     },
   },
 

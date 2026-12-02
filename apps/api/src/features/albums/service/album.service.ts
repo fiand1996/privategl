@@ -491,6 +491,22 @@ export class AlbumService {
     };
   }
 
+  private static filterOwnedMediaIds(spaceId: string, rawIds: string[]): string[] {
+    const uniqueIds = Array.from(new Set(rawIds));
+    if (uniqueIds.length === 0) return [];
+    const ownedIds: string[] = [];
+    for (let i = 0; i < uniqueIds.length; i += 400) {
+      const slice = uniqueIds.slice(i, i + 400);
+      const batch = db
+        .select({ id: mediaItems.id })
+        .from(mediaItems)
+        .where(and(eq(mediaItems.spaceId, spaceId), inArray(mediaItems.id, slice)))
+        .all();
+      for (const row of batch) ownedIds.push(row.id);
+    }
+    return ownedIds;
+  }
+
   public static async create(
     spaceId: string,
     input: CreateVirtualAlbumInput
@@ -499,12 +515,7 @@ export class AlbumService {
     const isSmart = Boolean(input.smartQuery);
     const validMediaIds =
       !isSmart && input.mediaIds && input.mediaIds.length > 0
-        ? db
-            .select({ id: mediaItems.id })
-            .from(mediaItems)
-            .where(and(eq(mediaItems.spaceId, spaceId), inArray(mediaItems.id, input.mediaIds)))
-            .all()
-            .map((m) => m.id)
+        ? this.filterOwnedMediaIds(spaceId, input.mediaIds)
         : [];
 
     let coverMediaId: string | null = null;
@@ -597,18 +608,7 @@ export class AlbumService {
       existing.albumType === AlbumType.VIRTUAL &&
       input.addMediaIds &&
       input.addMediaIds.length > 0
-        ? Array.from(
-            new Set(
-              db
-                .select({ id: mediaItems.id })
-                .from(mediaItems)
-                .where(
-                  and(eq(mediaItems.spaceId, spaceId), inArray(mediaItems.id, input.addMediaIds))
-                )
-                .all()
-                .map((m) => m.id)
-            )
-          )
+        ? this.filterOwnedMediaIds(spaceId, input.addMediaIds)
         : [];
 
     db.transaction((tx) => {
@@ -631,14 +631,17 @@ export class AlbumService {
         input.removeMediaIds &&
         input.removeMediaIds.length > 0
       ) {
-        tx.delete(albumMedia)
-          .where(
-            and(
-              eq(albumMedia.albumId, id),
-              inArray(albumMedia.mediaId, input.removeMediaIds)
+        const uniqueRemoveIds = Array.from(new Set(input.removeMediaIds));
+        for (let i = 0; i < uniqueRemoveIds.length; i += 400) {
+          tx.delete(albumMedia)
+            .where(
+              and(
+                eq(albumMedia.albumId, id),
+                inArray(albumMedia.mediaId, uniqueRemoveIds.slice(i, i + 400))
+              )
             )
-          )
-          .run();
+            .run();
+        }
       }
     });
 
