@@ -3,6 +3,7 @@ import {
   desc,
   eq,
   inArray,
+  isNull,
   lt,
   lte,
   or,
@@ -25,6 +26,7 @@ import {
   buildFilterConditions,
   buildSmartRuleQuery,
   buildViewConditions,
+  expandSmartRuleBranches,
   formatMediaItem,
   parseSmartRule,
   PHOTO_LIST_COLUMNS,
@@ -32,44 +34,213 @@ import {
 } from "../helper/photo-query.helper.js";
 import { MediaItemDbRecord, mediaItems } from "../schema/photo.schema.js";
 
-export class PhotoTimelineService {
-  public static async getSmartAlbumStats(
-    spaceId: string,
-    smartRule: SmartAlbumRule | null
-  ): Promise<{ count: number; fallbackCoverId: string | null }> {
-    const { query: ruleQuery, extraTagIds } = smartRule
-      ? buildSmartRuleQuery(smartRule)
-      : { query: {}, extraTagIds: [] };
+type SmartRuleEvaluation =
+  | {
+      kind: "ranked";
+      matches: { mediaId: string; score: number }[];
+      baseConditions: (SQLWrapper | undefined)[];
+    }
+  | {
+      kind: "sql";
+      conditions: (SQLWrapper | undefined)[];
+      view: MediaTimelineView;
+    };
 
-    if (ruleQuery.searchType === "semantic" && ruleQuery.search?.trim()) {
-      const { conditions, hasNarrowingFilters } = buildFilterConditions(
+export class PhotoTimelineService {
+  private static buildBranchQueryOverrides(
+    overrideQuery: MediaQueryInput
+  ): Partial<MediaQueryInput> {
+    const out: Partial<MediaQueryInput> = { ...overrideQuery };
+    delete out.albumId;
+    delete out.limit;
+    delete out.cursor;
+    delete out.dateGrouping;
+    return out;
+  }
+
+  private static async evaluateSmartRule(
+    spaceId: string,
+    smartRule: SmartAlbumRule | null,
+    overrideQuery: MediaQueryInput = {}
+  ): Promise<SmartRuleEvaluation> {
+    if (!smartRule) {
+      const built = buildFilterConditions(spaceId, overrideQuery, [], {
+        forceContextSearch: true,
+      });
+      return { kind: "sql", conditions: built.conditions, view: built.view };
+    }
+
+    const branches = expandSmartRuleBranches(smartRule);
+    const overrides = this.buildBranchQueryOverrides(overrideQuery);
+    const hasSemanticBranch = branches.some((b) => {
+      const merged = buildSmartRuleQuery(b).query;
+      const effectiveSearchType = overrides.searchType ?? merged.searchType;
+      const effectiveSearch = overrides.search ?? merged.search;
+      return effectiveSearchType === "semantic" && Boolean(effectiveSearch?.trim());
+    });
+
+    const defaultView =
+      overrideQuery.view ||
+      (smartRule.includeArchived
+        ? MediaTimelineView.ARCHIVE
+        : MediaTimelineView.LIBRARY);
+
+    if (branches.length === 1 && !hasSemanticBranch) {
+      const parsed = buildSmartRuleQuery(branches[0]);
+      const mergedQuery: MediaQueryInput = {
+        ...parsed.query,
+        ...overrides,
+        view: overrideQuery.view || parsed.query.view,
+      };
+      const built = buildFilterConditions(spaceId, mergedQuery, parsed.extraTagIds, {
+        forceContextSearch: true,
+      });
+      return { kind: "sql", conditions: built.conditions, view: built.view };
+    }
+
+    if (branches.length === 1 && hasSemanticBranch) {
+      const parsed = buildSmartRuleQuery(branches[0]);
+      const mergedQuery: MediaQueryInput = {
+        ...parsed.query,
+        ...overrides,
+        view: overrideQuery.view || parsed.query.view,
+      };
+      const { conditions, hasNarrowingFilters, view } = buildFilterConditions(
         spaceId,
-        ruleQuery,
-        extraTagIds
+        mergedQuery,
+        parsed.extraTagIds
       );
       const matches = await resolveHybridSemanticMatches(
         spaceId,
-        ruleQuery.search,
+        mergedQuery.search!.trim(),
         conditions,
         hasNarrowingFilters,
         true
       );
       if (matches !== null) {
         return {
-          count: matches.length,
-          fallbackCoverId: matches[0]?.mediaId || null,
+          kind: "ranked",
+          matches,
+          baseConditions: buildViewConditions(spaceId, view),
         };
+      }
+      const fallback = buildFilterConditions(spaceId, mergedQuery, parsed.extraTagIds, {
+        forceContextSearch: true,
+      });
+      return { kind: "sql", conditions: fallback.conditions, view: fallback.view };
+    }
+
+    // Compound OR evaluation across anyOf branches
+    if (!hasSemanticBranch) {
+      const branchAnds: SQLWrapper[] = [];
+      for (const branch of branches) {
+        const parsed = buildSmartRuleQuery(branch);
+        const mergedQuery: MediaQueryInput = {
+          ...parsed.query,
+          ...overrides,
+          view: overrideQuery.view || parsed.query.view,
+        };
+        const built = buildFilterConditions(spaceId, mergedQuery, parsed.extraTagIds, {
+          forceContextSearch: true,
+        });
+        const expr = and(...built.conditions);
+        if (expr) branchAnds.push(expr);
+      }
+      return {
+        kind: "sql",
+        conditions: [
+          eq(mediaItems.spaceId, spaceId),
+          isNull(mediaItems.trashedAt),
+          ...(branchAnds.length > 0 ? [or(...branchAnds)] : []),
+        ],
+        view: defaultView,
+      };
+    }
+
+    // At least one semantic branch: union scores across all branches
+    const scoreMap = new Map<string, number>();
+    let anySqlFallbackUsed = false;
+
+    for (const branch of branches) {
+      const parsed = buildSmartRuleQuery(branch);
+      const mergedQuery: MediaQueryInput = {
+        ...parsed.query,
+        ...overrides,
+        view: overrideQuery.view || parsed.query.view,
+      };
+      const isSemantic =
+        mergedQuery.searchType === "semantic" && Boolean(mergedQuery.search?.trim());
+
+      if (isSemantic) {
+        const { conditions, hasNarrowingFilters } = buildFilterConditions(
+          spaceId,
+          mergedQuery,
+          parsed.extraTagIds
+        );
+        const matches = await resolveHybridSemanticMatches(
+          spaceId,
+          mergedQuery.search!.trim(),
+          conditions,
+          hasNarrowingFilters,
+          true
+        );
+        if (matches !== null) {
+          for (const m of matches) {
+            const prev = scoreMap.get(m.mediaId);
+            if (prev === undefined || m.score > prev) {
+              scoreMap.set(m.mediaId, m.score);
+            }
+          }
+          continue;
+        }
+        anySqlFallbackUsed = true;
+      }
+
+      const fallbackBuilt = buildFilterConditions(
+        spaceId,
+        mergedQuery,
+        parsed.extraTagIds,
+        { forceContextSearch: true }
+      );
+      const rows = db
+        .select({ id: mediaItems.id })
+        .from(mediaItems)
+        .where(and(...fallbackBuilt.conditions))
+        .orderBy(desc(mediaItems.takenAt), desc(mediaItems.createdAt))
+        .limit(500)
+        .all();
+      for (const r of rows) {
+        if (!scoreMap.has(r.id)) {
+          scoreMap.set(r.id, anySqlFallbackUsed ? 0.01 : 0.08);
+        }
       }
     }
 
-    // Standard SQL count & latest cover (also runs as offline fallback for semantic smart albums)
-    const { conditions } = buildFilterConditions(
-      spaceId,
-      ruleQuery,
-      extraTagIds,
-      { forceContextSearch: true }
-    );
-    const whereClause = and(...conditions);
+    const matches = Array.from(scoreMap.entries())
+      .map(([mediaId, score]) => ({ mediaId, score }))
+      .sort((a, b) => b.score - a.score);
+
+    return {
+      kind: "ranked",
+      matches,
+      baseConditions: buildViewConditions(spaceId, defaultView),
+    };
+  }
+
+  public static async getSmartAlbumStats(
+    spaceId: string,
+    smartRule: SmartAlbumRule | null
+  ): Promise<{ count: number; fallbackCoverId: string | null }> {
+    const evaluation = await this.evaluateSmartRule(spaceId, smartRule);
+
+    if (evaluation.kind === "ranked") {
+      return {
+        count: evaluation.matches.length,
+        fallbackCoverId: evaluation.matches[0]?.mediaId || null,
+      };
+    }
+
+    const whereClause = and(...evaluation.conditions);
     const count =
       db
         .select({ count: sql<number>`count(*)` })
@@ -100,60 +271,78 @@ export class PhotoTimelineService {
     smartRule: SmartAlbumRule | null,
     maxRows = 5000
   ): Promise<{ filename: string; absolutePath: string }[]> {
-    const { query: ruleQuery, extraTagIds } = smartRule
-      ? buildSmartRuleQuery(smartRule)
-      : { query: {}, extraTagIds: [] };
+    const evaluation = await this.evaluateSmartRule(spaceId, smartRule);
 
-    if (ruleQuery.searchType === "semantic" && ruleQuery.search?.trim()) {
-      const { conditions, hasNarrowingFilters } = buildFilterConditions(
-        spaceId,
-        ruleQuery,
-        extraTagIds
-      );
-      const matches = await resolveHybridSemanticMatches(
-        spaceId,
-        ruleQuery.search,
-        conditions,
-        hasNarrowingFilters,
-        true
-      );
-      if (matches !== null) {
-        if (matches.length === 0) return [];
-        const limitedIds = matches.slice(0, maxRows).map((m) => m.mediaId);
-        const rows: { filename: string; absolutePath: string }[] = [];
-        for (let i = 0; i < limitedIds.length; i += 450) {
-          const chunk = limitedIds.slice(i, i + 450);
-          rows.push(
-            ...db
-              .select({
-                filename: mediaItems.filename,
-                absolutePath: mediaItems.absolutePath,
-              })
-              .from(mediaItems)
-              .where(and(...conditions, inArray(mediaItems.id, chunk)))
-              .all()
-          );
-        }
-        return rows;
+    if (evaluation.kind === "ranked") {
+      if (evaluation.matches.length === 0) return [];
+      const limitedIds = evaluation.matches.slice(0, maxRows).map((m) => m.mediaId);
+      const rows: { filename: string; absolutePath: string }[] = [];
+      for (let i = 0; i < limitedIds.length; i += 450) {
+        const chunk = limitedIds.slice(i, i + 450);
+        rows.push(
+          ...db
+            .select({
+              filename: mediaItems.filename,
+              absolutePath: mediaItems.absolutePath,
+            })
+            .from(mediaItems)
+            .where(and(...evaluation.baseConditions, inArray(mediaItems.id, chunk)))
+            .all()
+        );
       }
+      return rows;
     }
 
-    const { conditions } = buildFilterConditions(
-      spaceId,
-      ruleQuery,
-      extraTagIds,
-      { forceContextSearch: true }
-    );
     return db
       .select({
         filename: mediaItems.filename,
         absolutePath: mediaItems.absolutePath,
       })
       .from(mediaItems)
-      .where(and(...conditions))
+      .where(and(...evaluation.conditions))
       .orderBy(desc(mediaItems.takenAt), desc(mediaItems.createdAt))
       .limit(maxRows)
       .all();
+  }
+
+  private static async executeEvaluation(
+    evaluation: SmartRuleEvaluation,
+    options: {
+      limit: number;
+      cursor?: string;
+      dateGrouping?: "day" | "month" | "year";
+    }
+  ): Promise<MediaTimelineResponse> {
+    if (evaluation.kind === "ranked") {
+      if (evaluation.matches.length === 0) {
+        return { groups: [], nextCursor: null, hasMore: false, totalItems: 0 };
+      }
+      return this.executeRankedMatchesQuery(
+        evaluation.baseConditions,
+        evaluation.matches,
+        options.limit,
+        options.cursor,
+        "Best Visual Matches"
+      );
+    }
+    return this.executeTimelineQuery(evaluation.conditions, {
+      limit: options.limit,
+      view: evaluation.view,
+      cursor: options.cursor,
+      dateGrouping: options.dateGrouping,
+    });
+  }
+
+  public static async queryBySmartRule(
+    spaceId: string,
+    smartRule: SmartAlbumRule,
+    options: { limit?: number; view?: MediaTimelineView } = {}
+  ): Promise<MediaTimelineResponse> {
+    const limit = Math.min(Math.max(options.limit || 50, 1), 200);
+    const evaluation = await this.evaluateSmartRule(spaceId, smartRule, {
+      ...(options.view ? { view: options.view } : {}),
+    });
+    return this.executeEvaluation(evaluation, { limit });
   }
 
   public static async getTimeline(
@@ -187,6 +376,23 @@ export class PhotoTimelineService {
       if (album.albumType === AlbumType.SMART) {
         isSmartAlbum = true;
         const smartRule = parseSmartRule(album.smartQueryJson);
+        if (
+          smartRule &&
+          smartRule.anyOf &&
+          smartRule.anyOf.length > 0 &&
+          !query.similarToId
+        ) {
+          const evaluation = await this.evaluateSmartRule(
+            spaceId,
+            smartRule,
+            query
+          );
+          return this.executeEvaluation(evaluation, {
+            limit,
+            cursor: query.cursor,
+            dateGrouping: query.dateGrouping,
+          });
+        }
         if (smartRule) {
           const parsed = buildSmartRuleQuery(smartRule);
           extraTagIds = parsed.extraTagIds;

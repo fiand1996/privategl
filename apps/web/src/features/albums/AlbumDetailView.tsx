@@ -484,20 +484,22 @@ export const AlbumDetailView: React.FC = () => {
                 </a>
               )}
 
-              {isSmart && album.smartQuery && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    navigate(buildSmartRuleSearchUrl(album.smartQuery!))
-                  }
-                  className="h-8 whitespace-nowrap"
-                  title="Open these smart album rules in Search"
-                >
-                  <Search className="h-3.5 w-3.5" />
-                  <span>Open in Search</span>
-                </Button>
-              )}
+              {isSmart &&
+                album.smartQuery &&
+                (!album.smartQuery.anyOf || album.smartQuery.anyOf.length === 0) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      navigate(buildSmartRuleSearchUrl(album.smartQuery!))
+                    }
+                    className="h-8 whitespace-nowrap"
+                    title="Open these smart album rules in Search"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    <span>Open in Search</span>
+                  </Button>
+                )}
 
               {!isVirtual && !isSmart && (
                 <Button

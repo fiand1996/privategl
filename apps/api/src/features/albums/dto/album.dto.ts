@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ALBUM_TYPES, MediaType } from "@repo/contracts";
 
-export const SmartAlbumRuleSchema = z.object({
+const FlatSmartAlbumRuleSchema = z.object({
   search: z.string().max(500).optional(),
   searchType: z
     .enum(["context", "filename", "description", "path", "semantic"])
@@ -21,6 +21,10 @@ export const SmartAlbumRuleSchema = z.object({
   dateFrom: z.string().max(64).optional(),
   dateTo: z.string().max(64).optional(),
   includeArchived: z.boolean().optional(),
+});
+
+export const SmartAlbumRuleSchema = FlatSmartAlbumRuleSchema.extend({
+  anyOf: z.array(FlatSmartAlbumRuleSchema).min(1).max(10).optional(),
 });
 
 export const QueryAlbumsSchema = z.object({

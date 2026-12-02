@@ -107,7 +107,7 @@ export function asStringArray(val: unknown): string[] {
     : [];
 }
 
-export function parseSmartQuery(raw: unknown): SmartAlbumRule | undefined {
+function parseFlatSmartQuery(raw: unknown): SmartAlbumRule | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const obj = raw as Record<string, unknown>;
   const rule: SmartAlbumRule = {};
@@ -156,6 +156,24 @@ export function parseSmartQuery(raw: unknown): SmartAlbumRule | undefined {
   if (dateTo) rule.dateTo = dateTo;
   const includeArchived = asOptionalBoolean(obj.includeArchived);
   if (includeArchived !== undefined) rule.includeArchived = includeArchived;
+
+  return Object.keys(rule).length > 0 ? rule : undefined;
+}
+
+export function parseSmartQuery(raw: unknown): SmartAlbumRule | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const rule = parseFlatSmartQuery(obj) ?? {};
+
+  if (Array.isArray(obj.anyOf)) {
+    const branches = obj.anyOf
+      .slice(0, 10)
+      .map((item) => parseFlatSmartQuery(item))
+      .filter((b): b is SmartAlbumRule => Boolean(b));
+    if (branches.length > 0) {
+      rule.anyOf = branches;
+    }
+  }
 
   return Object.keys(rule).length > 0 ? rule : undefined;
 }

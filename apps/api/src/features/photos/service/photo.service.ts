@@ -92,6 +92,14 @@ export class PhotoService {
     return PhotoTimelineService.getTimeline(spaceId, query);
   }
 
+  public static queryBySmartRule(
+    spaceId: string,
+    smartRule: SmartAlbumRule,
+    options: { limit?: number; view?: MediaTimelineView } = {}
+  ): Promise<MediaTimelineResponse> {
+    return PhotoTimelineService.queryBySmartRule(spaceId, smartRule, options);
+  }
+
   public static getRankedMatchesTimeline(
     spaceId: string,
     matches: { mediaId: string; score: number }[],

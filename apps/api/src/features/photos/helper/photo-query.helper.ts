@@ -171,6 +171,26 @@ export function parseSmartRule(
   }
 }
 
+export function expandSmartRuleBranches(rule: SmartAlbumRule): SmartAlbumRule[] {
+  if (!rule.anyOf || rule.anyOf.length === 0) {
+    return [rule];
+  }
+  const { anyOf, ...shared } = rule;
+  const branches: SmartAlbumRule[] = [];
+  for (const branch of anyOf) {
+    if (!branch || typeof branch !== "object") continue;
+    const merged: SmartAlbumRule = { ...shared, ...branch };
+    delete merged.anyOf;
+    const hasFilter = Object.values(merged).some((v) =>
+      Array.isArray(v) ? v.length > 0 : v !== undefined
+    );
+    if (hasFilter) {
+      branches.push(merged);
+    }
+  }
+  return branches.length > 0 ? branches : [rule];
+}
+
 export function buildSmartRuleQuery(rule: SmartAlbumRule): {
   query: MediaQueryInput;
   extraTagIds: string[];

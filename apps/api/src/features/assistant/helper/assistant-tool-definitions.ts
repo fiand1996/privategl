@@ -4,29 +4,44 @@ import {
   canProposeWriteActions,
 } from "./assistant-tool-args.helper.js";
 
+const FLAT_SMART_QUERY_PROPERTIES = {
+  search: { type: "string" },
+  searchType: {
+    type: "string",
+    enum: ["context", "semantic", "filename", "description", "path"],
+  },
+  favoriteOnly: { type: "boolean" },
+  hasOcr: { type: "boolean" },
+  minRating: { type: "number" },
+  mediaType: { type: "string", enum: ["photo", "video"] },
+  personIds: { type: "array", items: { type: "string" } },
+  tagIds: { type: "array", items: { type: "string" } },
+  cameraMake: { type: "string" },
+  cameraModel: { type: "string" },
+  lensModel: { type: "string" },
+  locationCountry: { type: "string" },
+  locationState: { type: "string" },
+  locationCity: { type: "string" },
+  dateFrom: { type: "string" },
+  dateTo: { type: "string" },
+  includeArchived: { type: "boolean" },
+};
+
 const SMART_QUERY_SCHEMA = {
   type: "object",
+  description:
+    "Smart Album filter rule. Top-level fields combine with AND logic; pass anyOf (array of sub-rules) to combine distinct criteria with OR logic (e.g. portrait OR night photography).",
   properties: {
-    search: { type: "string" },
-    searchType: {
-      type: "string",
-      enum: ["context", "semantic", "filename", "description", "path"],
+    ...FLAT_SMART_QUERY_PROPERTIES,
+    anyOf: {
+      type: "array",
+      description:
+        "Match media satisfying ANY of these sub-rules (OR logic). Top-level fields, if any, apply as shared defaults to each branch.",
+      items: {
+        type: "object",
+        properties: FLAT_SMART_QUERY_PROPERTIES,
+      },
     },
-    favoriteOnly: { type: "boolean" },
-    hasOcr: { type: "boolean" },
-    minRating: { type: "number" },
-    mediaType: { type: "string", enum: ["photo", "video"] },
-    personIds: { type: "array", items: { type: "string" } },
-    tagIds: { type: "array", items: { type: "string" } },
-    cameraMake: { type: "string" },
-    cameraModel: { type: "string" },
-    lensModel: { type: "string" },
-    locationCountry: { type: "string" },
-    locationState: { type: "string" },
-    locationCity: { type: "string" },
-    dateFrom: { type: "string" },
-    dateTo: { type: "string" },
-    includeArchived: { type: "boolean" },
   },
 };
 
@@ -34,7 +49,7 @@ const READ_TOOLS: LlmToolDefinition[] = [
   {
     name: "search_media",
     description:
-      "Search photos and videos in the active Space. Choose searchType='semantic' for visual scenes, objects, outfits, poses, or concepts using a specific descriptive English phrase (e.g. 'apple balanced on head', 'woman wearing bikini' — never broad single nouns like 'head' or 'girl'). Choose searchType='context' for metadata keywords (filenames, tags, descriptions, locations, OCR text).",
+      "Search photos and videos in the active Space. Choose searchType='semantic' for visual scenes, objects, outfits, poses, or concepts using a specific descriptive English phrase (e.g. 'apple balanced on head', 'woman wearing bikini' — never broad single nouns like 'head' or 'girl'). Choose searchType='context' for metadata keywords (filenames, tags, descriptions, locations, OCR text). For OR queries across multiple criteria (e.g. 'portrait or night photos'), pass anyOf in a single call.",
     parametersSchema: {
       type: "object",
       properties: {
@@ -81,6 +96,15 @@ const READ_TOOLS: LlmToolDefinition[] = [
             "night",
             "videos",
           ],
+        },
+        anyOf: {
+          type: "array",
+          description:
+            "Optional OR branches (e.g. [{search:'portrait',searchType:'semantic'},{search:'night photography',searchType:'semantic'}]) to match ANY sub-criterion in one call.",
+          items: {
+            type: "object",
+            properties: FLAT_SMART_QUERY_PROPERTIES,
+          },
         },
         limit: { type: "number", description: "Max results (1..30)" },
       },
@@ -182,6 +206,22 @@ const READ_TOOLS: LlmToolDefinition[] = [
           description: "Max groups per category (1..20, default 10)",
         },
       },
+    },
+  },
+  {
+    name: "set_media_results",
+    description:
+      "Update the gallery result cards shown to the user—for example to merge results from multiple search_media calls (OR queries) or keep only visually verified matches (pass [] if none match). You may call this together with requested propose_* tools in the same turn.",
+    parametersSchema: {
+      type: "object",
+      properties: {
+        mediaIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Verified or merged matching media IDs (up to 30, or [] if none match)",
+        },
+      },
+      required: ["mediaIds"],
     },
   },
 ];
@@ -369,22 +409,6 @@ const VISION_TOOLS: LlmToolDefinition[] = [
           type: "array",
           items: { type: "string" },
           description: "Up to 6 top-ranked candidate media IDs to visually inspect",
-        },
-      },
-      required: ["mediaIds"],
-    },
-  },
-  {
-    name: "set_media_results",
-    description:
-      "Update the gallery result cards shown to the user after visual inspection so only verified matching mediaIds remain displayed (pass [] if none match). You may call this together with requested propose_* action tools in the same turn.",
-    parametersSchema: {
-      type: "object",
-      properties: {
-        mediaIds: {
-          type: "array",
-          items: { type: "string" },
-          description: "Verified matching media IDs (or [] if none match)",
         },
       },
       required: ["mediaIds"],

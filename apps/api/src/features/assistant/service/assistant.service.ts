@@ -29,6 +29,7 @@ import {
   NotFoundError,
   ServiceUnavailableError,
 } from "../../../common/errors/index.js";
+import { createScopedLogger } from "../../../common/logger/index.js";
 import { PhotoService } from "../../photos/service/photo.service.js";
 import {
   buildConversationHistoryMessages,
@@ -54,9 +55,11 @@ import { AssistantConversationService } from "./assistant-conversation.service.j
 import { AssistantProviderService } from "./assistant-provider.service.js";
 import { AssistantToolsService } from "./assistant-tools.service.js";
 
-const MAX_TOOL_ITERATIONS = 5;
+const MAX_TOOL_ITERATIONS = 6;
 const MAX_VISION_IMAGES_PER_TURN = 8;
 const HISTORY_LIMIT = 16;
+
+const log = createScopedLogger("AssistantService");
 
 export class AssistantService {
   public static formatProvider(
@@ -249,6 +252,7 @@ export class AssistantService {
       .all()
       .reverse();
 
+    const historyMessages = buildConversationHistoryMessages(historyRows);
     const llmMessages: LlmChatMessage[] = [
       {
         role: "system",
@@ -258,7 +262,7 @@ export class AssistantService {
           allowVision,
         }),
       },
-      ...buildConversationHistoryMessages(historyRows),
+      ...historyMessages,
     ];
 
     let userPromptContent = input.message;
@@ -318,12 +322,37 @@ export class AssistantService {
 
     const adapter = getAssistantProviderAdapter(runtimeConfig.protocol);
     const toolInvocations: AssistantToolInvocation[] = [];
+    const toolObservations: string[] = [];
     const proposedActions: AssistantProposedAction[] = [];
     const seenActionKeys = new Set<string>();
     let matchedMedia: MediaItemRecord[] = [];
     let matchedQuery: MediaQueryInput | null = null;
     let assistantText = "";
     let completedWithoutTools = false;
+
+    const streamTextOnlyPass = async (req: {
+      messages: LlmChatMessage[];
+      tools?: typeof toolDefs;
+      toolChoice?: "auto" | "none";
+    }): Promise<void> => {
+      for await (const chunk of adapter.streamChat({
+        config: runtimeConfig,
+        messages: req.messages,
+        tools: req.tools,
+        toolChoice: req.toolChoice,
+        signal,
+      })) {
+        if (chunk.type === "text_delta") {
+          assistantText += chunk.delta;
+          emit({
+            event: AssistantStreamEventType.TEXT_DELTA,
+            conversationId: conversation.id,
+            messageId: assistantMsgId,
+            delta: chunk.delta,
+          });
+        }
+      }
+    };
 
     for (let round = 0; round < MAX_TOOL_ITERATIONS; round++) {
       let roundText = "";
@@ -391,6 +420,9 @@ export class AssistantService {
             resultCount: outcome.resultCount ?? null,
           };
           toolInvocations.push(completedStatus);
+          toolObservations.push(
+            `- ${call.name} (${outcome.summary}): ${outcome.llmResultJson.slice(0, 1200)}`
+          );
           emit({
             event: AssistantStreamEventType.TOOL_STATUS,
             conversationId: conversation.id,
@@ -457,6 +489,7 @@ export class AssistantService {
             summary: errMsg,
           };
           toolInvocations.push(failedStatus);
+          toolObservations.push(`- ${call.name} (failed): ${errMsg}`);
           emit({
             event: AssistantStreamEventType.TOOL_STATUS,
             conversationId: conversation.id,
@@ -485,27 +518,66 @@ export class AssistantService {
 
     // Force a final text-only synthesis pass if the max tool iteration budget was exhausted
     if (!completedWithoutTools && toolInvocations.length > 0) {
+      log.warn(
+        {
+          conversationId: conversation.id,
+          model: runtimeConfig.model,
+          protocol: runtimeConfig.protocol,
+          toolCount: toolInvocations.length,
+        },
+        "Assistant tool loop hit iteration limit; synthesizing final response"
+      );
+
+      // Push a standard user turn after tool messages (some proxies drop trailing system turns)
       llmMessages.push({
-        role: "system",
+        role: "user",
         content:
-          "Tool step limit reached. Do not call any more tools. Provide a concise final answer to the user's latest message in their language based strictly on the tool outputs observed above.",
+          "[Instruction: Tool step limit reached. Do not call any more tools; provide your final answer to my previous request directly in plain text based on the tool outputs above.]",
       });
-      for await (const chunk of adapter.streamChat({
-        config: runtimeConfig,
-        messages: llmMessages,
-        tools: toolDefs,
-        toolChoice: "none",
-        signal,
-      })) {
-        if (chunk.type === "text_delta") {
-          assistantText += chunk.delta;
-          emit({
-            event: AssistantStreamEventType.TEXT_DELTA,
-            conversationId: conversation.id,
-            messageId: assistantMsgId,
-            delta: chunk.delta,
-          });
-        }
+
+      try {
+        await streamTextOnlyPass({
+          messages: llmMessages,
+          tools: toolDefs,
+          toolChoice: "none",
+        });
+      } catch (err) {
+        log.warn(
+          { conversationId: conversation.id, err },
+          "toolChoice='none' synthesis pass failed; falling back to plain-text synthesis"
+        );
+      }
+    }
+
+    // Universal fallback if provider returned no text (e.g., proxy mishandles tool_choice='none')
+    if (assistantText.trim().length === 0 && toolObservations.length > 0) {
+      log.warn(
+        { conversationId: conversation.id, model: runtimeConfig.model },
+        "Empty synthesis text after tool runs; retrying without tool definitions"
+      );
+      const digest = toolObservations.slice(-8).join("\n");
+      const fallbackMessages: LlmChatMessage[] = [
+        {
+          role: "system",
+          content: buildSystemPrompt({
+            allowTools: false,
+            allowActionProposals: false,
+            allowVision: false,
+          }),
+        },
+        ...historyMessages,
+        {
+          role: "user",
+          content: `${userPromptContent}\n\n[Observed gallery search and tool results:\n${digest}\n]\n\nAnswer the request above in the user's language based strictly on these observed results.`,
+        },
+      ];
+      try {
+        await streamTextOnlyPass({ messages: fallbackMessages });
+      } catch (err) {
+        log.warn(
+          { conversationId: conversation.id, err },
+          "Plain-text fallback synthesis failed"
+        );
       }
     }
 
