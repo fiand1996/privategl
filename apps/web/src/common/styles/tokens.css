@@ -221,14 +221,6 @@
     );
 }
 
-.auth-grid {
-  background-image:
-    linear-gradient(var(--app-border-subtle) 1px, transparent 1px),
-    linear-gradient(90deg, var(--app-border-subtle) 1px, transparent 1px);
-  background-size: 40px 40px;
-  mask-image: linear-gradient(to bottom, black, transparent 85%);
-}
-
 html,
 body,
 #app {

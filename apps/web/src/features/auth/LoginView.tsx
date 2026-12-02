@@ -85,21 +85,11 @@ export const LoginView: React.FC = () => {
 
   return (
     <div className="auth-backdrop relative flex h-full w-full flex-col items-center justify-center overflow-y-auto bg-canvas p-4 sm:p-6">
-      <div
-        aria-hidden="true"
-        className="auth-grid pointer-events-none absolute inset-0 opacity-55"
-      />
-
       <div className="relative w-full max-w-md space-y-5">
         <Card
           variant="elevated"
           className="relative w-full overflow-hidden border-border-default p-7 shadow-2xl sm:p-8"
         >
-          <div
-            aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-px bg-accent opacity-80"
-          />
-
           {/* Brand Identity */}
           <div className="mb-6 flex flex-col items-center text-center">
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-border-default bg-surface shadow-lg">
