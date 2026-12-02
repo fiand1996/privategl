@@ -1,4 +1,11 @@
-import { AlbumRecord, AlbumType, MediaType, SmartAlbumRule } from "@repo/contracts";
+import {
+  AlbumRecord,
+  AlbumType,
+  AlbumUpdatedSseData,
+  MediaType,
+  SmartAlbumRule,
+  SseEventType,
+} from "@repo/contracts";
 import {
   Folder,
   FolderArchive,
@@ -18,6 +25,8 @@ import { Input } from "../../common/components/ui/Input";
 import { Modal } from "../../common/components/ui/Modal";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useToast } from "../../common/context/ToastContext";
+import { useSpace } from "../../context/SpaceContext";
+import { useSSE } from "../../common/hooks/useSSE";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import { api } from "../../common/lib/api-client";
 import { formatSmartRuleChips } from "./utils/smart-rule";
@@ -67,6 +76,7 @@ const SMART_PRESETS: {
 
 export const AlbumsView: React.FC = () => {
   const { error: toastError, success: toastSuccess } = useToast();
+  const { activeSpace } = useSpace();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -186,6 +196,33 @@ export const AlbumsView: React.FC = () => {
 
     void loadAlbumsPage(1);
   }, [loadAlbumsPage, isRestored, currentQueryKey]);
+
+  const sseReloadTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (sseReloadTimerRef.current !== null) {
+        window.clearTimeout(sseReloadTimerRef.current);
+      }
+    };
+  }, []);
+
+  useSSE({
+    onEvent: {
+      [SseEventType.ALBUM_UPDATED]: (raw: unknown) => {
+        const data = (raw ?? {}) as AlbumUpdatedSseData;
+        if (data.spaceId && activeSpace?.id && data.spaceId !== activeSpace.id) {
+          return;
+        }
+        if (sseReloadTimerRef.current !== null) {
+          window.clearTimeout(sseReloadTimerRef.current);
+        }
+        sseReloadTimerRef.current = window.setTimeout(() => {
+          sseReloadTimerRef.current = null;
+          void loadAlbumsPage(1, true);
+        }, 200);
+      },
+    },
+  });
 
   const handleContainerScroll = (e: React.UIEvent<HTMLDivElement>) => {
     onScroll(e);

@@ -45,12 +45,15 @@ import {
   mergeTimelineGroups,
   patchMediaInGroups,
   removeMediaIdsFromGroups,
+  replaceMediaItemsInGroups,
   triggerSelectedZipDownload,
 } from "../photos/components/MediaSelectionBar";
 import { useMediaBulkActions } from "../photos/hooks/useMediaBulkActions";
+import { useMediaSseSync } from "../photos/hooks/useMediaSseSync";
 import {
   AlbumRecord,
   AlbumType,
+  AlbumUpdatedAction,
   MediaItemRecord,
   MediaTimelineGroup,
   SpaceRole,
@@ -196,6 +199,29 @@ export const AlbumDetailView: React.FC = () => {
     }
     void loadAlbumData();
   }, [id, isRestored, loadAlbumData]);
+
+  useMediaSseSync({
+    activeSpaceId: activeSpace?.id,
+    items: allPhotos,
+    viewMode: "collection",
+    onPatchItems: (updatedItems) => {
+      setGroups((prev) => replaceMediaItemsInGroups(prev, updatedItems));
+    },
+    onRemoveIds: (ids) => {
+      setGroups((prev) => removeMediaIdsFromGroups(prev, ids));
+    },
+    onReload: () => {
+      void loadAlbumData(undefined, true);
+    },
+    onAlbumUpdated: (data) => {
+      if (!data.albumId || data.albumId !== id) return;
+      if (data.action === AlbumUpdatedAction.DELETED) {
+        navigate("/albums");
+        return;
+      }
+      void loadAlbumData(undefined, true);
+    },
+  });
 
   const handleContainerScroll = (e: React.UIEvent<HTMLDivElement>) => {
     onScroll(e);
@@ -584,6 +610,7 @@ export const AlbumDetailView: React.FC = () => {
       {/* Floating Selection Bar */}
       <MediaSelectionBar
         selectedCount={selectedIds.size}
+        selectedItems={allPhotos.filter((p) => selectedIds.has(p.id))}
         totalLoadedCount={allPhotos.length}
         mode="library"
         busy={bulkBusy}

@@ -9,6 +9,8 @@ import {
   EditPhotoInput,
   EditPhotoResult,
   MediaType,
+  MediaUpdatedReason,
+  type MediaUpdatedSseData,
   PhotoAiEditAction,
   PhotoEditCapabilities,
   PhotoEditSaveMode,
@@ -351,9 +353,11 @@ export class PhotoEditService {
           .where(and(eq(mediaItems.id, row.id), eq(mediaItems.spaceId, spaceId)))
           .run();
 
-        sseManager.broadcast(SseEventType.MEDIA_UPDATED, {
+        sseManager.broadcast<MediaUpdatedSseData>(SseEventType.MEDIA_UPDATED, {
           id: row.id,
+          mediaIds: [row.id],
           spaceId,
+          reasons: [MediaUpdatedReason.EDIT],
         });
 
         log.info(

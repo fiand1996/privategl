@@ -1,4 +1,4 @@
-import type { SseEventType } from "./enums.js";
+import type { AlbumUpdatedAction, MediaUpdatedReason, SseEventType } from "./enums.js";
 
 // ==========================================
 // Health & System DTOs
@@ -96,6 +96,24 @@ export interface SseMessage<T = unknown> {
   event: SseEventType;
   data: T;
   timestamp: string;
+}
+
+export interface MediaUpdatedSseData {
+  spaceId?: string;
+  id?: string;
+  mediaIds?: string[];
+  reasons?: MediaUpdatedReason[];
+}
+
+export interface MediaDeletedSseData {
+  spaceId?: string;
+  mediaIds?: string[];
+}
+
+export interface AlbumUpdatedSseData {
+  spaceId?: string;
+  albumId?: string;
+  action?: AlbumUpdatedAction;
 }
 
 // ==========================================

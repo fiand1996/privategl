@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -11,9 +11,13 @@ import {
 } from "lucide-react";
 import {
   DuplicatesResponse,
+  MediaDeletedSseData,
   MediaItemRecord,
   MediaType,
+  MediaUpdatedReason,
+  MediaUpdatedSseData,
   NearDuplicatesResponse,
+  SseEventType,
 } from "@repo/contracts";
 import { Badge } from "../../common/components/ui/Badge";
 import { Button } from "../../common/components/ui/Button";
@@ -22,6 +26,8 @@ import { ConfirmDialog } from "../../common/components/ui/ConfirmDialog";
 import { EmptyState } from "../../common/components/ui/EmptyState";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useToast } from "../../common/context/ToastContext";
+import { useSSE } from "../../common/hooks/useSSE";
+import { useSpace } from "../../context/SpaceContext";
 import { api } from "../../common/lib/api-client";
 import { LightboxModal } from "../photos/LightboxModal";
 import {
@@ -48,6 +54,7 @@ function formatBytes(bytes: number): string {
 export const DuplicatesView: React.FC = () => {
   const navigate = useNavigate();
   const { error: toastError, success: toastSuccess } = useToast();
+  const { activeSpace } = useSpace();
 
   const [tab, setTab] = useState<DuplicateTab>("exact");
   const [exactData, setExactData] = useState<DuplicatesResponse | null>(null);
@@ -140,7 +147,7 @@ export const DuplicatesView: React.FC = () => {
     setSelectedIds(extras);
   };
 
-  const refreshAfterMutation = async () => {
+  const refreshAfterMutation = useCallback(async () => {
     if (tab === "exact") {
       setNearData(null);
       await loadExactDuplicates(true);
@@ -148,7 +155,57 @@ export const DuplicatesView: React.FC = () => {
       setExactData(null);
       await loadNearDuplicates(true);
     }
-  };
+  }, [loadExactDuplicates, loadNearDuplicates, tab]);
+
+  const sseRefreshTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (sseRefreshTimerRef.current !== null) {
+        window.clearTimeout(sseRefreshTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleSseRefresh = useCallback(() => {
+    if (sseRefreshTimerRef.current !== null) {
+      window.clearTimeout(sseRefreshTimerRef.current);
+    }
+    sseRefreshTimerRef.current = window.setTimeout(() => {
+      sseRefreshTimerRef.current = null;
+      void refreshAfterMutation();
+    }, 250);
+  }, [refreshAfterMutation]);
+
+  useSSE({
+    onEvent: {
+      [SseEventType.MEDIA_DELETED]: (raw: unknown) => {
+        const data = (raw ?? {}) as MediaDeletedSseData;
+        if (data.spaceId && activeSpace?.id && data.spaceId !== activeSpace.id) {
+          return;
+        }
+        scheduleSseRefresh();
+      },
+      [SseEventType.MEDIA_UPDATED]: (raw: unknown) => {
+        const data = (raw ?? {}) as MediaUpdatedSseData;
+        if (data.spaceId && activeSpace?.id && data.spaceId !== activeSpace.id) {
+          return;
+        }
+        const reasons = data.reasons ?? [];
+        const affectsDuplicates =
+          reasons.includes(MediaUpdatedReason.TRASH) ||
+          reasons.includes(MediaUpdatedReason.ARCHIVE) ||
+          reasons.includes(MediaUpdatedReason.EDIT);
+        if (!affectsDuplicates) {
+          const targetIds = data.mediaIds ?? (data.id ? [data.id] : []);
+          const currentIds = new Set(allItems.map((i) => i.id));
+          if (targetIds.length > 0 && !targetIds.some((id) => currentIds.has(id))) {
+            return;
+          }
+        }
+        scheduleSseRefresh();
+      },
+    },
+  });
 
   const handleBackfillHashes = async () => {
     if (hashing) return;
