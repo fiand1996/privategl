@@ -131,10 +131,6 @@ export const CONFIG = {
     readEnv("ML_SERVICE_URL") ?? "http://127.0.0.1:8000"
   ).replace(/\/+$/, ""),
   ML_SHARED_SECRET: readEnv("ML_SHARED_SECRET") ?? "",
-  GEMINI_API_KEY: readEnv("GEMINI_API_KEY") ?? "",
-  GEMINI_IMAGE_MODEL: readEnv("GEMINI_IMAGE_MODEL") ?? "gemini-2.5-flash-image",
-  FAL_KEY: readEnv("FAL_KEY") ?? "",
-  FAL_IMAGE_MODEL: readEnv("FAL_IMAGE_MODEL") ?? "fal-ai/flux-pro/kontext",
 };
 
 export function resolveDataRootDir(): string {

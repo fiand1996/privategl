@@ -231,21 +231,98 @@ export const PHOTO_AI_EDIT_ACTIONS = [
   PhotoAiEditAction.PROMPT_EDIT,
 ] as const;
 
-export enum PromptEditProviderId {
+export enum ImageEditProviderProtocol {
   GEMINI = "gemini",
   FAL = "fal",
+  OPENAI_IMAGES = "openai_images",
+  OPENROUTER_IMAGE = "openrouter_image",
 }
 
-export const PROMPT_EDIT_PROVIDER_IDS = [
-  PromptEditProviderId.GEMINI,
-  PromptEditProviderId.FAL,
+export const IMAGE_EDIT_PROVIDER_PROTOCOLS = [
+  ImageEditProviderProtocol.GEMINI,
+  ImageEditProviderProtocol.FAL,
+  ImageEditProviderProtocol.OPENAI_IMAGES,
+  ImageEditProviderProtocol.OPENROUTER_IMAGE,
 ] as const;
 
+export enum ImageEditProviderPreset {
+  GEMINI = "gemini",
+  FAL = "fal",
+  OPENAI = "openai",
+  OPENROUTER = "openrouter",
+  CUSTOM = "custom",
+}
+
+export const IMAGE_EDIT_PROVIDER_PRESETS = [
+  ImageEditProviderPreset.GEMINI,
+  ImageEditProviderPreset.FAL,
+  ImageEditProviderPreset.OPENAI,
+  ImageEditProviderPreset.OPENROUTER,
+  ImageEditProviderPreset.CUSTOM,
+] as const;
+
+export interface ImageEditProviderConfig {
+  id: string;
+  name: string;
+  preset: ImageEditProviderPreset;
+  protocol: ImageEditProviderProtocol;
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  isEnabled: boolean;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateImageEditProviderInput {
+  name: string;
+  preset: ImageEditProviderPreset;
+  protocol: ImageEditProviderProtocol;
+  baseUrl: string;
+  model: string;
+  apiKey?: string | null;
+  isEnabled?: boolean;
+  isDefault?: boolean;
+}
+
+export interface UpdateImageEditProviderInput {
+  name?: string;
+  preset?: ImageEditProviderPreset;
+  protocol?: ImageEditProviderProtocol;
+  baseUrl?: string;
+  model?: string;
+  apiKey?: string | null;
+  clearApiKey?: boolean;
+  isEnabled?: boolean;
+  isDefault?: boolean;
+}
+
+export interface TestImageEditProviderInput {
+  providerId?: string;
+  protocol?: ImageEditProviderProtocol;
+  baseUrl?: string;
+  model?: string;
+  apiKey?: string | null;
+}
+
+export interface TestImageEditProviderResult {
+  reachable: boolean;
+  modelValid?: boolean | null;
+  checkedModel?: string;
+  latencyMs: number | null;
+  detectedModels?: string[];
+  message?: string;
+}
+
 export interface PromptEditProviderInfo {
-  id: PromptEditProviderId;
+  id: string;
+  name: string;
   label: string;
+  protocol: ImageEditProviderProtocol;
   model: string;
   configured: boolean;
+  isDefault: boolean;
 }
 
 export interface PhotoEditCapabilities {
@@ -265,7 +342,7 @@ export interface AiEditPreviewInput {
   rotate?: 0 | 90 | 180 | 270;
   crop?: PhotoEditCropRect;
   prompt?: string;
-  provider?: PromptEditProviderId;
+  providerId?: string;
 }
 
 export interface AiEditPreviewResult {

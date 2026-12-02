@@ -7,7 +7,13 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { MediaType, MEDIA_TYPES } from "@repo/contracts";
+import {
+  IMAGE_EDIT_PROVIDER_PRESETS,
+  IMAGE_EDIT_PROVIDER_PROTOCOLS,
+  MediaType,
+  MEDIA_TYPES,
+} from "@repo/contracts";
+import { users } from "../../auth/schema/auth.schema.js";
 import { spaces } from "../../spaces/schema/space.schema.js";
 import { libraries } from "../../libraries/schema/library.schema.js";
 
@@ -167,6 +173,30 @@ export const mediaItems = sqliteTable(
 
 export type MediaItemDbRecord = typeof mediaItems.$inferSelect;
 export type NewMediaItemDbRecord = typeof mediaItems.$inferInsert;
+
+export const imageEditProviders = sqliteTable("image_edit_providers", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  preset: text("preset", { enum: IMAGE_EDIT_PROVIDER_PRESETS }).notNull(),
+  protocol: text("protocol", { enum: IMAGE_EDIT_PROVIDER_PROTOCOLS }).notNull(),
+  baseUrl: text("base_url").notNull(),
+  model: text("model").notNull(),
+  apiKeyEncrypted: text("api_key_encrypted"),
+  isEnabled: integer("is_enabled", { mode: "boolean" }).notNull().default(true),
+  isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+  createdBy: text("created_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
+export type ImageEditProviderDbRecord = typeof imageEditProviders.$inferSelect;
+export type NewImageEditProviderDbRecord = typeof imageEditProviders.$inferInsert;
 
 /**
  * Shared filter for visible active library media (Strict Hide):

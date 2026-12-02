@@ -23,10 +23,7 @@ import { PhotoService } from "./photo.service.js";
 import { ThumbnailService } from "./thumbnail.service.js";
 import { SearchIndexService } from "./search-index.service.js";
 import { MlClientService, MlOfflineError } from "../../ml/service/ml-client.service.js";
-import {
-  listPromptEditProviders,
-  resolvePromptEditProvider,
-} from "./prompt-edit-providers.js";
+import { ImageEditProviderService } from "./prompt-edit-providers.js";
 import {
   computeFileHash,
   generateDeterministicId,
@@ -78,7 +75,7 @@ export class PhotoEditService {
     const health = await MlClientService.health();
     return {
       localMlOnline: health.online,
-      promptProviders: listPromptEditProviders(),
+      promptProviders: ImageEditProviderService.listConfiguredPromptProviders(),
     };
   }
 
@@ -113,7 +110,6 @@ export class PhotoEditService {
         throw new BadRequestError("A prompt is required for prompt-based image editing");
       }
 
-      const provider = resolvePromptEditProvider(input.provider);
       const preparedMeta = await sharp(prepared.buffer, {
         failOn: "none",
         limitInputPixels: false,
@@ -133,11 +129,14 @@ export class PhotoEditService {
         ? await providerPipeline.png().toBuffer()
         : await providerPipeline.jpeg({ quality: 92 }).toBuffer();
 
-      const providerResult = await provider.editImage({
-        imageBuffer: sendBuf,
-        mimeType: usePng ? "image/png" : "image/jpeg",
-        prompt: promptText,
-      });
+      const providerResult = await ImageEditProviderService.editWithProvider(
+        input.providerId,
+        {
+          imageBuffer: sendBuf,
+          mimeType: usePng ? "image/png" : "image/jpeg",
+          prompt: promptText,
+        }
+      );
 
       const normalized = await sharp(providerResult.buffer, {
         failOn: "none",
