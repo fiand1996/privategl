@@ -1,6 +1,7 @@
 import { UserRole } from "@repo/contracts";
 import {
   Activity,
+  Bot,
   Database,
   ShieldCheck,
   Sliders,
@@ -11,10 +12,11 @@ import { Navigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { DashboardView } from "../dashboard/DashboardView";
 import { UsersView } from "../users/UsersView";
+import { AssistantProvidersPanel } from "./AssistantProvidersPanel";
 import { DatabaseBackupsPanel } from "./DatabaseBackupsPanel";
 import { ServerSettingsPanel } from "./ServerSettingsPanel";
 
-type AdminTab = "health" | "users" | "settings" | "backups";
+type AdminTab = "health" | "users" | "settings" | "assistant" | "backups";
 
 export const AdminView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -30,7 +32,10 @@ export const AdminView: React.FC = () => {
   }
 
   const currentTab: AdminTab =
-    rawTab === "users" || rawTab === "settings" || rawTab === "backups"
+    rawTab === "users" ||
+    rawTab === "settings" ||
+    rawTab === "assistant" ||
+    rawTab === "backups"
       ? rawTab
       : "health";
 
@@ -53,6 +58,11 @@ export const AdminView: React.FC = () => {
       id: "settings",
       label: "Server Settings",
       icon: Sliders,
+    },
+    {
+      id: "assistant",
+      label: "AI Assistant",
+      icon: Bot,
     },
     {
       id: "backups",
@@ -110,6 +120,7 @@ export const AdminView: React.FC = () => {
         {currentTab === "health" && <DashboardView />}
         {currentTab === "users" && <UsersView />}
         {currentTab === "settings" && <ServerSettingsPanel />}
+        {currentTab === "assistant" && <AssistantProvidersPanel />}
         {currentTab === "backups" && <DatabaseBackupsPanel />}
       </div>
     </div>

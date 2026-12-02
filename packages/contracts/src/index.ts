@@ -11,3 +11,4 @@ export * from "./albums.js";
 export * from "./folders.js";
 export * from "./explore.js";
 export * from "./ml.js";
+export * from "./assistant.js";
