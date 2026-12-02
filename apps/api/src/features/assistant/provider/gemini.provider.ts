@@ -155,6 +155,9 @@ export class GeminiProvider implements LlmProviderAdapter {
           })),
         },
       ];
+      if (request.toolChoice === "none") {
+        body.toolConfig = { functionCallingConfig: { mode: "NONE" } };
+      }
     }
 
     let res: Response;

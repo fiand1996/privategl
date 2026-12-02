@@ -130,7 +130,7 @@ export class OpenAiCompatibleProvider implements LlmProviderAdapter {
           parameters: t.parametersSchema,
         },
       }));
-      body.tool_choice = "auto";
+      body.tool_choice = request.toolChoice ?? "auto";
     }
 
     let res: Response;

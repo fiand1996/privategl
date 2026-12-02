@@ -43,6 +43,7 @@ export interface LlmCompletionRequest {
   config: LlmProviderRuntimeConfig;
   messages: LlmChatMessage[];
   tools?: LlmToolDefinition[];
+  toolChoice?: "auto" | "none";
   signal?: AbortSignal;
 }
 

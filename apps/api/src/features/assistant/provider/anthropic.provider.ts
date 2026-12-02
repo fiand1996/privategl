@@ -133,6 +133,9 @@ export class AnthropicProvider implements LlmProviderAdapter {
         description: t.description,
         input_schema: t.parametersSchema,
       }));
+      if (request.toolChoice === "none") {
+        body.tool_choice = { type: "none" };
+      }
     }
 
     let res: Response;
