@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { usePageTitle } from "../../common/hooks/usePageTitle";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import {
   ArrowLeft,
@@ -86,6 +87,7 @@ export const AlbumDetailView: React.FC = () => {
     hasMore: false,
   });
   const { album, groups, nextCursor, hasMore } = viewState;
+  usePageTitle(album?.name || null);
   const setAlbum = useCallback(
     (updater: React.SetStateAction<AlbumRecord | null>) =>
       setViewState((prev) => ({

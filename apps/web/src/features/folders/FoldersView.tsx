@@ -11,6 +11,7 @@ import { Button } from "../../common/components/ui/Button";
 import { EmptyState } from "../../common/components/ui/EmptyState";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useToast } from "../../common/context/ToastContext";
+import { usePageTitle } from "../../common/hooks/usePageTitle";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import { api } from "../../common/lib/api-client";
 import { AddToVirtualAlbumModal } from "../albums/components/AddToVirtualAlbumModal";
@@ -91,6 +92,11 @@ export const FoldersView: React.FC = () => {
   );
   const browseDataRef = useRef<FolderBrowseResponse | null>(browseData);
   browseDataRef.current = browseData;
+  usePageTitle(
+    browseData?.breadcrumbs?.length
+      ? browseData.breadcrumbs[browseData.breadcrumbs.length - 1]?.name || null
+      : null,
+  );
 
   const [loadingLibs, setLoadingLibs] = useState(true);
   const [loadingBrowse, setLoadingBrowse] = useState(!hasMatchingCache);

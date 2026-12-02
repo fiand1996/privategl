@@ -10,6 +10,7 @@ import {
 import { api } from "../../common/lib/api-client";
 import { resolveBackNavigation } from "../../common/lib/navigation";
 import { useToast } from "../../common/context/ToastContext";
+import { usePageTitle } from "../../common/hooks/usePageTitle";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import { Button } from "../../common/components/ui/Button";
 import { Badge } from "../../common/components/ui/Badge";
@@ -82,6 +83,7 @@ export const MomentDetailView: React.FC = () => {
     hasMore: false,
   });
   const { moment, groups, totalItems, nextCursor, hasMore } = viewState;
+  usePageTitle(moment?.title || null);
   const setGroups = useCallback(
     (updater: React.SetStateAction<MediaTimelineGroup[]>) =>
       setViewState((prev) => ({

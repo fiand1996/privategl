@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./common/components/layout/AppLayout";
+import { PageTitleSync } from "./common/hooks/usePageTitle";
 import { AssistantDrawerProvider } from "./context/AssistantDrawerContext";
 import { useAuth } from "./context/AuthContext";
 import { useSpace } from "./context/SpaceContext";
@@ -60,6 +61,7 @@ export const App: React.FC = () => {
   if (!user) {
     return (
       <BrowserRouter>
+        <PageTitleSync />
         <Suspense fallback={<FullScreenLoader />}>
           <Routes>
             <Route path="/login" element={<LoginView />} />
@@ -72,6 +74,7 @@ export const App: React.FC = () => {
 
   return (
     <BrowserRouter>
+      <PageTitleSync />
       <AssistantDrawerProvider>
         <Suspense fallback={<FullScreenLoader />}>
         <Routes>
