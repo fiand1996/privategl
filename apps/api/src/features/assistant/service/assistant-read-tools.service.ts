@@ -1,0 +1,337 @@
+import {
+  MediaItemRecord,
+  MediaQueryInput,
+  MediaTimelineView,
+  MediaType,
+} from "@repo/contracts";
+import { AlbumService } from "../../albums/service/album.service.js";
+import { ExploreService } from "../../explore/service/explore.service.js";
+import { PeopleService } from "../../people/service/people.service.js";
+import { PhotoService } from "../../photos/service/photo.service.js";
+import { TagService } from "../../tags/service/tag.service.js";
+import {
+  AssistantToolExecutionContext,
+  AssistantToolExecutionOutcome,
+  asOptionalBoolean,
+  asOptionalNumber,
+  asOptionalString,
+  summarizeMediaForLlm,
+} from "../helper/assistant-tool-args.helper.js";
+
+export async function executeReadTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: AssistantToolExecutionContext
+): Promise<AssistantToolExecutionOutcome | null> {
+  switch (name) {
+    case "search_media": {
+      const limit = Math.min(Math.max(asOptionalNumber(args.limit) ?? 18, 1), 30);
+      const searchTypeRaw = asOptionalString(args.searchType);
+      const searchType =
+        searchTypeRaw === "semantic" ||
+        searchTypeRaw === "filename" ||
+        searchTypeRaw === "description" ||
+        searchTypeRaw === "path"
+          ? searchTypeRaw
+          : "context";
+      const mediaTypeRaw = asOptionalString(args.mediaType);
+      const mediaType =
+        mediaTypeRaw === MediaType.PHOTO || mediaTypeRaw === MediaType.VIDEO
+          ? mediaTypeRaw
+          : undefined;
+
+      const query: MediaQueryInput = {
+        view: MediaTimelineView.LIBRARY,
+        limit,
+        search: asOptionalString(args.search),
+        searchType,
+        mediaType,
+        favoriteOnly: asOptionalBoolean(args.favoriteOnly),
+        hasOcr: asOptionalBoolean(args.hasOcr),
+        minRating: asOptionalNumber(args.minRating),
+        cameraMake: asOptionalString(args.cameraMake),
+        cameraModel: asOptionalString(args.cameraModel),
+        lensModel: asOptionalString(args.lensModel),
+        locationCountry: asOptionalString(args.locationCountry),
+        locationState: asOptionalString(args.locationState),
+        locationCity: asOptionalString(args.locationCity),
+        personId: asOptionalString(args.personId),
+        tagId: asOptionalString(args.tagId),
+        dateFrom: asOptionalString(args.dateFrom),
+        dateTo: asOptionalString(args.dateTo),
+        topic: asOptionalString(args.topic) as MediaQueryInput["topic"],
+      };
+
+      const timeline = await PhotoService.getTimeline(ctx.spaceId, query);
+      const items = timeline.groups.flatMap((g) => g.items).slice(0, limit);
+
+      return {
+        llmResultJson: JSON.stringify({
+          totalMatched: timeline.totalItems >= 0 ? timeline.totalItems : items.length,
+          returnedCount: items.length,
+          items: items.map((item) => summarizeMediaForLlm(item, ctx.privacy)),
+        }),
+        summary: `Found ${items.length} media item(s)`,
+        resultCount: items.length,
+        matchedMedia: items,
+        matchedQuery: query,
+      };
+    }
+
+    case "get_gallery_summary": {
+      const summary = await ExploreService.getSummary(ctx.spaceId);
+      return {
+        llmResultJson: JSON.stringify({
+          totalPhotos: summary.totalPhotos,
+          totalVideos: summary.totalVideos,
+          totalFavorites: summary.totalFavorites,
+          totalWithOcr: summary.totalWithOcr,
+          totalAlbums: summary.totalAlbums,
+          topPlaces: summary.places.slice(0, 15).map((p) => ({
+            label: p.label,
+            city: p.city,
+            country: p.country,
+            count: p.count,
+          })),
+          gear: {
+            cameras: summary.gear.cameras.slice(0, 10),
+            lenses: summary.gear.lenses.slice(0, 10),
+          },
+          topTags: summary.topTags.slice(0, 15).map((t) => ({
+            id: t.id,
+            name: t.name,
+            mediaCount: t.mediaCount,
+          })),
+          topPeople: summary.topPeople.slice(0, 15).map((p) => ({
+            id: p.id,
+            name: p.name,
+            mediaCount: p.mediaCount,
+          })),
+        }),
+        summary: "Loaded Space gallery summary",
+      };
+    }
+
+    case "list_people": {
+      const res = await PeopleService.list(ctx.spaceId, {
+        search: asOptionalString(args.search),
+        limit: Math.min(Math.max(asOptionalNumber(args.limit) ?? 25, 1), 50),
+        nonEmpty: true,
+      });
+      return {
+        llmResultJson: JSON.stringify({
+          people: res.items.map((p) => ({
+            id: p.id,
+            name: p.name,
+            mediaCount: p.mediaCount,
+          })),
+        }),
+        summary: `Listed ${res.items.length} person record(s)`,
+        resultCount: res.items.length,
+      };
+    }
+
+    case "list_tags": {
+      const res = await TagService.list(ctx.spaceId, {
+        search: asOptionalString(args.search),
+        limit: Math.min(Math.max(asOptionalNumber(args.limit) ?? 30, 1), 100),
+      });
+      return {
+        llmResultJson: JSON.stringify({
+          tags: res.items.map((t) => ({
+            id: t.id,
+            name: t.name,
+            mediaCount: t.mediaCount,
+          })),
+        }),
+        summary: `Listed ${res.items.length} tag(s)`,
+        resultCount: res.items.length,
+      };
+    }
+
+    case "list_albums": {
+      const res = await AlbumService.list(ctx.spaceId, {
+        search: asOptionalString(args.search),
+        limit: Math.min(Math.max(asOptionalNumber(args.limit) ?? 25, 1), 50),
+      });
+      return {
+        llmResultJson: JSON.stringify({
+          albums: res.items.map((a) => ({
+            id: a.id,
+            name: a.name,
+            description: a.description,
+            albumType: a.albumType,
+            coverMediaId: a.coverMediaId,
+            itemCount: a.itemCount,
+          })),
+        }),
+        summary: `Listed ${res.items.length} album(s)`,
+        resultCount: res.items.length,
+      };
+    }
+
+    case "get_album_media": {
+      const albumId = asOptionalString(args.albumId);
+      if (!albumId) {
+        return {
+          llmResultJson: JSON.stringify({ error: "albumId is required" }),
+          summary: "Album not specified",
+        };
+      }
+      const limit = Math.min(Math.max(asOptionalNumber(args.limit) ?? 30, 1), 50);
+      const album = await AlbumService.getById(albumId, ctx.spaceId);
+      const timeline = await PhotoService.getTimeline(ctx.spaceId, {
+        albumId,
+        limit,
+      });
+      const items = timeline.groups.flatMap((g) => g.items).slice(0, limit);
+      return {
+        llmResultJson: JSON.stringify({
+          album: {
+            id: album.id,
+            name: album.name,
+            description: album.description,
+            albumType: album.albumType,
+            coverMediaId: album.coverMediaId,
+            smartQuery: album.smartQuery,
+            itemCount: album.itemCount,
+          },
+          returnedCount: items.length,
+          items: items.map((item) => summarizeMediaForLlm(item, ctx.privacy)),
+        }),
+        summary: `Loaded ${items.length} item(s) from "${album.name}"`,
+        resultCount: items.length,
+        matchedMedia: items,
+        matchedQuery: { albumId, limit },
+      };
+    }
+
+    case "get_media_details": {
+      const mediaId = asOptionalString(args.mediaId);
+      if (!mediaId) {
+        return {
+          llmResultJson: JSON.stringify({ error: "mediaId is required" }),
+          summary: "Media item not specified",
+        };
+      }
+      const item = await PhotoService.getById(mediaId, ctx.spaceId);
+      return {
+        llmResultJson: JSON.stringify(summarizeMediaForLlm(item, ctx.privacy)),
+        summary: `Loaded details for ${item.filename}`,
+        resultCount: 1,
+      };
+    }
+
+    case "find_similar_media": {
+      const mediaId = asOptionalString(args.mediaId);
+      if (!mediaId) {
+        return {
+          llmResultJson: JSON.stringify({ error: "mediaId is required" }),
+          summary: "Media item not specified",
+        };
+      }
+      const limit = Math.min(Math.max(asOptionalNumber(args.limit) ?? 12, 1), 24);
+      const query: MediaQueryInput = {
+        view: MediaTimelineView.LIBRARY,
+        similarToId: mediaId,
+        limit,
+      };
+      const timeline = await PhotoService.getTimeline(ctx.spaceId, query);
+      const items = timeline.groups.flatMap((g) => g.items).slice(0, limit);
+      return {
+        llmResultJson: JSON.stringify({
+          referenceMediaId: mediaId,
+          returnedCount: items.length,
+          items: items.map((item) => summarizeMediaForLlm(item, ctx.privacy)),
+        }),
+        summary: `Found ${items.length} similar item(s)`,
+        resultCount: items.length,
+        matchedMedia: items,
+        matchedQuery: query,
+      };
+    }
+
+    case "find_duplicates": {
+      const modeRaw = asOptionalString(args.mode);
+      const mode =
+        modeRaw === "exact" || modeRaw === "near" ? modeRaw : "both";
+      const limitGroups = Math.min(
+        Math.max(asOptionalNumber(args.limitGroups) ?? 10, 1),
+        20
+      );
+
+      const formatDupItem = (item: MediaItemRecord) => ({
+        ...summarizeMediaForLlm(item, ctx.privacy),
+        width: item.width,
+        height: item.height,
+        sizeBytes: item.sizeBytes,
+        directoryPath: item.directoryPath,
+      });
+
+      const exactRes =
+        mode === "exact" || mode === "both"
+          ? await ExploreService.getDuplicates(ctx.spaceId)
+          : null;
+      const nearRes =
+        mode === "near" || mode === "both"
+          ? await ExploreService.getNearDuplicates(ctx.spaceId)
+          : null;
+
+      const exactGroups = (exactRes?.groups ?? []).slice(0, limitGroups);
+      const nearGroups = (nearRes?.groups ?? []).slice(0, limitGroups);
+
+      const previewMap = new Map<string, MediaItemRecord>();
+      for (const group of [...exactGroups, ...nearGroups]) {
+        for (const item of group.items) {
+          if (!previewMap.has(item.id) && previewMap.size < 24) {
+            previewMap.set(item.id, item);
+          }
+        }
+      }
+
+      const totalGroupCount =
+        (exactRes?.totalGroups ?? 0) + (nearRes?.totalGroups ?? 0);
+
+      return {
+        llmResultJson: JSON.stringify({
+          exact: exactRes
+            ? {
+                totalGroups: exactRes.totalGroups,
+                totalDuplicateFiles: exactRes.totalDuplicateFiles,
+                totalReclaimableBytes: exactRes.totalReclaimableBytes,
+                groups: exactGroups.map((g) => ({
+                  hash: g.hash,
+                  count: g.count,
+                  sizeBytes: g.sizeBytes,
+                  reclaimableBytes: g.reclaimableBytes,
+                  items: g.items.map(formatDupItem),
+                })),
+              }
+            : undefined,
+          near: nearRes
+            ? {
+                hasEmbeddings: nearRes.hasEmbeddings,
+                totalGroups: nearRes.totalGroups,
+                totalExtraItems: nearRes.totalExtraItems,
+                totalReclaimableBytes: nearRes.totalReclaimableBytes,
+                groups: nearGroups.map((g) => ({
+                  id: g.id,
+                  kind: g.kind,
+                  similarity: g.similarity,
+                  count: g.count,
+                  reclaimableBytes: g.reclaimableBytes,
+                  items: g.items.map(formatDupItem),
+                })),
+              }
+            : undefined,
+        }),
+        summary: `Found ${totalGroupCount} duplicate group(s)`,
+        resultCount: totalGroupCount,
+        matchedMedia: Array.from(previewMap.values()),
+      };
+    }
+
+    default:
+      return null;
+  }
+}
