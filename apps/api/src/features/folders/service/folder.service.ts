@@ -415,11 +415,16 @@ export class FolderService {
     } = this.resolveLibrarySubpath(input.targetLibraryId, spaceId, input.targetPath);
 
     const uniqueIds = Array.from(new Set(input.mediaIds));
-    const itemsToMove = db
-      .select()
-      .from(mediaItems)
-      .where(and(inArray(mediaItems.id, uniqueIds), eq(mediaItems.spaceId, spaceId)))
-      .all();
+    const itemsToMove: (typeof mediaItems.$inferSelect)[] = [];
+    for (let i = 0; i < uniqueIds.length; i += 400) {
+      const slice = uniqueIds.slice(i, i + 400);
+      const batch = db
+        .select()
+        .from(mediaItems)
+        .where(and(inArray(mediaItems.id, slice), eq(mediaItems.spaceId, spaceId)))
+        .all();
+      itemsToMove.push(...batch);
+    }
 
     if (itemsToMove.length === 0) {
       throw new NotFoundError("No matching media items found to move");
