@@ -20,7 +20,6 @@ import {
   MediaItemRecord,
   PhotoAiEditAction,
   PhotoEditSaveMode,
-  PromptEditProviderId,
   PromptEditProviderInfo,
 } from "@repo/contracts";
 import { Button } from "../../../common/components/ui/Button";
@@ -215,7 +214,7 @@ export const PhotoEditCanvas: React.FC<PhotoEditCanvasProps> = ({
   const [crop, setCrop] = useState<NormRect>({ x: 0, y: 0, w: 1, h: 1 });
   const [mlOnline, setMlOnline] = useState<boolean | null>(null);
   const [promptProviders, setPromptProviders] = useState<PromptEditProviderInfo[]>([]);
-  const [selectedProvider, setSelectedProvider] = useState<PromptEditProviderId | "">("");
+  const [selectedProviderId, setSelectedProviderId] = useState<string>("");
   const [promptBarOpen, setPromptBarOpen] = useState(false);
   const [promptInput, setPromptInput] = useState("");
   const [customPresets, setCustomPresets] = useState<PromptPreset[]>(
@@ -237,9 +236,11 @@ export const PhotoEditCanvas: React.FC<PhotoEditCanvasProps> = ({
         if (!mounted) return;
         setMlOnline(caps.localMlOnline);
         setPromptProviders(caps.promptProviders);
-        const firstConfigured = caps.promptProviders.find((p) => p.configured);
-        if (firstConfigured) {
-          setSelectedProvider(firstConfigured.id);
+        const preferred =
+          caps.promptProviders.find((p) => p.configured && p.isDefault) ??
+          caps.promptProviders.find((p) => p.configured);
+        if (preferred) {
+          setSelectedProviderId(preferred.id);
         }
       })
       .catch(() => {
@@ -442,9 +443,9 @@ export const PhotoEditCanvas: React.FC<PhotoEditCanvasProps> = ({
           action,
           prompt:
             action === PhotoAiEditAction.PROMPT_EDIT ? trimmedPrompt : undefined,
-          provider:
-            action === PhotoAiEditAction.PROMPT_EDIT && selectedProvider
-              ? selectedProvider
+          providerId:
+            action === PhotoAiEditAction.PROMPT_EDIT && selectedProviderId
+              ? selectedProviderId
               : undefined,
           rotate: !aiPreview && rotation !== 0 ? rotation : undefined,
           crop:
@@ -493,7 +494,7 @@ export const PhotoEditCanvas: React.FC<PhotoEditCanvasProps> = ({
       rotatedNatural.width,
       rotation,
       savingMode,
-      selectedProvider,
+      selectedProviderId,
       toastError,
       toastSuccess,
     ],
@@ -964,17 +965,15 @@ export const PhotoEditCanvas: React.FC<PhotoEditCanvasProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {configuredProviders.length > 1 ? (
                   <select
-                    value={selectedProvider}
-                    onChange={(e) =>
-                      setSelectedProvider(e.target.value as PromptEditProviderId)
-                    }
+                    value={selectedProviderId}
+                    onChange={(e) => setSelectedProviderId(e.target.value)}
                     disabled={Boolean(aiBusyAction) || Boolean(savingMode)}
                     aria-label="Prompt Edit Provider"
                     className="h-8 rounded-full border border-border-subtle bg-canvas px-3 text-xs font-medium text-content-primary focus:border-accent focus:outline-none cursor-pointer"
                   >
                     {configuredProviders.map((provider) => (
                       <option key={provider.id} value={provider.id}>
-                        {provider.label}
+                        {provider.label} ({provider.model})
                       </option>
                     ))}
                   </select>
@@ -1105,17 +1104,13 @@ export const PhotoEditCanvas: React.FC<PhotoEditCanvasProps> = ({
             </>
           ) : (
             <p className="text-xs text-content-muted">
-              Prompt-based editing is disabled. Set{" "}
-              <code className="font-mono text-content-secondary">
-                GEMINI_API_KEY
-              </code>{" "}
-              or{" "}
-              <code className="font-mono text-content-secondary">FAL_KEY</code>{" "}
-              in{" "}
-              <code className="font-mono text-content-secondary">
-                apps/api/.env
-              </code>{" "}
-              and restart the API server to enable it.
+              No AI image edit provider is configured. Ask an administrator to
+              add a Gemini, fal.ai, OpenAI Images, or OpenRouter image provider
+              under{" "}
+              <span className="font-medium text-content-secondary">
+                Administration → Image Edit AI
+              </span>
+              .
             </p>
           )}
         </div>

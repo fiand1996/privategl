@@ -1,8 +1,11 @@
 import { Router } from "express";
-import { SpaceRole } from "@repo/contracts";
+import { SpaceRole, UserRole } from "@repo/contracts";
 import { PhotoController } from "../controller/photo.controller.js";
 import { StreamController } from "../controller/stream.controller.js";
-import { requireAuthOrApiKey } from "../../../common/middleware/auth.middleware.js";
+import {
+  requireAuthOrApiKey,
+  requireRole,
+} from "../../../common/middleware/auth.middleware.js";
 import { requireSpaceRole } from "../../../common/middleware/space.middleware.js";
 
 export const photoRouter = Router();
@@ -35,6 +38,11 @@ photoRouter.get(
 );
 photoRouter.get("/timeline", requireSpaceRole(SpaceRole.VIEWER), PhotoController.getTimeline);
 photoRouter.get("/edit/capabilities", requireSpaceRole(SpaceRole.VIEWER), PhotoController.getEditCapabilities);
+photoRouter.get("/edit-providers", requireRole([UserRole.ADMIN]), PhotoController.listEditProviders);
+photoRouter.post("/edit-providers", requireRole([UserRole.ADMIN]), PhotoController.createEditProvider);
+photoRouter.post("/edit-providers/test", requireRole([UserRole.ADMIN]), PhotoController.testEditProvider);
+photoRouter.patch("/edit-providers/:id", requireRole([UserRole.ADMIN]), PhotoController.updateEditProvider);
+photoRouter.delete("/edit-providers/:id", requireRole([UserRole.ADMIN]), PhotoController.deleteEditProvider);
 photoRouter.post("/download-zip", requireSpaceRole(SpaceRole.VIEWER), PhotoController.downloadZip);
 photoRouter.post("/bulk", requireSpaceRole(SpaceRole.EDITOR), PhotoController.bulkUpdate);
 photoRouter.post("/delete", requireSpaceRole(SpaceRole.OWNER), PhotoController.permanentlyDelete);

@@ -36,6 +36,7 @@ import type {
   CreateApiKeyResult,
   CreateAssistantProviderInput,
   CreateFolderInput,
+  CreateImageEditProviderInput,
   CreateLibraryInput,
   CreatePersonInput,
   CreateSpaceInput,
@@ -53,6 +54,7 @@ import type {
   FolderSubdirectory,
   FolderUploadResult,
   HealthCheckResult,
+  ImageEditProviderConfig,
   LibraryRecord,
   LibraryStorageStats,
   LoginInput,
@@ -86,9 +88,12 @@ import type {
   TagRecord,
   TestAssistantProviderInput,
   TestAssistantProviderResult,
+  TestImageEditProviderInput,
+  TestImageEditProviderResult,
   TriggerScanInput,
   UnassignedFaceRecord,
   UpdateAssistantProviderInput,
+  UpdateImageEditProviderInput,
   UpdateLibraryInput,
   UpdatePersonInput,
   UpdateProfileInput,
@@ -395,6 +400,16 @@ export const api = {
       api.post<EditPhotoResult>(`/photos/${id}/edit`, input),
     getEditCapabilities: () =>
       api.get<PhotoEditCapabilities>("/photos/edit/capabilities"),
+    listEditProviders: () =>
+      api.get<ImageEditProviderConfig[]>("/photos/edit-providers"),
+    createEditProvider: (input: CreateImageEditProviderInput) =>
+      api.post<ImageEditProviderConfig>("/photos/edit-providers", input),
+    updateEditProvider: (id: string, input: UpdateImageEditProviderInput) =>
+      api.patch<ImageEditProviderConfig>(`/photos/edit-providers/${id}`, input),
+    deleteEditProvider: (id: string) =>
+      api.delete<{ deleted: boolean }>(`/photos/edit-providers/${id}`),
+    testEditProvider: (input: TestImageEditProviderInput) =>
+      api.post<TestImageEditProviderResult>("/photos/edit-providers/test", input),
     aiEditPreview: (id: string, input: AiEditPreviewInput) =>
       api.post<AiEditPreviewResult>(`/photos/${id}/edit/ai-preview`, input),
     getAiEditPreviewUrl: (id: string, token: string) =>

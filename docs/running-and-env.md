@@ -26,10 +26,8 @@ This guide covers environment variables, local development setup, Docker deploym
 | `ML_WORKER_CONCURRENCY` | `2`                           | BullMQ ML worker concurrency (`1`–`8`).                                                                                    |
 | `ML_BATCH_DELAY_MS`     | `0`                           | Optional cooldown delay (`0`–`10000` ms) between ML batches.                                                               |
 | `ML_BATCH_SCALE`        | `1`                           | Multiplier (`0.25`–`2`) for ML job batch sizes.                                                                            |
-| `GEMINI_API_KEY`        | _(empty)_                     | Optional Google Gemini API key to enable external AI prompt-based photo editing.                                           |
-| `GEMINI_IMAGE_MODEL`    | `gemini-2.5-flash-image`      | Gemini model ID used for prompt-based photo editing.                                                                       |
-| `FAL_KEY`               | _(empty)_                     | Optional fal.ai API key to enable external AI fal.ai prompt-based photo editing.                                           |
-| `FAL_IMAGE_MODEL`       | `fal-ai/flux-pro/kontext`     | fal.ai model endpoint used for prompt-based photo editing.                                                                 |
+
+> **Note (AI Image Edit & AI Assistant Providers):** External AI photo editing keys (`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`, `FAL_KEY`, `FAL_IMAGE_MODEL`) are no longer configured via `.env`. Configure both **AI Assistant** and **Image Edit AI** providers (Gemini, fal.ai, OpenAI Images, OpenRouter) directly in the Web UI under **Administration → AI Assistant** and **Administration → Image Edit AI** (stored encrypted in SQLite).
 
 ### Optional ML Service (`apps/ml/.env` or Docker `environment`)
 

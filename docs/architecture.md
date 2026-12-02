@@ -73,7 +73,7 @@ PrivateGL separates the React SPA (`apps/web`), the Express 5 API & BullMQ worke
 
 ### 5. Photo Editing & External AI Prompt Providers (`photo-edit.service.ts`, `prompt-edit-providers.ts`)
 
-- Supports rotate/crop via `sharp`, local ML background removal (`briaai/RMBG-1.4`) and 2x tiled upscaling (`Real-ESRGAN` ONNX), plus an extensible `PromptEditProvider` registry supporting **Gemini** and **fal.ai** external AI prompt editing with temporary preview caching (`Save as Copy` or `Overwrite`).
+- Supports rotate/crop via `sharp`, local ML background removal (`briaai/RMBG-1.4`) and 2x tiled upscaling (`Real-ESRGAN` ONNX), plus DB-backed, admin-managed AI image edit providers (`ImageEditProviderService` supporting **Gemini**, **fal.ai**, **OpenAI Images**, and **OpenRouter Image** protocols, configured under **Administration → Image Edit AI** instead of `.env`) with temporary preview caching (`Save as Copy` or `Overwrite`).
 
 ### 6. AI Gallery Assistant (`features/assistant`)
 

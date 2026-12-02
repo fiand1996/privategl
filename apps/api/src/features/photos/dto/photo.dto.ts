@@ -1,10 +1,11 @@
 import { z } from "zod";
 import {
+  ImageEditProviderPreset,
+  ImageEditProviderProtocol,
   MEDIA_TYPES,
   MediaTimelineView,
   PhotoAiEditAction,
   PhotoEditSaveMode,
-  PromptEditProviderId,
 } from "@repo/contracts";
 
 export const QueryPhotosSchema = z.object({
@@ -159,7 +160,7 @@ export const AiEditPreviewSchema = z
     rotate: RotateSchema.optional(),
     crop: CropRectSchema.optional(),
     prompt: z.string().trim().min(1).max(1000).optional(),
-    provider: z.nativeEnum(PromptEditProviderId).optional(),
+    providerId: z.string().trim().min(1).max(120).optional(),
   })
   .refine(
     (data) =>
@@ -169,6 +170,37 @@ export const AiEditPreviewSchema = z
     }
   );
 export type AiEditPreviewDtoInput = z.infer<typeof AiEditPreviewSchema>;
+
+export const CreateImageEditProviderSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  preset: z.nativeEnum(ImageEditProviderPreset),
+  protocol: z.nativeEnum(ImageEditProviderProtocol),
+  baseUrl: z.string().trim().url().max(500),
+  model: z.string().trim().min(1).max(200),
+  apiKey: z.string().trim().max(500).nullable().optional(),
+  isEnabled: z.boolean().optional(),
+  isDefault: z.boolean().optional(),
+});
+
+export const UpdateImageEditProviderSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  preset: z.nativeEnum(ImageEditProviderPreset).optional(),
+  protocol: z.nativeEnum(ImageEditProviderProtocol).optional(),
+  baseUrl: z.string().trim().url().max(500).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+  apiKey: z.string().trim().max(500).nullable().optional(),
+  clearApiKey: z.boolean().optional(),
+  isEnabled: z.boolean().optional(),
+  isDefault: z.boolean().optional(),
+});
+
+export const TestImageEditProviderSchema = z.object({
+  providerId: z.string().trim().min(1).max(120).optional(),
+  protocol: z.nativeEnum(ImageEditProviderProtocol).optional(),
+  baseUrl: z.string().trim().url().max(500).optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+  apiKey: z.string().trim().max(500).nullable().optional(),
+});
 
 export const EditPhotoSchema = z
   .object({
