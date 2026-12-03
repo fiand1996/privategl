@@ -157,7 +157,9 @@ export function AppearanceSettingsPanel() {
             <span className="rounded-full border border-accent-border bg-accent-subtle px-3 py-1 text-xs font-medium text-accent">
               Selected state
             </span>
-            <span className="text-xs text-content-muted">Your choice is saved on this device.</span>
+            <span className="text-xs text-content-muted">
+              Your choice is synced to your account across devices.
+            </span>
           </div>
         </Card>
       </Section>

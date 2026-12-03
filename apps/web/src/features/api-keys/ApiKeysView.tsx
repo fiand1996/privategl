@@ -23,11 +23,7 @@ import { EmptyState } from "../../common/components/ui/EmptyState";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { AdminTabHeader } from "../admin/AdminTabHeader";
 
-interface ApiKeysViewProps {
-  embedded?: boolean;
-}
-
-export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ embedded = false }) => {
+export const ApiKeysView: React.FC = () => {
   const [keys, setKeys] = useState<ApiKeySummary[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -122,13 +118,7 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ embedded = false }) =>
   };
 
   return (
-    <div
-      className={
-        embedded
-          ? "px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto"
-          : "px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto"
-      }
-    >
+    <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
       <AdminTabHeader
         title={
           <>
@@ -287,8 +277,8 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ embedded = false }) =>
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={generating}>
-              <KeyRound className="h-4 w-4 mr-1.5" />
-              Generate
+              <KeyRound className="h-4 w-4" />
+              <span>Generate</span>
             </Button>
           </div>
         </form>
@@ -326,11 +316,11 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ embedded = false }) =>
                 onClick={handleCopyRawKey}
               >
                 {copied ? (
-                  <Check className="h-4 w-4 mr-1.5" />
+                  <Check className="h-4 w-4" />
                 ) : (
-                  <Copy className="h-4 w-4 mr-1.5" />
+                  <Copy className="h-4 w-4" />
                 )}
-                {copied ? "Copied" : "Copy"}
+                <span>{copied ? "Copied" : "Copy"}</span>
               </Button>
             </div>
           </div>

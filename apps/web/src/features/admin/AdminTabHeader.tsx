@@ -7,8 +7,8 @@ interface AdminTabHeaderProps {
 }
 
 /**
- * Sticky sub-header shared across Administration tabs so primary actions
- * (Refresh Health, Add User, Save Changes) remain reachable while scrolling.
+ * Sticky sub-header shared across Administration and Settings tabs so primary actions
+ * (Refresh Health, Add User, Add Provider, Reset Appearance) remain reachable while scrolling.
  */
 export const AdminTabHeader: React.FC<AdminTabHeaderProps> = ({
   title,

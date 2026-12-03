@@ -74,7 +74,7 @@ export const SettingsView: React.FC = () => {
       <div className="flex-1 overflow-y-auto">
         {activeTab === SettingsTabId.ACCOUNT && <AccountSettingsPanel />}
         {activeTab === SettingsTabId.APPEARANCE && <AppearanceSettingsPanel />}
-        {activeTab === SettingsTabId.API_KEYS && <ApiKeysView embedded />}
+        {activeTab === SettingsTabId.API_KEYS && <ApiKeysView />}
       </div>
     </div>
   );

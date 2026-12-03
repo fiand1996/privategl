@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { User, Lock, ShieldCheck, KeyRound, Clock, CheckCircle2, Mail } from "lucide-react";
+import { User, Lock, ShieldCheck, KeyRound, Clock, CheckCircle2, Mail, Save } from "lucide-react";
 import { Button } from "../../../common/components/ui/Button";
 import { Card } from "../../../common/components/ui/Card";
 import { Input } from "../../../common/components/ui/Input";
@@ -140,14 +140,14 @@ export const AccountSettingsPanel: React.FC = () => {
           </Card>
 
           {/* Save Button */}
-          <div className="flex items-center justify-start">
+          <div className="flex items-center justify-end">
             <Button
               type="submit"
               variant="primary"
               isLoading={isUpdating}
-              className="px-6"
             >
-              Save Profile Changes
+              <Save className="h-4 w-4" />
+              <span>Save Profile Changes</span>
             </Button>
           </div>
         </div>

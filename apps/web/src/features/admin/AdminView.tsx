@@ -108,7 +108,7 @@ export const AdminView: React.FC = () => {
                 Administration
               </h1>
               <p className="text-xs text-content-muted">
-                Manage system health, user accounts, worker queues, and global ML engine settings
+                Manage system health, user accounts, server settings, SSO, AI providers, and database backups
               </p>
             </div>
           </div>
