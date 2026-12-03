@@ -222,7 +222,7 @@ export const ServerSettingsPanel: React.FC = () => {
             <span>Server Settings</span>
           </>
         }
-        description="Core media indexing engine, thumbnail pipelines, worker queues, and ML configuration."
+        description="Core media indexing engine, thumbnail pipelines, worker queues, and Machine Learning configuration."
       />
 
       {/* Section 1: Trash & Retention Policy */}
@@ -587,7 +587,7 @@ export const ServerSettingsPanel: React.FC = () => {
                 Machine Learning Engine
               </h3>
               <p className="text-xs text-content-muted">
-                Global ML service — per-Space indexing &amp; face
+                Global Machine Learning service — per-Space indexing &amp; face
                 clustering live in{" "}
                 <Link
                   to="/libraries"
@@ -618,7 +618,7 @@ export const ServerSettingsPanel: React.FC = () => {
               type="button"
               onClick={() => void loadMlStatus(true)}
               disabled={refreshingMl}
-              title="Refresh ML engine status"
+              title="Refresh Machine Learning engine status"
               className="h-7 w-7 rounded-full border border-border-subtle bg-canvas flex items-center justify-center text-content-muted hover:text-content-primary cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
             >
               <RefreshCw
@@ -635,7 +635,7 @@ export const ServerSettingsPanel: React.FC = () => {
                 Enable Machine Learning
               </span>
               <span className="text-[11px] text-content-muted">
-                Allow Semantic / Visual Search and ML indexing across Spaces
+                Allow Semantic / Visual Search and Machine Learning indexing across Spaces
               </span>
             </div>
             <input
@@ -682,7 +682,7 @@ export const ServerSettingsPanel: React.FC = () => {
               </div>
               <div className="p-2.5 rounded-xl bg-canvas border border-border-subtle">
                 <span className="text-[10px] text-content-muted block">
-                  Global ML Queue
+                  Global Queue
                 </span>
                 <span className="font-mono font-semibold text-content-primary">
                   {mlStatus.queuePaused ? "Paused" : "Active"} (
@@ -711,7 +711,7 @@ export const ServerSettingsPanel: React.FC = () => {
                     Service Models
                   </span>
                   <span className="text-[11px] text-content-subtle">
-                    ONNX / PyTorch models reported by ML service
+                    ONNX / PyTorch models reported by Machine Learning service
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">

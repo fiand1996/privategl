@@ -705,7 +705,7 @@ export const LibrariesView: React.FC = () => {
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-content-primary">
-                  ML Processing
+                  Machine Learning Processing
                 </h2>
                 <p className="text-xs text-content-muted">
                   Visual search, face grouping, OCR text, and auto-tagging for{" "}
@@ -719,14 +719,14 @@ export const LibrariesView: React.FC = () => {
             <div className="flex items-center gap-2">
               <Badge variant={mlStatus.online ? "success" : "warning"}>
                 {mlStatus.online
-                  ? `ML Online · ${mlStatus.gpuName || mlStatus.device?.toUpperCase() || "Ready"}`
-                  : "ML Offline"}
+                  ? `Online · ${mlStatus.gpuName || mlStatus.device?.toUpperCase() || "Ready"}`
+                  : "Offline"}
               </Badge>
               <button
                 type="button"
                 onClick={() => void loadMlStatus(true)}
                 disabled={refreshingMl}
-                title="Refresh ML processing status"
+                title="Refresh Machine Learning processing status"
                 className="h-7 w-7 rounded-full border border-border-subtle bg-canvas flex items-center justify-center text-content-muted hover:text-content-primary cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
               >
                 <RefreshCw
@@ -736,80 +736,85 @@ export const LibrariesView: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
-            <div className="p-2.5 rounded-xl bg-canvas border border-border-subtle">
-              <span className="text-[10px] text-content-muted block">
-                {ML_MODULE_BY_ID.semantic.label}
-              </span>
-              <span className="font-mono font-semibold text-content-primary">
-                {mlStatus.spaceStats.semanticEnabledInSpace
-                  ? `${mlStatus.spaceStats.embeddedCount.toLocaleString()} / ${mlStatus.spaceStats.totalActiveMedia.toLocaleString()}`
-                  : "Off in Space"}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-canvas border border-border-subtle">
-              <span className="text-[10px] text-content-muted block">
-                Semantic Pending
-              </span>
-              <span className="font-mono font-semibold text-accent">
-                {mlStatus.spaceStats.semanticEnabledInSpace
-                  ? mlStatus.spaceStats.pendingCount.toLocaleString()
-                  : "Off in Space"}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-canvas border border-border-subtle">
-              <span className="text-[10px] text-content-muted block">
-                {ML_MODULE_BY_ID.faces.label}
-              </span>
-              <span className="font-mono font-semibold text-content-primary block">
-                {mlStatus.spaceStats.facesEnabledInSpace
-                  ? `${mlStatus.spaceStats.facesScannedCount.toLocaleString()} / ${mlStatus.spaceStats.totalPhotosInSpace.toLocaleString()}`
-                  : "Off in Space"}
-              </span>
-              {mlStatus.spaceStats.facesEnabledInSpace && (
-                <>
-                  <span className="text-[10px] text-content-subtle block mt-0.5">
-                    {mlStatus.spaceStats.peopleClustersCount.toLocaleString()} people
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+            {[
+              {
+                key: "semantic",
+                label: ML_MODULE_BY_ID.semantic.label,
+                enabled: mlStatus.spaceStats.semanticEnabledInSpace,
+                done: mlStatus.spaceStats.embeddedCount,
+                total: mlStatus.spaceStats.totalActiveMedia,
+                pending: mlStatus.spaceStats.pendingCount,
+              },
+              {
+                key: "faces",
+                label: ML_MODULE_BY_ID.faces.label,
+                enabled: mlStatus.spaceStats.facesEnabledInSpace,
+                done: mlStatus.spaceStats.facesScannedCount,
+                total: mlStatus.spaceStats.totalPhotosInSpace,
+                pending: mlStatus.spaceStats.facesPendingCount,
+                details: [
+                  `${mlStatus.spaceStats.peopleClustersCount.toLocaleString()} people`,
+                  ...(mlStatus.spaceStats.unassignedFacesCount > 0
+                    ? [
+                        `${mlStatus.spaceStats.unassignedFacesCount.toLocaleString()} single/unassigned`,
+                      ]
+                    : []),
+                ],
+              },
+              {
+                key: "ocr",
+                label: ML_MODULE_BY_ID.ocr.label,
+                enabled: mlStatus.spaceStats.ocrEnabledInSpace,
+                done: mlStatus.spaceStats.ocrScannedCount,
+                total: mlStatus.spaceStats.totalPhotosInSpace,
+                pending: mlStatus.spaceStats.ocrPendingCount,
+              },
+              {
+                key: "illustrationTagger",
+                label: ML_MODULE_BY_ID.illustrationTagger.label,
+                enabled: mlStatus.spaceStats.illustrationTaggerEnabledInSpace,
+                done: mlStatus.spaceStats.illustrationTaggedCount,
+                total: mlStatus.spaceStats.totalPhotosInSpace,
+                pending: mlStatus.spaceStats.illustrationPendingCount,
+              },
+              {
+                key: "autoTags",
+                label: ML_MODULE_BY_ID.autoTags.label,
+                enabled: mlStatus.spaceStats.autoTagsEnabledInSpace,
+                done: mlStatus.spaceStats.autoTaggedCount,
+                total: mlStatus.spaceStats.totalActiveMedia,
+                pending: mlStatus.spaceStats.autoTagsPendingCount,
+              },
+            ].map((mod) => (
+              <div
+                key={mod.key}
+                className="p-2.5 rounded-xl bg-canvas border border-border-subtle"
+              >
+                <span className="text-[10px] text-content-muted block">
+                  {mod.label}
+                </span>
+                <span className="font-mono font-semibold text-content-primary block">
+                  {mod.enabled
+                    ? `${mod.done.toLocaleString()} / ${mod.total.toLocaleString()}`
+                    : "Off in Space"}
+                </span>
+                {mod.enabled && mod.pending > 0 && (
+                  <span className="text-[10px] font-medium text-accent block mt-0.5">
+                    {mod.pending.toLocaleString()} pending
                   </span>
-                  {mlStatus.spaceStats.unassignedFacesCount > 0 && (
-                    <span className="text-[10px] text-content-subtle block">
-                      {mlStatus.spaceStats.unassignedFacesCount.toLocaleString()}{" "}
-                      single/unassigned
+                )}
+                {mod.enabled &&
+                  mod.details?.map((line) => (
+                    <span
+                      key={line}
+                      className="text-[10px] text-content-subtle block mt-0.5"
+                    >
+                      {line}
                     </span>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="p-2.5 rounded-xl bg-canvas border border-border-subtle">
-              <span className="text-[10px] text-content-muted block">
-                {ML_MODULE_BY_ID.ocr.label}
-              </span>
-              <span className="font-mono font-semibold text-content-primary">
-                {mlStatus.spaceStats.ocrEnabledInSpace
-                  ? `${mlStatus.spaceStats.ocrScannedCount.toLocaleString()} / ${mlStatus.spaceStats.totalPhotosInSpace.toLocaleString()}`
-                  : "Off in Space"}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-canvas border border-border-subtle">
-              <span className="text-[10px] text-content-muted block">
-                {ML_MODULE_BY_ID.illustrationTagger.label}
-              </span>
-              <span className="font-mono font-semibold text-content-primary">
-                {mlStatus.spaceStats.illustrationTaggerEnabledInSpace
-                  ? `${mlStatus.spaceStats.illustrationTaggedCount.toLocaleString()} / ${mlStatus.spaceStats.totalPhotosInSpace.toLocaleString()}`
-                  : "Off in Space"}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-xl bg-canvas border border-border-subtle">
-              <span className="text-[10px] text-content-muted block">
-                {ML_MODULE_BY_ID.autoTags.label}
-              </span>
-              <span className="font-mono font-semibold text-content-primary">
-                {mlStatus.spaceStats.autoTagsEnabledInSpace
-                  ? `${mlStatus.spaceStats.autoTaggedCount.toLocaleString()} / ${mlStatus.spaceStats.totalActiveMedia.toLocaleString()}`
-                  : "Off in Space"}
-              </span>
-            </div>
+                  ))}
+              </div>
+            ))}
           </div>
 
           {canRunMl && (
@@ -819,7 +824,7 @@ export const LibrariesView: React.FC = () => {
                   size="sm"
                   variant="primary"
                   disabled={mlBusy || !mlStatus.online}
-                  title="Run enabled ML modules only on media that has not been processed yet"
+                  title="Run enabled Machine Learning modules only on media that has not been processed yet"
                   onClick={async () => {
                     setMlBusy(true);
                     try {
@@ -857,7 +862,7 @@ export const LibrariesView: React.FC = () => {
                   size="sm"
                   variant="outline"
                   disabled={mlBusy || !mlStatus.online}
-                  title="Choose specific ML modules to force re-process across all active media"
+                  title="Choose specific Machine Learning modules to force re-process across all active media"
                   onClick={() => {
                     const enabled: MlReindexModule[] = [];
                     if (mlStatus.spaceStats.semanticEnabledInSpace)
@@ -1020,8 +1025,8 @@ export const LibrariesView: React.FC = () => {
         onClose={() => {
           if (!mlBusy) setReindexModalOpen(false);
         }}
-        title="Re-index Space ML"
-        description={`Select which active ML modules to reset and re-queue for "${activeSpace?.name || "Active Space"}". Original files and existing People names remain preserved.`}
+        title="Re-index Space Machine Learning"
+        description={`Select which active Machine Learning modules to reset and re-queue for "${activeSpace?.name || "Active Space"}". Original files and existing People names remain preserved.`}
       >
         <div className="space-y-4">
           {mlStatus && (
@@ -1073,7 +1078,7 @@ export const LibrariesView: React.FC = () => {
                 !mlStatus.spaceStats.facesEnabledInSpace &&
                 !mlStatus.spaceStats.illustrationTaggerEnabledInSpace && (
                   <p className="text-xs text-content-muted py-2">
-                    No ML modules are currently enabled in this Space&apos;s
+                    No Machine Learning modules are currently enabled in this Space&apos;s
                     settings.
                   </p>
                 )}
