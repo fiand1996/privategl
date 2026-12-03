@@ -4,6 +4,7 @@ import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import {
   UserRole,
   UserStatus,
+  type AppearanceSettings,
   type AuthUser,
   type UserSessionRecord,
 } from "@repo/contracts";
@@ -13,7 +14,7 @@ import { NotFoundError, UnauthorizedError, ForbiddenError } from "../../../commo
 import { createScopedLogger } from "../../../common/logger/index.js";
 import { userSessions, users, userTwoFactor, type UserRecord } from "../schema/auth.schema.js";
 import { formatDeviceLabel, sha256 } from "../helper/auth-crypto.helper.js";
-import type { TokenPayload } from "../dto/auth.dto.js";
+import { AppearanceSettingsSchema, type TokenPayload } from "../dto/auth.dto.js";
 
 const log = createScopedLogger("SessionService");
 
@@ -111,6 +112,20 @@ export class SessionService {
       .where(eq(userTwoFactor.userId, user.id))
       .get();
 
+    let appearance: AppearanceSettings | null = null;
+    if (user.appearanceJson) {
+      try {
+        const parsed = AppearanceSettingsSchema.safeParse(
+          JSON.parse(user.appearanceJson)
+        );
+        if (parsed.success) {
+          appearance = parsed.data;
+        }
+      } catch {
+        // Ignore malformed JSON and fall back to null
+      }
+    }
+
     return {
       id: user.id,
       username: user.username,
@@ -118,6 +133,7 @@ export class SessionService {
       role: user.role as UserRole,
       status: user.status as UserStatus,
       twoFactorEnabled: Boolean(twoFactorRow?.enabled),
+      appearance,
       lastLoginAt: user.lastLoginAt
         ? new Date(user.lastLoginAt).toISOString()
         : null,

@@ -1,33 +1,12 @@
-export enum ThemeMode {
-  DARK = "dark",
-  LIGHT = "light",
-  SYSTEM = "system",
-}
+import {
+  AccentPreset,
+  ThemeMode,
+  UiDensity,
+  type AppearanceSettings,
+} from "@repo/contracts";
 
-export enum AccentPreset {
-  BLUE = "blue",
-  CYAN = "cyan",
-  EMERALD = "emerald",
-  INDIGO = "indigo",
-  VIOLET = "violet",
-  AMBER = "amber",
-  ROSE = "rose",
-  SAGE = "sage",
-  MONOCHROME = "monochrome",
-  CUSTOM = "custom",
-}
-
-export enum UiDensity {
-  COMFORTABLE = "comfortable",
-  COMPACT = "compact",
-}
-
-export interface AppearanceSettings {
-  theme: ThemeMode;
-  accent: AccentPreset;
-  customAccent: string;
-  density: UiDensity;
-}
+export { AccentPreset, ThemeMode, UiDensity };
+export type { AppearanceSettings };
 
 export const ACCENT_COLOR_PAIRS: Record<
   Exclude<AccentPreset, AccentPreset.CUSTOM>,

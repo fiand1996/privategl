@@ -1,4 +1,8 @@
-import type { UserRole, UserStatus } from "./enums.js";
+import type {
+  AppearanceSettings,
+  UserRole,
+  UserStatus,
+} from "./enums.js";
 
 // ==========================================
 // Auth DTOs
@@ -11,6 +15,7 @@ export interface AuthUser {
   role: UserRole;
   status: UserStatus;
   twoFactorEnabled?: boolean;
+  appearance?: AppearanceSettings | null;
   lastLoginAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -115,6 +120,7 @@ export interface UpdateProfileInput {
   email?: string;
   currentPassword?: string;
   newPassword?: string;
+  appearance?: AppearanceSettings;
 }
 
 // ==========================================

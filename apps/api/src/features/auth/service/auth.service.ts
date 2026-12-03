@@ -273,6 +273,10 @@ export class AuthService {
       updates.email = input.email || null;
     }
 
+    if (input.appearance !== undefined) {
+      updates.appearanceJson = JSON.stringify(input.appearance);
+    }
+
     if (input.newPassword) {
       if (!input.currentPassword) {
         throw new AppError("Current password is required to set new password", 400);

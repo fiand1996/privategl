@@ -11,6 +11,7 @@ export const users = sqliteTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: text("role", { enum: USER_ROLES }).notNull().default(UserRole.USER),
   status: text("status", { enum: USER_STATUSES }).notNull().default(UserStatus.ACTIVE),
+  appearanceJson: text("appearance_json"),
   lastLoginAt: integer("last_login_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()

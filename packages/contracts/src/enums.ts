@@ -198,3 +198,58 @@ export interface SpaceMlConfig {
   enableIllustrationTagger: boolean;
   enableAutoTags: boolean;
 }
+
+export enum ThemeMode {
+  DARK = "dark",
+  LIGHT = "light",
+  SYSTEM = "system",
+}
+
+export const THEME_MODES = [
+  ThemeMode.DARK,
+  ThemeMode.LIGHT,
+  ThemeMode.SYSTEM,
+] as const;
+
+export enum AccentPreset {
+  BLUE = "blue",
+  CYAN = "cyan",
+  EMERALD = "emerald",
+  INDIGO = "indigo",
+  VIOLET = "violet",
+  AMBER = "amber",
+  ROSE = "rose",
+  SAGE = "sage",
+  MONOCHROME = "monochrome",
+  CUSTOM = "custom",
+}
+
+export const ACCENT_PRESETS = [
+  AccentPreset.BLUE,
+  AccentPreset.CYAN,
+  AccentPreset.EMERALD,
+  AccentPreset.INDIGO,
+  AccentPreset.VIOLET,
+  AccentPreset.AMBER,
+  AccentPreset.ROSE,
+  AccentPreset.SAGE,
+  AccentPreset.MONOCHROME,
+  AccentPreset.CUSTOM,
+] as const;
+
+export enum UiDensity {
+  COMFORTABLE = "comfortable",
+  COMPACT = "compact",
+}
+
+export const UI_DENSITIES = [
+  UiDensity.COMFORTABLE,
+  UiDensity.COMPACT,
+] as const;
+
+export interface AppearanceSettings {
+  theme: ThemeMode;
+  accent: AccentPreset;
+  customAccent: string;
+  density: UiDensity;
+}
