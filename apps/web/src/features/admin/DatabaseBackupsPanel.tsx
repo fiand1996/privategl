@@ -8,7 +8,6 @@ import {
   FolderArchive,
   HardDrive,
   Plus,
-  RefreshCw,
   Trash2,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
@@ -111,17 +110,6 @@ export const DatabaseBackupsPanel: React.FC = () => {
           </>
         }
         description="Create consistent SQLite snapshots (.db) stored on the server and download or prune old backups."
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadBackups(false)}
-            isLoading={loading}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Refresh</span>
-          </Button>
-        }
       />
 
       {/* Overview Stats */}
