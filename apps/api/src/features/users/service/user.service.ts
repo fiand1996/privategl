@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { eq, and, like, or, sql, desc, asc } from "drizzle-orm";
 import { db } from "../../../common/db/index.js";
 import { users, UserRecord } from "../../auth/schema/auth.schema.js";
+import { SessionService } from "../../auth/service/session.service.js";
 import { SpaceService } from "../../spaces/service/space.service.js";
 import { apiKeys } from "../../api-keys/schema/api-key.schema.js";
 import { sseManager } from "../../../common/sse/sse-manager.js";
@@ -243,6 +244,10 @@ export class UserService {
       .where(eq(users.id, targetId))
       .returning()
       .get();
+
+    if (input.status === UserStatus.SUSPENDED) {
+      SessionService.revokeAllUserSessions(targetId);
+    }
 
     const formatted = this.formatRecord(updated);
 

@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { eq, sql } from "drizzle-orm";
+import { eq, or, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 import { db } from "../../../common/db/index.js";
 import { users, UserRecord } from "../schema/auth.schema.js";
@@ -26,40 +26,28 @@ import type {
   UpdateProfileInput,
 } from "../dto/auth.dto.js";
 import { createScopedLogger } from "../../../common/logger/index.js";
+import { SessionService, type SessionClientMeta } from "./session.service.js";
+import { TwoFactorService } from "./two-factor.service.js";
 
 const log = createScopedLogger("AuthService");
 
 export class AuthService {
   static formatUser(user: UserRecord): AuthUser {
-    return {
-      id: user.id,
-      username: user.username,
-      email: user.email ?? null,
-      role: user.role as UserRole,
-      status: user.status as UserStatus,
-      lastLoginAt: user.lastLoginAt
-        ? new Date(user.lastLoginAt).toISOString()
-        : null,
-      createdAt: new Date(user.createdAt).toISOString(),
-      updatedAt: new Date(user.updatedAt).toISOString(),
-    };
-  }
-
-  static generateToken(user: { id: string; username: string; role: string }): string {
-    const payload: TokenPayload = {
-      userId: user.id,
-      username: user.username,
-      role: user.role as UserRole,
-    };
-    return jwt.sign(payload, CONFIG.JWT_SECRET, { expiresIn: "7d" });
+    return SessionService.formatAuthUser(user);
   }
 
   static verifyToken(token: string): TokenPayload {
+    let payload: TokenPayload;
     try {
-      return jwt.verify(token, CONFIG.JWT_SECRET) as TokenPayload;
+      payload = jwt.verify(token, CONFIG.JWT_SECRET) as TokenPayload;
     } catch {
       throw new UnauthorizedError("Invalid or expired authorization token");
     }
+
+    if (payload.sid && !SessionService.isSessionActive(payload.sid)) {
+      throw new UnauthorizedError("Session has been revoked or expired");
+    }
+    return payload;
   }
 
   static getSetupStatus(): AuthSetupStatus {
@@ -74,7 +62,10 @@ export class AuthService {
     };
   }
 
-  static async register(input: RegisterInput): Promise<{ user: AuthUser; token: string }> {
+  static async register(
+    input: RegisterInput,
+    meta?: SessionClientMeta
+  ): Promise<{ user: AuthUser; token: string; refreshToken: string; refreshExpiresAt: Date }> {
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(input.password, salt);
     const userId = crypto.randomUUID();
@@ -118,22 +109,52 @@ export class AuthService {
 
     SpaceService.ensureDefaultSpaceForUser(userId, "Personal");
     const formatted = this.formatUser(newUser);
-    const token = this.generateToken(newUser);
+    const session = SessionService.createSession(newUser, meta);
 
     log.info(
       { userId, username: input.username },
       "Initial administrator account registered; public registration is now closed"
     );
 
-    return { user: formatted, token };
+    return {
+      user: formatted,
+      token: session.accessToken,
+      refreshToken: session.refreshToken,
+      refreshExpiresAt: session.expiresAt,
+    };
   }
 
-  static async login(input: LoginInput): Promise<{ user: AuthUser; token: string }> {
-    const user = db
+  static async login(
+    input: LoginInput,
+    meta?: SessionClientMeta
+  ): Promise<
+    | {
+        requiresTwoFactor: false;
+        user: AuthUser;
+        token: string;
+        refreshToken: string;
+        refreshExpiresAt: Date;
+      }
+    | {
+        requiresTwoFactor: true;
+        challengeToken: string;
+      }
+  > {
+    const identifier = input.username.trim();
+    const matches = db
       .select()
       .from(users)
-      .where(eq(users.username, input.username))
-      .get();
+      .where(
+        or(
+          eq(users.username, identifier),
+          sql`LOWER(${users.email}) = ${identifier.toLowerCase()}`
+        )
+      )
+      .all();
+
+    const user =
+      matches.find((u) => u.username === identifier) ??
+      (matches.length === 1 ? matches[0] : undefined);
 
     if (!user) {
       throw new UnauthorizedError("Invalid username or password");
@@ -150,18 +171,68 @@ export class AuthService {
       throw new UnauthorizedError("Invalid username or password");
     }
 
-    // Touch lastLoginAt
+    if (TwoFactorService.isEnabledForUser(user.id)) {
+      const challengeToken = TwoFactorService.issueChallengeToken(user.id);
+      return {
+        requiresTwoFactor: true,
+        challengeToken,
+      };
+    }
+
+    const now = new Date();
     db.update(users)
-      .set({ lastLoginAt: new Date() })
+      .set({ lastLoginAt: now })
       .where(eq(users.id, user.id))
       .run();
 
-    const formatted = this.formatUser({ ...user, lastLoginAt: new Date() });
-    const token = this.generateToken(user);
+    const formatted = this.formatUser({ ...user, lastLoginAt: now });
+    const session = SessionService.createSession(user, meta);
 
     log.info({ userId: user.id, username: user.username }, "User logged in");
 
-    return { user: formatted, token };
+    return {
+      requiresTwoFactor: false,
+      user: formatted,
+      token: session.accessToken,
+      refreshToken: session.refreshToken,
+      refreshExpiresAt: session.expiresAt,
+    };
+  }
+
+  static completeTwoFactorLogin(
+    challengeToken: string,
+    code: string,
+    meta?: SessionClientMeta
+  ): {
+    user: AuthUser;
+    token: string;
+    refreshToken: string;
+    refreshExpiresAt: Date;
+  } {
+    const user = TwoFactorService.verifyLoginChallenge(challengeToken, code);
+    if (user.status === UserStatus.SUSPENDED) {
+      throw new ForbiddenError(
+        "Your account has been suspended. Please contact an administrator."
+      );
+    }
+
+    const now = new Date();
+    db.update(users)
+      .set({ lastLoginAt: now })
+      .where(eq(users.id, user.id))
+      .run();
+
+    const formatted = this.formatUser({ ...user, lastLoginAt: now });
+    const session = SessionService.createSession(user, meta);
+
+    log.info({ userId: user.id, username: user.username }, "User completed 2FA login");
+
+    return {
+      user: formatted,
+      token: session.accessToken,
+      refreshToken: session.refreshToken,
+      refreshExpiresAt: session.expiresAt,
+    };
   }
 
   static async me(userId: string): Promise<AuthUser> {

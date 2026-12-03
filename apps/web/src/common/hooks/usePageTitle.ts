@@ -18,6 +18,8 @@ function resolveAdminTabLabel(tab: string | null): string {
       return "Admin • User Accounts";
     case "settings":
       return "Admin • Server Settings";
+    case "sso":
+      return "Admin • SSO / OIDC";
     case "assistant":
       return "Admin • AI Assistant";
     case "image-edit":

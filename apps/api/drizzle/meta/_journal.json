@@ -225,6 +225,13 @@
       "when": 1796173266268,
       "tag": "0031_add_image_edit_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1796311886220,
+      "tag": "0032_auth_sessions_2fa_oidc",
+      "breakpoints": true
     }
   ]
 }

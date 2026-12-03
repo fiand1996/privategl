@@ -10,6 +10,4 @@ dist-ssr
 apps/api/data/
 server/dist
 public/dist
-/downloads/
-apps/api/downloads/
-extensions_store
+.agents

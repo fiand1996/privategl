@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { User, Lock, ShieldCheck, KeyRound, Clock, CheckCircle2 } from "lucide-react";
+import { User, Lock, ShieldCheck, KeyRound, Clock, CheckCircle2, Mail } from "lucide-react";
 import { Button } from "../../../common/components/ui/Button";
 import { Card } from "../../../common/components/ui/Card";
 import { Input } from "../../../common/components/ui/Input";
@@ -8,12 +8,14 @@ import { useToast } from "../../../common/context/ToastContext";
 import { useAuth } from "../../../context/AuthContext";
 import { api } from "../../../common/lib/api-client";
 import { getErrorMessage } from "../../../common/lib/errors";
+import { SecuritySessionsSection } from "./SecuritySessionsSection";
 
 export const AccountSettingsPanel: React.FC = () => {
   const { user, updateCurrentUser } = useAuth();
   const { success, error: toastError } = useToast();
 
   const [username, setUsername] = useState(user?.username || "");
+  const [email, setEmail] = useState(user?.email || "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -31,6 +33,7 @@ export const AccountSettingsPanel: React.FC = () => {
     try {
       const updatedUser = await api.auth.updateProfile({
         username: username !== user?.username ? username : undefined,
+        email: email !== (user?.email || "") ? email : undefined,
         currentPassword: currentPassword || undefined,
         newPassword: newPassword || undefined,
       });
@@ -62,7 +65,7 @@ export const AccountSettingsPanel: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-4 max-w-md">
+              <div className="space-y-4 max-w-md">
               <Input
                 label="Username"
                 required
@@ -70,6 +73,15 @@ export const AccountSettingsPanel: React.FC = () => {
                 onChange={(e) => setUsername(e.target.value)}
                 leftIcon={<User className="h-4 w-4" />}
                 placeholder="Enter username"
+              />
+
+              <Input
+                label="Email Address"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                leftIcon={<Mail className="h-4 w-4" />}
+                placeholder="Used for sign-in and SSO matching"
               />
             </div>
           </Card>
@@ -163,7 +175,9 @@ export const AccountSettingsPanel: React.FC = () => {
                   <Clock className="h-3.5 w-3.5 text-content-muted" />
                   Authentication
                 </span>
-                <span className="font-medium text-content-primary">Bearer JWT</span>
+                <span className="font-medium text-content-primary">
+                  Session Cookie + JWT
+                </span>
               </div>
 
               <div className="flex items-center justify-between text-content-secondary">
@@ -184,12 +198,14 @@ export const AccountSettingsPanel: React.FC = () => {
             </h5>
             <ul className="text-[11px] text-content-muted space-y-1.5 list-disc list-inside">
               <li>Use a strong password with at least 8+ characters.</li>
-              <li>Keep your administrative credentials private.</li>
-              <li>Changes take effect immediately across all devices.</li>
+              <li>Enable 2FA for username/password logins.</li>
+              <li>Revoke unused device sessions periodically.</li>
             </ul>
           </Card>
         </div>
       </form>
+
+      <SecuritySessionsSection />
     </div>
   );
 };
