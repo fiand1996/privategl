@@ -5,7 +5,6 @@ import {
   Search,
   Edit2,
   Trash2,
-  RotateCw,
   KeyRound,
   Shield,
   ShieldCheck,
@@ -222,25 +221,14 @@ export const UsersView: React.FC = () => {
         }
         description="Manage user accounts, assign roles, enforce account status, and reset credentials."
         actions={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => loadUsers(false)}
-              isLoading={loading && users.length > 0}
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              <span>Refresh</span>
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setCreateModalOpen(true)}
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              <span>Add User</span>
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setCreateModalOpen(true)}
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>Add User</span>
+          </Button>
         }
       />
 

@@ -5,7 +5,6 @@ import {
   Copy,
   Check,
   Trash2,
-  RotateCw,
   ShieldAlert,
   Terminal,
 } from "lucide-react";
@@ -139,25 +138,14 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ embedded = false }) =>
         }
         description="Manage scoped API tokens for external integrations, CLI utilities, and bots."
         actions={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => loadKeys(false)}
-              isLoading={loading && keys.length > 0}
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              <span>Refresh</span>
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setCreateModalOpen(true)}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Generate Key</span>
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setCreateModalOpen(true)}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Generate Key</span>
+          </Button>
         }
       />
 
