@@ -104,7 +104,12 @@ export const DatabaseBackupsPanel: React.FC = () => {
   return (
     <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
       <AdminTabHeader
-        title="Database Backups"
+        title={
+          <>
+            <Database className="h-5 w-5 text-accent" />
+            <span>Database Backups</span>
+          </>
+        }
         description="Create consistent SQLite snapshots (.db) stored on the server and download or prune old backups."
         actions={
           <Button

@@ -217,17 +217,6 @@ export const ServerSettingsPanel: React.FC = () => {
           </>
         }
         description="Core media indexing engine, thumbnail pipelines, worker queues, and ML configuration."
-        actions={
-          <Button
-            onClick={handleSave}
-            isLoading={saving}
-            size="sm"
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <Save className="h-4 w-4" />
-            Save Changes
-          </Button>
-        }
       />
 
       {/* Section 1: Trash & Retention Policy */}
@@ -967,6 +956,18 @@ export const ServerSettingsPanel: React.FC = () => {
           </div>
         </div>
       </Card>
+
+      <div className="flex items-center justify-end pt-2">
+        <Button
+          onClick={handleSave}
+          isLoading={saving}
+          variant="primary"
+          className="flex items-center gap-2 cursor-pointer"
+        >
+          <Save className="h-4 w-4" />
+          <span>Save Changes</span>
+        </Button>
+      </div>
     </div>
   );
 };

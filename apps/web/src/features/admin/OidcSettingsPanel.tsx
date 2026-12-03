@@ -136,9 +136,14 @@ export const OidcSettingsPanel: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
+    <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
       <AdminTabHeader
-        title="Single Sign-On (OIDC)"
+        title={
+          <>
+            <KeyRound className="h-5 w-5 text-accent" />
+            <span>Single Sign-On (OIDC)</span>
+          </>
+        }
         description="Connect Authentik, Keycloak, Authelia, Pocket ID, or any OpenID Connect provider"
       />
 

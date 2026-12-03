@@ -8,6 +8,7 @@ import { useToast } from "../../../common/context/ToastContext";
 import { useAuth } from "../../../context/AuthContext";
 import { api } from "../../../common/lib/api-client";
 import { getErrorMessage } from "../../../common/lib/errors";
+import { AdminTabHeader } from "../../admin/AdminTabHeader";
 import { SecuritySessionsSection } from "./SecuritySessionsSection";
 
 export const AccountSettingsPanel: React.FC = () => {
@@ -51,7 +52,17 @@ export const AccountSettingsPanel: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
+      <AdminTabHeader
+        title={
+          <>
+            <User className="h-5 w-5 text-accent" />
+            <span>Profile &amp; Security</span>
+          </>
+        }
+        description="Update your identity, password, two-factor authentication, SSO links, and active sessions."
+      />
+
       <form onSubmit={handleUpdateProfile} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column (8 cols): Primary Edit Forms */}
         <div className="lg:col-span-8 space-y-6">

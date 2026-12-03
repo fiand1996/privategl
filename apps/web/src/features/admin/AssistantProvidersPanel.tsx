@@ -36,6 +36,7 @@ import { Modal } from "../../common/components/ui/Modal";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useToast } from "../../common/context/ToastContext";
 import { api } from "../../common/lib/api-client";
+import { AdminTabHeader } from "./AdminTabHeader";
 
 interface PresetTemplate {
   preset: AssistantProviderPreset;
@@ -431,22 +432,22 @@ export const AssistantProvidersPanel: React.FC = () => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="text-lg font-bold text-content-primary flex items-center gap-2">
+    <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
+      <AdminTabHeader
+        title={
+          <>
             <Bot className="h-5 w-5 text-accent" />
-            AI Assistant Providers
-          </h2>
-          <p className="text-xs text-content-muted max-w-2xl">
-            Configure local inference servers (Ollama, LM Studio, vLLM, llama.cpp) or external APIs (OpenAI, OpenRouter, Gemini, Anthropic). Space owners control per-Space privacy and vision access independently.
-          </p>
-        </div>
-        <Button type="button" onClick={openCreateModal}>
-          <Plus className="h-4 w-4" />
-          Add Provider
-        </Button>
-      </div>
+            <span>AI Assistant Providers</span>
+          </>
+        }
+        description="Configure local inference servers (Ollama, LM Studio, vLLM, llama.cpp) or external APIs (OpenAI, OpenRouter, Gemini, Anthropic). Space owners control per-Space privacy and vision access independently."
+        actions={
+          <Button type="button" variant="primary" size="sm" onClick={openCreateModal}>
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add Provider</span>
+          </Button>
+        }
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
