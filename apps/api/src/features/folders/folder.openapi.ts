@@ -2,6 +2,7 @@ import { headerParam, type RouteDoc } from "../../common/openapi/helpers.js";
 import {
   BrowseFolderSchema,
   CreateFolderSchema,
+  DeleteFolderSchema,
   MoveMediaSchema,
   UploadFolderQuerySchema,
 } from "./dto/folder.dto.js";
@@ -36,6 +37,15 @@ export const folderOpenApiRoutes: RouteDoc[] = [
     role: "owner",
     status: 201,
     bodySchema: CreateFolderSchema,
+  },
+  {
+    method: "delete",
+    path: "/folders",
+    tag: "Folders",
+    summary: "Delete an empty subfolder inside a library directory",
+    spaceScoped: true,
+    role: "owner",
+    querySchema: DeleteFolderSchema,
   },
   {
     method: "post",

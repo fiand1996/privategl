@@ -44,6 +44,8 @@ import type {
   CreateVirtualAlbumInput,
   DatabaseBackupListResponse,
   DatabaseBackupRecord,
+  DeleteFolderInput,
+  DeleteFolderResult,
   DeleteMediaResult,
   DuplicatesResponse,
   EditPhotoInput,
@@ -657,6 +659,13 @@ export const api = {
       buildSignedUrl("/folders/download-zip", { libraryId, path }),
     createFolder: (input: CreateFolderInput) =>
       api.post<FolderSubdirectory>("/folders/mkdir", input),
+    deleteFolder: (input: DeleteFolderInput) => {
+      const params = new URLSearchParams({
+        libraryId: input.libraryId,
+        path: input.path,
+      });
+      return api.delete<DeleteFolderResult>(`/folders?${params.toString()}`);
+    },
     move: async (input: MoveMediaInput): Promise<MoveMediaResult> => {
       const res = await api.post<MoveMediaResult>("/folders/move", input);
       window.dispatchEvent(new Event("privategl:stats-dirty"));

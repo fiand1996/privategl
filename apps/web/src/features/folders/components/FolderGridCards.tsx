@@ -15,6 +15,7 @@ interface FolderMediaGridCardProps {
   isSelected: boolean;
   hasSelection: boolean;
   onClick: (e: React.MouseEvent) => void;
+  onContextMenu: (e: React.MouseEvent) => void;
   onSelectToggle: (e: React.MouseEvent) => void;
   onToggleFavorite: (e: React.MouseEvent) => void;
 }
@@ -24,6 +25,7 @@ export const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
   isSelected,
   hasSelection,
   onClick,
+  onContextMenu,
   onSelectToggle,
   onToggleFavorite,
 }) => {
@@ -33,6 +35,7 @@ export const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
   return (
     <div
       onClick={onClick}
+      onContextMenu={onContextMenu}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-surface transition-all cursor-pointer select-none ${
@@ -119,12 +122,18 @@ export const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
 interface FolderGridTileProps {
   folder: FolderSubdirectory;
   onOpen: () => void;
+  onContextMenu: (e: React.MouseEvent) => void;
 }
 
-export const FolderGridTile: React.FC<FolderGridTileProps> = ({ folder, onOpen }) => (
+export const FolderGridTile: React.FC<FolderGridTileProps> = ({
+  folder,
+  onOpen,
+  onContextMenu,
+}) => (
   <button
     type="button"
     onClick={onOpen}
+    onContextMenu={onContextMenu}
     className="group relative flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface hover:border-border-hover hover:bg-surface-hover transition-all text-left cursor-pointer"
   >
     {/* Square Folder Preview Area */}

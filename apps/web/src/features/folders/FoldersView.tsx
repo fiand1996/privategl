@@ -1,19 +1,28 @@
 import {
   FolderBrowseResponse,
   FolderSortOption,
+  FolderSubdirectory,
   LibraryRecord,
   MediaItemRecord,
+  SpaceRole,
 } from "@repo/contracts";
-import { FolderOpen, Search } from "lucide-react";
+import { Archive, FolderOpen, Search, Trash2 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "../../common/components/ui/Button";
+import { ConfirmDialog } from "../../common/components/ui/ConfirmDialog";
+import {
+  ContextMenu,
+  type ContextMenuItem,
+} from "../../common/components/ui/ContextMenu";
 import { EmptyState } from "../../common/components/ui/EmptyState";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useToast } from "../../common/context/ToastContext";
 import { usePageTitle } from "../../common/hooks/usePageTitle";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import { api } from "../../common/lib/api-client";
+import { getErrorMessage } from "../../common/lib/errors";
+import { useSpace } from "../../context/SpaceContext";
 import { AddToVirtualAlbumModal } from "../albums/components/AddToVirtualAlbumModal";
 import { TagPersonModal } from "../explore/components/TagPersonModal";
 import {
@@ -46,6 +55,12 @@ import {
 export const FoldersView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { error: toastError, success: toastSuccess } = useToast();
+  const { activeSpace } = useSpace();
+  const isSpaceOwner = !activeSpace || activeSpace.role === SpaceRole.OWNER;
+  const canEditMedia =
+    !activeSpace ||
+    activeSpace.role === SpaceRole.OWNER ||
+    activeSpace.role === SpaceRole.EDITOR;
 
   const urlLibId = searchParams.get("libraryId") || "";
   const urlPath = searchParams.get("path") || "";
@@ -113,10 +128,22 @@ export const FoldersView: React.FC = () => {
   const [bulkMetaModal, setBulkMetaModal] = useState<BulkMetadataMode | null>(null);
   const [moveTargetIds, setMoveTargetIds] = useState<string[] | null>(null);
 
-  // Create Folder Modal
+  // Create & Delete Folder State
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [mkdirBusy, setMkdirBusy] = useState(false);
+  const [deleteFolderTarget, setDeleteFolderTarget] =
+    useState<FolderSubdirectory | null>(null);
+  const [deletingFolder, setDeletingFolder] = useState(false);
+
+  // Context Menu State
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    target:
+      | { kind: "folder"; folder: FolderSubdirectory }
+      | { kind: "media"; item: MediaItemRecord };
+  } | null>(null);
 
   // Upload & Drag-and-Drop
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -489,18 +516,39 @@ export const FoldersView: React.FC = () => {
     }
   };
 
+  const moveMediaToFolderStatus = async (
+    ids: string[],
+    destination: "archive" | "trash",
+    label?: string,
+  ) => {
+    try {
+      await api.photos.bulkUpdate(
+        destination === "archive"
+          ? { ids, isArchived: true }
+          : { ids, isTrashed: true },
+      );
+      removeMediaIds(ids);
+      const targetName = destination === "archive" ? "Archive" : "Trash";
+      toastSuccess(
+        ids.length === 1 && label
+          ? `Moved "${label}" to ${targetName}`
+          : `Moved ${ids.length} items to ${targetName}`,
+      );
+    } catch {
+      toastError(
+        destination === "archive"
+          ? "Failed to archive file"
+          : "Failed to move file to Trash",
+      );
+    }
+  };
+
   const handleSingleArchive = async (
     item: MediaItemRecord,
     e: React.MouseEvent,
   ) => {
     e.stopPropagation();
-    try {
-      await api.photos.bulkUpdate({ ids: [item.id], isArchived: true });
-      removeMediaIds([item.id]);
-      toastSuccess(`Moved "${item.filename}" to Archive`);
-    } catch {
-      toastError("Failed to archive file");
-    }
+    await moveMediaToFolderStatus([item.id], "archive", item.filename);
   };
 
   const handleSingleTrash = async (
@@ -508,12 +556,54 @@ export const FoldersView: React.FC = () => {
     e: React.MouseEvent,
   ) => {
     e.stopPropagation();
+    await moveMediaToFolderStatus([item.id], "trash", item.filename);
+  };
+
+  const handleOpenFolderContextMenu = (
+    folder: FolderSubdirectory,
+    e: React.MouseEvent,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ x: e.clientX, y: e.clientY, target: { kind: "folder", folder } });
+  };
+
+  const handleOpenMediaContextMenu = (
+    item: MediaItemRecord,
+    e: React.MouseEvent,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ x: e.clientX, y: e.clientY, target: { kind: "media", item } });
+  };
+
+  const handleConfirmDeleteFolder = async () => {
+    if (!deleteFolderTarget || !activeLibraryId || deletingFolder) return;
+    setDeletingFolder(true);
     try {
-      await api.photos.bulkUpdate({ ids: [item.id], isTrashed: true });
-      removeMediaIds([item.id]);
-      toastSuccess(`Moved "${item.filename}" to Trash`);
-    } catch {
-      toastError("Failed to move file to Trash");
+      await api.folders.deleteFolder({
+        libraryId: activeLibraryId,
+        path: deleteFolderTarget.path,
+      });
+      const removedPath = deleteFolderTarget.path;
+      const removedName = deleteFolderTarget.name;
+      setBrowseData((prev) => {
+        if (!prev) return prev;
+        const nextFolders = prev.folders.filter((f) => f.path !== removedPath);
+        const updated = {
+          ...prev,
+          folders: nextFolders,
+          totalFolders: Math.max(0, nextFolders.length),
+        };
+        setRestoredState({ queryKey: currentQueryKey, data: updated });
+        return updated;
+      });
+      setDeleteFolderTarget(null);
+      toastSuccess(`Deleted folder "${removedName}"`);
+    } catch (err) {
+      toastError("Cannot delete folder", getErrorMessage(err));
+    } finally {
+      setDeletingFolder(false);
     }
   };
 
@@ -804,6 +894,7 @@ export const FoldersView: React.FC = () => {
               key={folder.path}
               folder={folder}
               onOpen={() => handleNavigatePath(folder.path)}
+              onContextMenu={(e) => handleOpenFolderContextMenu(folder, e)}
             />
           ))}
 
@@ -816,6 +907,7 @@ export const FoldersView: React.FC = () => {
               onClick={(e) =>
                 applyMediaSelection(item.id, e.shiftKey, e.metaKey || e.ctrlKey)
               }
+              onContextMenu={(e) => handleOpenMediaContextMenu(item, e)}
               onSelectToggle={(e) => {
                 e.stopPropagation();
                 applyMediaSelection(item.id, e.shiftKey, true);
@@ -831,6 +923,8 @@ export const FoldersView: React.FC = () => {
           selectedIds={selectedIds}
           allVisibleMediaSelected={allVisibleMediaSelected}
           onNavigatePath={handleNavigatePath}
+          onContextMenuFolder={handleOpenFolderContextMenu}
+          onContextMenuMedia={handleOpenMediaContextMenu}
           onToggleSelectAllMedia={toggleSelectAllMedia}
           onApplyMediaSelection={applyMediaSelection}
           onToggleFavorite={(item, e) => void handleToggleFavorite(item, e)}
@@ -970,6 +1064,98 @@ export const FoldersView: React.FC = () => {
             });
           }
         }}
+      />
+
+      {/* Context Menu (Dir vs Media File) */}
+      <ContextMenu
+        isOpen={Boolean(contextMenu)}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        header={
+          contextMenu?.target.kind === "folder"
+            ? contextMenu.target.folder.name
+            : contextMenu?.target.kind === "media"
+              ? selectedIds.has(contextMenu.target.item.id) &&
+                selectedIds.size > 1
+                ? `${selectedIds.size} items selected`
+                : contextMenu.target.item.filename
+              : undefined
+        }
+        items={(() => {
+          if (!contextMenu) return [] as ContextMenuItem[];
+          if (contextMenu.target.kind === "folder") {
+            const folder = contextMenu.target.folder;
+            const notEmpty = folder.itemCount > 0;
+            return [
+              {
+                id: "delete-folder",
+                label: "Delete Folder",
+                icon: <Trash2 className="h-3.5 w-3.5" />,
+                variant: "danger",
+                disabled: !isSpaceOwner || notEmpty,
+                hint: !isSpaceOwner
+                  ? "Owner only"
+                  : notEmpty
+                    ? `${folder.itemCount} item`
+                    : undefined,
+                onSelect: () => setDeleteFolderTarget(folder),
+              },
+            ];
+          }
+
+          const mediaItem = contextMenu.target.item;
+          const targetIds =
+            selectedIds.has(mediaItem.id) && selectedIds.size > 1
+              ? Array.from(selectedIds)
+              : [mediaItem.id];
+          const countSuffix =
+            targetIds.length > 1 ? ` (${targetIds.length})` : "";
+
+          return [
+            {
+              id: "archive-media",
+              label: `Archive${countSuffix}`,
+              icon: <Archive className="h-3.5 w-3.5" />,
+              disabled: !canEditMedia,
+              hint: !canEditMedia ? "Editor+" : undefined,
+              onSelect: () =>
+                void moveMediaToFolderStatus(
+                  targetIds,
+                  "archive",
+                  mediaItem.filename,
+                ),
+            },
+            {
+              id: "trash-media",
+              label: `Move to Trash${countSuffix}`,
+              icon: <Trash2 className="h-3.5 w-3.5" />,
+              variant: "danger",
+              disabled: !canEditMedia,
+              hint: !canEditMedia ? "Editor+" : undefined,
+              onSelect: () =>
+                void moveMediaToFolderStatus(
+                  targetIds,
+                  "trash",
+                  mediaItem.filename,
+                ),
+            },
+          ];
+        })()}
+        onClose={() => setContextMenu(null)}
+      />
+
+      {/* Delete Empty Folder Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(deleteFolderTarget)}
+        onClose={() => {
+          if (!deletingFolder) setDeleteFolderTarget(null);
+        }}
+        onConfirm={() => void handleConfirmDeleteFolder()}
+        title="Delete Empty Folder?"
+        description={`Remove empty folder "${deleteFolderTarget?.name ?? ""}" from disk? Folders that still contain files or subfolders will be rejected.`}
+        confirmLabel="Delete Folder"
+        isDestructive
+        isLoading={deletingFolder}
       />
 
       {/* Lightbox Modal */}

@@ -1,5 +1,5 @@
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
-import { readdir, stat, unlink } from "node:fs/promises";
+import { readdir, rmdir, stat, unlink } from "node:fs/promises";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
@@ -21,6 +21,8 @@ import { MlService } from "../../ml/service/ml.service.js";
 import { thumbnailQueue } from "../../../common/queue/index.js";
 import {
   CreateFolderInput,
+  DeleteFolderInput,
+  DeleteFolderResult,
   FolderBrowseResponse,
   FolderSortOption,
   FolderSubdirectory,
@@ -401,6 +403,63 @@ export class FolderService {
       path: relPath,
       itemCount: 0,
       coverMediaId: null,
+    };
+  }
+
+  public static async deleteEmptyFolder(
+    spaceId: string,
+    input: DeleteFolderInput
+  ): Promise<DeleteFolderResult> {
+    const { rootDir, resolvedPath } = this.resolveLibrarySubpath(
+      input.libraryId,
+      spaceId,
+      input.path
+    );
+
+    if (resolvedPath === rootDir) {
+      throw new BadRequestError("Cannot delete the root library directory");
+    }
+
+    const targetStat = await stat(resolvedPath);
+    if (!targetStat.isDirectory()) {
+      throw new BadRequestError("Target path is not a folder");
+    }
+
+    const entries = await readdir(resolvedPath);
+    if (entries.length > 0) {
+      throw new BadRequestError(
+        "Folder is not empty. Remove or move all files and subfolders inside first."
+      );
+    }
+
+    try {
+      await rmdir(resolvedPath);
+    } catch (err) {
+      if (isReadOnlyFsError(err)) {
+        throw new ForbiddenError("Library storage is read-only or lacks write permission");
+      }
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === "ENOTEMPTY" || code === "EEXIST") {
+        throw new BadRequestError(
+          "Folder is not empty. Remove or move all files and subfolders inside first."
+        );
+      }
+      throw err;
+    }
+
+    await ScannerService.syncDirectoryAlbums(
+      input.libraryId,
+      spaceId,
+      rootDir,
+      new Set([resolvedPath])
+    );
+
+    const relPath = relative(rootDir, resolvedPath);
+    log.info({ libraryId: input.libraryId, relPath }, "Deleted empty folder");
+
+    return {
+      deleted: true,
+      path: relPath,
     };
   }
 
