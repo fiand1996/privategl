@@ -182,7 +182,11 @@ export class AuthController {
     try {
       const authReq = req as AuthenticatedRequest;
       const input = UpdateProfileSchema.parse(req.body);
-      const user = await AuthService.updateProfile(authReq.user.userId, input);
+      const user = await AuthService.updateProfile(
+        authReq.user.userId,
+        input,
+        authReq.user.sid
+      );
       res.json({ success: true, data: user });
     } catch (err) {
       next(err);

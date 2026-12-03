@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
-import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, or } from "drizzle-orm";
 import {
   UserRole,
   UserStatus,
@@ -61,6 +61,17 @@ export class SessionService {
     const refreshToken = this.generateRefreshToken();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + REFRESH_TOKEN_TTL_MS);
+    const revokedRetentionCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+    // Prune expired or old revoked sessions to prevent unbounded SQLite growth
+    db.delete(userSessions)
+      .where(
+        or(
+          lt(userSessions.expiresAt, now),
+          lt(userSessions.revokedAt, revokedRetentionCutoff)
+        )
+      )
+      .run();
 
     db.insert(userSessions)
       .values({

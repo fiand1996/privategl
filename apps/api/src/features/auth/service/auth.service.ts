@@ -248,7 +248,8 @@ export class AuthService {
 
   static async updateProfile(
     userId: string,
-    input: UpdateProfileInput
+    input: UpdateProfileInput,
+    currentSessionId?: string
   ): Promise<AuthUser> {
     const user = db.select().from(users).where(eq(users.id, userId)).get();
     if (!user) {
@@ -299,6 +300,16 @@ export class AuthService {
       .where(eq(users.id, userId))
       .returning()
       .get();
+
+    if (input.newPassword) {
+      const revoked = SessionService.revokeOtherSessions(userId, currentSessionId);
+      if (revoked > 0) {
+        log.info(
+          { userId, revokedCount: revoked },
+          "Revoked other active sessions after password change"
+        );
+      }
+    }
 
     return this.formatUser(updated);
   }
