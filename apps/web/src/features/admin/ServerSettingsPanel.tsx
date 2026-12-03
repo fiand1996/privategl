@@ -74,6 +74,7 @@ export const ServerSettingsPanel: React.FC = () => {
   const [mlAutoProcess, setMlAutoProcess] = useState(false);
   const [mlStatus, setMlStatus] = useState<MlEngineStatusResponse | null>(null);
   const [mlBusy, setMlBusy] = useState(false);
+  const [refreshingMl, setRefreshingMl] = useState(false);
   const [webpQuality, setWebpQuality] = useState(80);
   const [scanConcurrency, setScanConcurrency] = useState(3);
   const [scanYieldMs, setScanYieldMs] = useState(15);
@@ -86,11 +87,16 @@ export const ServerSettingsPanel: React.FC = () => {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const loadMlStatus = async (forceRefresh = false) => {
+    if (forceRefresh) setRefreshingMl(true);
     try {
       const st = await api.ml.getStatus(forceRefresh);
       setMlStatus(st);
     } catch {
-      setMlStatus(null);
+      if (forceRefresh) {
+        toastError("Failed to refresh ML engine status");
+      }
+    } finally {
+      if (forceRefresh) setRefreshingMl(false);
     }
   };
 
@@ -611,10 +617,13 @@ export const ServerSettingsPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => void loadMlStatus(true)}
+              disabled={refreshingMl}
               title="Refresh ML engine status"
-              className="h-7 w-7 rounded-full border border-border-subtle bg-canvas flex items-center justify-center text-content-muted hover:text-content-primary cursor-pointer"
+              className="h-7 w-7 rounded-full border border-border-subtle bg-canvas flex items-center justify-center text-content-muted hover:text-content-primary cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshingMl ? "animate-spin" : ""}`}
+              />
             </button>
           </div>
         </div>

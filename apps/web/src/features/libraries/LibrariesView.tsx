@@ -87,6 +87,7 @@ export const LibrariesView: React.FC = () => {
   );
   const [mlStatus, setMlStatus] = useState<MlEngineStatusResponse | null>(null);
   const [mlBusy, setMlBusy] = useState(false);
+  const [refreshingMl, setRefreshingMl] = useState(false);
   const [reindexModalOpen, setReindexModalOpen] = useState(false);
   const [selectedReindexModules, setSelectedReindexModules] = useState<
     MlReindexModule[]
@@ -136,14 +137,22 @@ export const LibrariesView: React.FC = () => {
     }, 1500);
   }, [loadLibraries]);
 
-  const loadMlStatus = useCallback(async (forceRefresh = false) => {
-    try {
-      const status = await api.ml.getStatus(forceRefresh);
-      setMlStatus(status);
-    } catch {
-      setMlStatus(null);
-    }
-  }, []);
+  const loadMlStatus = useCallback(
+    async (forceRefresh = false) => {
+      if (forceRefresh) setRefreshingMl(true);
+      try {
+        const status = await api.ml.getStatus(forceRefresh);
+        setMlStatus(status);
+      } catch {
+        if (forceRefresh) {
+          toastError("Failed to refresh ML processing status");
+        }
+      } finally {
+        if (forceRefresh) setRefreshingMl(false);
+      }
+    },
+    [toastError],
+  );
 
   useEffect(() => {
     return () => {
@@ -398,12 +407,9 @@ export const LibrariesView: React.FC = () => {
         </div>
 
         {canManage && (
-          <Button
-            onClick={openAddModal}
-            className="flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-          >
+          <Button onClick={openAddModal} className="self-start sm:self-auto">
             <FolderPlus className="h-4 w-4" />
-            Add Library Path
+            <span>Add Library Path</span>
           </Button>
         )}
       </div>
@@ -719,10 +725,13 @@ export const LibrariesView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void loadMlStatus(true)}
+                disabled={refreshingMl}
                 title="Refresh ML processing status"
-                className="h-7 w-7 rounded-full border border-border-subtle bg-canvas flex items-center justify-center text-content-muted hover:text-content-primary cursor-pointer"
+                className="h-7 w-7 rounded-full border border-border-subtle bg-canvas flex items-center justify-center text-content-muted hover:text-content-primary cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshingMl ? "animate-spin" : ""}`}
+                />
               </button>
             </div>
           </div>
@@ -785,7 +794,7 @@ export const LibrariesView: React.FC = () => {
               <span className="text-[10px] text-content-muted block">
                 {ML_MODULE_BY_ID.illustrationTagger.label}
               </span>
-              <span className="font-mono font-semibold text-accent">
+              <span className="font-mono font-semibold text-content-primary">
                 {mlStatus.spaceStats.illustrationTaggerEnabledInSpace
                   ? `${mlStatus.spaceStats.illustrationTaggedCount.toLocaleString()} / ${mlStatus.spaceStats.totalPhotosInSpace.toLocaleString()}`
                   : "Off in Space"}
@@ -795,7 +804,7 @@ export const LibrariesView: React.FC = () => {
               <span className="text-[10px] text-content-muted block">
                 {ML_MODULE_BY_ID.autoTags.label}
               </span>
-              <span className="font-mono font-semibold text-accent">
+              <span className="font-mono font-semibold text-content-primary">
                 {mlStatus.spaceStats.autoTagsEnabledInSpace
                   ? `${mlStatus.spaceStats.autoTaggedCount.toLocaleString()} / ${mlStatus.spaceStats.totalActiveMedia.toLocaleString()}`
                   : "Off in Space"}
