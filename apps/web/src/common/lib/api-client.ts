@@ -162,11 +162,14 @@ export function getStoredToken(): string | null {
 }
 
 export function setStoredToken(token: string | null): void {
+  const prev = accessTokenMemory;
   accessTokenMemory = token;
   localStorage.removeItem(LEGACY_TOKEN_KEY);
   if (!token) {
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(SPACE_KEY);
+  } else if (prev && prev !== token) {
+    window.dispatchEvent(new Event("privategl:token-refreshed"));
   }
 }
 

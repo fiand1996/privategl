@@ -142,12 +142,7 @@ export class AuthController {
       const cookies = parseCookies(req);
       const rawRefreshToken = cookies[REFRESH_COOKIE_NAME];
       if (rawRefreshToken) {
-        try {
-          const refreshed = SessionService.refreshSession(rawRefreshToken);
-          SessionService.revokeSessionById(refreshed.sessionId);
-        } catch {
-          // Ignore invalid/already-revoked cookie during logout
-        }
+        SessionService.revokeByRefreshToken(rawRefreshToken);
       }
 
       const authHeader = req.header("Authorization");

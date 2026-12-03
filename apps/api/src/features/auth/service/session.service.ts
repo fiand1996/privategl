@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import {
   UserRole,
   UserStatus,
@@ -283,6 +283,22 @@ export class SessionService {
     db.update(userSessions)
       .set({ revokedAt: new Date() })
       .where(eq(userSessions.id, sessionId))
+      .run();
+  }
+
+  static revokeByRefreshToken(rawRefreshToken: string): void {
+    const tokenHash = sha256(rawRefreshToken);
+    db.update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          isNull(userSessions.revokedAt),
+          or(
+            eq(userSessions.refreshTokenHash, tokenHash),
+            eq(userSessions.prevRefreshTokenHash, tokenHash)
+          )
+        )
+      )
       .run();
   }
 

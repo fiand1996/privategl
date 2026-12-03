@@ -106,6 +106,12 @@ class SharedSseHub {
 
 const sharedSseHub = new SharedSseHub();
 
+if (typeof window !== "undefined") {
+  window.addEventListener("privategl:token-refreshed", () => {
+    sharedSseHub.reconnect();
+  });
+}
+
 export function useSSE(options: UseSseOptions = {}) {
   const { enabled = true, onMessage, onEvent } = options;
   const [isConnected, setIsConnected] = useState(false);

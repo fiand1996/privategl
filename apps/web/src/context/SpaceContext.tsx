@@ -34,12 +34,13 @@ function pickInitialSpace(list: SpaceRecord[]): SpaceRecord | null {
 
 export const SpaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isLoading: authLoading } = useAuth();
+  const userId = user?.id ?? null;
   const [spaces, setSpaces] = useState<SpaceRecord[]>([]);
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(() => getStoredSpaceId());
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshSpaces = useCallback(async () => {
-    if (!user) {
+    if (!userId) {
       setSpaces([]);
       setActiveSpaceId(null);
       setStoredSpaceId(null);
@@ -59,11 +60,11 @@ export const SpaceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } finally {
       setIsLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
     if (authLoading) return;
-    if (!user) {
+    if (!userId) {
       setSpaces([]);
       setActiveSpaceId(null);
       setStoredSpaceId(null);
@@ -72,7 +73,7 @@ export const SpaceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     setIsLoading(true);
     void refreshSpaces();
-  }, [user, authLoading, refreshSpaces]);
+  }, [userId, authLoading, refreshSpaces]);
 
   const selectSpace = useCallback(
     (spaceId: string) => {

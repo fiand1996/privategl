@@ -24,6 +24,7 @@ export { AccentPreset, ThemeMode, UiDensity };
 export type { AppearanceSettings };
 
 const STORAGE_KEY = "privatedl_appearance";
+const OWNER_STORAGE_KEY = "privatedl_appearance_owner";
 
 interface AppearanceContextValue {
   settings: AppearanceSettings;
@@ -128,12 +129,19 @@ export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     syncedUserIdRef.current = user.id;
 
+    const previousOwner = localStorage.getItem(OWNER_STORAGE_KEY);
+    localStorage.setItem(OWNER_STORAGE_KEY, user.id);
+
     if (user.appearance) {
       const normalized = sanitizeAppearance(user.appearance);
       setSettings(normalized);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-    } else {
+    } else if (!previousOwner || previousOwner === user.id) {
       schedulePersist(settings);
+    } else {
+      // Different user on shared browser with no DB preference yet: use clean defaults
+      setSettings(DEFAULT_APPEARANCE);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_APPEARANCE));
     }
   }, [user, token, settings, schedulePersist]);
 
