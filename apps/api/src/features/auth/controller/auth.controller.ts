@@ -16,6 +16,7 @@ import {
 } from "../helper/auth-crypto.helper.js";
 import {
   LoginSchema,
+  RefreshTokenBodySchema,
   RegisterSchema,
   TwoFactorConfirmSchema,
   TwoFactorEnableSchema,
@@ -31,6 +32,10 @@ function getClientMeta(req: Request) {
     userAgent: req.header("user-agent") ?? null,
     ipAddress: extractClientIp(req),
   };
+}
+
+function isMobileTokenClient(req: Request): boolean {
+  return req.header("x-client-type")?.trim().toLowerCase() === "mobile";
 }
 
 export class AuthController {
@@ -58,13 +63,17 @@ export class AuthController {
         return;
       }
 
-      setRefreshCookie(req, res, result.refreshToken, result.refreshExpiresAt);
+      const mobileClient = isMobileTokenClient(req);
+      if (!mobileClient) {
+        setRefreshCookie(req, res, result.refreshToken, result.refreshExpiresAt);
+      }
       res.json({
         success: true,
         data: {
           requiresTwoFactor: false,
           user: result.user,
           token: result.token,
+          ...(mobileClient ? { refreshToken: result.refreshToken } : {}),
         },
       });
     } catch (err) {
@@ -84,12 +93,16 @@ export class AuthController {
         input.code,
         getClientMeta(req)
       );
-      setRefreshCookie(req, res, result.refreshToken, result.refreshExpiresAt);
+      const mobileClient = isMobileTokenClient(req);
+      if (!mobileClient) {
+        setRefreshCookie(req, res, result.refreshToken, result.refreshExpiresAt);
+      }
       res.json({
         success: true,
         data: {
           user: result.user,
           token: result.token,
+          ...(mobileClient ? { refreshToken: result.refreshToken } : {}),
         },
       });
     } catch (err) {
@@ -101,12 +114,16 @@ export class AuthController {
     try {
       const input = RegisterSchema.parse(req.body);
       const result = await AuthService.register(input, getClientMeta(req));
-      setRefreshCookie(req, res, result.refreshToken, result.refreshExpiresAt);
+      const mobileClient = isMobileTokenClient(req);
+      if (!mobileClient) {
+        setRefreshCookie(req, res, result.refreshToken, result.refreshExpiresAt);
+      }
       res.status(201).json({
         success: true,
         data: {
           user: result.user,
           token: result.token,
+          ...(mobileClient ? { refreshToken: result.refreshToken } : {}),
         },
       });
     } catch (err) {
@@ -116,19 +133,24 @@ export class AuthController {
 
   static async refresh(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
+      const mobileClient = isMobileTokenClient(req);
+      const body = RefreshTokenBodySchema.parse(req.body ?? {});
       const cookies = parseCookies(req);
-      const rawRefreshToken = cookies[REFRESH_COOKIE_NAME];
+      const rawRefreshToken = body.refreshToken || cookies[REFRESH_COOKIE_NAME];
       if (!rawRefreshToken) {
         throw new UnauthorizedError("No active refresh session");
       }
 
       const result = SessionService.refreshSession(rawRefreshToken, getClientMeta(req));
-      setRefreshCookie(req, res, result.refreshToken, result.expiresAt);
+      if (!mobileClient) {
+        setRefreshCookie(req, res, result.refreshToken, result.expiresAt);
+      }
       res.json({
         success: true,
         data: {
           user: result.user,
           token: result.accessToken,
+          ...(mobileClient ? { refreshToken: result.refreshToken } : {}),
         },
       });
     } catch (err) {
@@ -139,8 +161,11 @@ export class AuthController {
 
   static async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
+      const body = RefreshTokenBodySchema.safeParse(req.body ?? {});
       const cookies = parseCookies(req);
-      const rawRefreshToken = cookies[REFRESH_COOKIE_NAME];
+      const rawRefreshToken =
+        (body.success ? body.data.refreshToken : undefined) ||
+        cookies[REFRESH_COOKIE_NAME];
       if (rawRefreshToken) {
         SessionService.revokeByRefreshToken(rawRefreshToken);
       }

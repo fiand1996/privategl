@@ -1,5 +1,9 @@
 import { pathParam, queryParam, type RouteDoc } from "../../common/openapi/helpers.js";
 import {
+  MediaItemRecordSchema,
+  MediaTimelineResponseSchema,
+} from "../../common/openapi/response-schemas.js";
+import {
   AiEditPreviewSchema,
   BulkUpdatePhotosSchema,
   CreateImageEditProviderSchema,
@@ -23,6 +27,7 @@ export const photoOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "viewer",
     querySchema: QueryPhotosSchema,
+    responseSchema: MediaTimelineResponseSchema,
   },
   {
     method: "get",
@@ -104,6 +109,7 @@ export const photoOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "viewer",
     params: [pathParam("id", "Media item ID")],
+    responseSchema: MediaItemRecordSchema,
   },
   {
     method: "patch",
@@ -114,6 +120,7 @@ export const photoOpenApiRoutes: RouteDoc[] = [
     role: "editor",
     params: [pathParam("id", "Media item ID")],
     bodySchema: UpdateSinglePhotoSchema,
+    responseSchema: MediaItemRecordSchema,
   },
   {
     method: "get",

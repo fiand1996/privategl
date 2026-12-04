@@ -1,4 +1,5 @@
 import type { RouteDoc } from "../../common/openapi/helpers.js";
+import { HealthCheckResultSchema } from "../../common/openapi/response-schemas.js";
 
 export const healthOpenApiRoutes: RouteDoc[] = [
   {
@@ -7,6 +8,7 @@ export const healthOpenApiRoutes: RouteDoc[] = [
     tag: "Health",
     summary: "Check API, SQLite, and Redis health",
     auth: false,
+    responseSchema: HealthCheckResultSchema,
   },
   {
     method: "get",
