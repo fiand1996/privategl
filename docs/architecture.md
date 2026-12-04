@@ -42,6 +42,7 @@ PrivateGL separates the React SPA (`apps/web`), the Express 5 API & BullMQ worke
 - `apps/api`: Express 5 backend organized into feature-first modules (`auth`, `users`, `api-keys`, `settings`, `health`, `events`, `spaces`, `libraries`, `photos`, `albums`, `folders`, `explore`, `moments`, `people`, `tags`, `ml`, `assistant`, `backups`), plus `common/openapi` assembling per-feature `*.openapi.ts` Zod specs into `/api/openapi.json` and offline Swagger UI at `/api/docs` (`ENABLE_SWAGGER`, disabled by default in `production`).
 - `apps/web`: React 19 SPA with route-based `React.lazy` splitting + Rolldown `codeSplitting`, `AuthContext`, `SpaceContext`, `AssistantDrawerContext`, `useViewRestoration` / `useScrollRestoration`, shared singleton `useSSE`, and a semantic CSS token design system (`apps/web/src/common/styles/tokens.css`).
 - `apps/ml`: Standalone Python `FastAPI` service isolated from `pnpm` workspaces and Node.js builds.
+- `apps/mobile`: Standalone Flutter Android/iOS client isolated from `pnpm` workspaces, Node CI, and Docker images (excluded via `.dockerignore`), using Riverpod, `go_router`, `dio`, `flutter_secure_storage`, and local SQLite upload tracking (`sqflite`). See `apps/mobile/plan.md`.
 
 ---
 
@@ -50,7 +51,7 @@ PrivateGL separates the React SPA (`apps/web`), the Express 5 API & BullMQ worke
 ### 1. Multi-Space Isolation & Auth (`spaces`, `auth`, `api-keys`)
 
 - Every user belongs to one or more isolated **Spaces** with `VIEWER`, `EDITOR`, or `OWNER` roles enforced via `requireSpaceRole(...)` (`X-Space-Id` header or `?space_id`).
-- Protected `/api/v1/*` endpoints accept JWT (`Authorization: Bearer`), SHA-256 hashed API keys (`X-API-Key` / `?api_key=`), or `?token=` query tokens for media `<img>`/`<video>`/`EventSource` streams.
+- Protected `/api/v1/*` endpoints accept JWT (`Authorization: Bearer`), SHA-256 hashed API keys (`X-API-Key` / `?api_key=`), or `?token=` query tokens for media `<img>`/`<video>`/`EventSource` streams. Native mobile clients send `X-Client-Type: mobile` on auth endpoints to exchange `refreshToken` in JSON instead of cookies.
 
 ### 2. Database, Cursor Pagination & FTS5 (`common/db`, `photo.service.ts`, `search-index.service.ts`)
 
