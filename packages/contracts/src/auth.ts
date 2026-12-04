@@ -1,6 +1,8 @@
 import type {
   AppearanceSettings,
+  SortOrder,
   UserRole,
+  UserSortBy,
   UserStatus,
 } from "./enums.js";
 
@@ -159,8 +161,8 @@ export interface QueryUsersInput {
   search?: string;
   role?: UserRole;
   status?: UserStatus;
-  sortBy?: "createdAt" | "username" | "role" | "status" | "lastLoginAt";
-  sortOrder?: "asc" | "desc";
+  sortBy?: UserSortBy;
+  sortOrder?: SortOrder;
 }
 
 // ==========================================

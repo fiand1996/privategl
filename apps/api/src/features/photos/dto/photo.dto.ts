@@ -1,8 +1,10 @@
 import { z } from "zod";
 import {
+  DateGrouping,
   ImageEditProviderPreset,
   ImageEditProviderProtocol,
   MEDIA_TYPES,
+  MediaSearchType,
   MediaTimelineView,
   MediaTopic,
   PhotoAiEditAction,
@@ -12,7 +14,7 @@ import {
 export const QueryPhotosSchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  dateGrouping: z.enum(["day", "month", "year"]).default("day"),
+  dateGrouping: z.nativeEnum(DateGrouping).default(DateGrouping.DAY),
   view: z.nativeEnum(MediaTimelineView).default(MediaTimelineView.LIBRARY),
   favoriteOnly: z.preprocess((v) => v === "true" || v === true, z.boolean().optional()),
   hasOcr: z.preprocess((v) => v === "true" || v === true, z.boolean().optional()),
@@ -20,9 +22,7 @@ export const QueryPhotosSchema = z.object({
   minRating: z.coerce.number().int().min(1).max(5).optional(),
   mediaType: z.enum(MEDIA_TYPES).optional(),
   search: z.string().optional(),
-  searchType: z
-    .enum(["context", "filename", "description", "path", "semantic"])
-    .optional(),
+  searchType: z.nativeEnum(MediaSearchType).optional(),
   similarToId: z.string().optional(),
   cameraMake: z.string().optional(),
   cameraModel: z.string().optional(),

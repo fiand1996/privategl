@@ -1,4 +1,9 @@
-import type { MediaTopic, MediaType, MomentKind } from "./enums.js";
+import type {
+  MediaTopic,
+  MediaType,
+  MomentKind,
+  NearDuplicateKind,
+} from "./enums.js";
 import type { PersonRecord } from "./people.js";
 import type { MediaItemRecord, MediaTimelineGroup } from "./photos.js";
 import type { TagRecord } from "./tags.js";
@@ -77,8 +82,6 @@ export interface DuplicatesResponse {
   totalReclaimableBytes: number;
   unhashedCount: number;
 }
-
-export type NearDuplicateKind = "visual" | "burst";
 
 export interface NearDuplicateGroupRecord {
   id: string;

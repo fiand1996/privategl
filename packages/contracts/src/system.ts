@@ -1,4 +1,9 @@
-import type { AlbumUpdatedAction, MediaUpdatedReason, SseEventType } from "./enums.js";
+import type {
+  AlbumUpdatedAction,
+  MediaUpdatedReason,
+  SseEventType,
+  ThemeMode,
+} from "./enums.js";
 
 // ==========================================
 // Health & System DTOs
@@ -105,7 +110,7 @@ export function compareSemver(a: string, b: string): number {
 export interface AppSettings {
   appName: string;
   allowRegistration: boolean;
-  themePreference: "dark" | "light" | "system";
+  themePreference: ThemeMode;
   accentColor: string;
   trashRetentionDays: number; // 0 = never auto-purge, >0 = auto-delete after N days
   autoScanIntervalMinutes: number; // 0 = disabled, >0 = periodic incremental scan interval
@@ -122,7 +127,7 @@ export interface AppSettings {
 export interface UpdateSettingsInput {
   appName?: string;
   allowRegistration?: boolean;
-  themePreference?: "dark" | "light" | "system";
+  themePreference?: ThemeMode;
   accentColor?: string;
   trashRetentionDays?: number;
   autoScanIntervalMinutes?: number;

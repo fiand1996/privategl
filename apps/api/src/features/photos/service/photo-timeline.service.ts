@@ -12,8 +12,10 @@ import {
 } from "drizzle-orm";
 import {
   AlbumType,
+  DateGrouping,
   MediaItemRecord,
   MediaQueryInput,
+  MediaSearchType,
   MediaTimelineGroup,
   MediaTimelineResponse,
   MediaTimelineView,
@@ -76,7 +78,7 @@ export class PhotoTimelineService {
       const merged = buildSmartRuleQuery(b).query;
       const effectiveSearchType = overrides.searchType ?? merged.searchType;
       const effectiveSearch = overrides.search ?? merged.search;
-      return effectiveSearchType === "semantic" && Boolean(effectiveSearch?.trim());
+      return effectiveSearchType === MediaSearchType.SEMANTIC && Boolean(effectiveSearch?.trim());
     });
 
     const defaultView =
@@ -169,7 +171,7 @@ export class PhotoTimelineService {
         view: overrideQuery.view || parsed.query.view,
       };
       const isSemantic =
-        mergedQuery.searchType === "semantic" && Boolean(mergedQuery.search?.trim());
+        mergedQuery.searchType === MediaSearchType.SEMANTIC && Boolean(mergedQuery.search?.trim());
 
       if (isSemantic) {
         const { conditions, hasNarrowingFilters } = buildFilterConditions(
@@ -310,7 +312,7 @@ export class PhotoTimelineService {
     options: {
       limit: number;
       cursor?: string;
-      dateGrouping?: "day" | "month" | "year";
+      dateGrouping?: DateGrouping;
     }
   ): Promise<MediaTimelineResponse> {
     if (evaluation.kind === "ranked") {
@@ -458,7 +460,7 @@ export class PhotoTimelineService {
     }
 
     if (
-      effectiveQuery.searchType === "semantic" &&
+      effectiveQuery.searchType === MediaSearchType.SEMANTIC &&
       effectiveQuery.search &&
       effectiveQuery.search.trim()
     ) {
@@ -580,7 +582,7 @@ export class PhotoTimelineService {
       limit?: number;
       view?: MediaTimelineView;
       cursor?: string;
-      dateGrouping?: "day" | "month" | "year";
+      dateGrouping?: DateGrouping;
     } = {}
   ): Promise<MediaTimelineResponse> {
     const limit = Math.min(Math.max(options.limit || 50, 10), 200);
@@ -637,7 +639,7 @@ export class PhotoTimelineService {
         ? `${cursorTimestamp.getTime()}:${lastItem.id}`
         : null;
 
-    const grouping = options.dateGrouping || "day";
+    const grouping = options.dateGrouping || DateGrouping.DAY;
     const groupMap = new Map<string, { label: string; items: MediaItemRecord[] }>();
 
     for (const row of items) {
@@ -649,10 +651,10 @@ export class PhotoTimelineService {
       let dateKey: string;
       let dateLabel: string;
 
-      if (grouping === "year") {
+      if (grouping === DateGrouping.YEAR) {
         dateKey = String(date.getFullYear());
         dateLabel = dateKey;
-      } else if (grouping === "month") {
+      } else if (grouping === DateGrouping.MONTH) {
         const year = date.getFullYear();
         const month = String(date.getMonth() + 1).padStart(2, "0");
         dateKey = `${year}-${month}`;

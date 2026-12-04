@@ -1,4 +1,9 @@
-import { MediaTimelineView, MediaType } from "@repo/contracts";
+import {
+  MEDIA_SEARCH_TYPES,
+  MediaSearchType,
+  MediaTimelineView,
+  MediaType,
+} from "@repo/contracts";
 import {
   AlignLeft,
   FileText,
@@ -8,8 +13,7 @@ import {
 } from "lucide-react";
 import type React from "react";
 
-export type SearchTypeMode =
-  "context" | "filename" | "description" | "path" | "semantic";
+export type SearchTypeMode = MediaSearchType;
 export type DatePreset =
   "all" | "this-year" | "last-year" | "last-30-days" | "custom";
 export type MediaFilterMode = "all" | MediaType.PHOTO | MediaType.VIDEO;
@@ -47,7 +51,7 @@ export interface SearchFilterState {
 
 export const DEFAULT_SEARCH_FILTERS: SearchFilterState = {
   query: "",
-  searchType: "context",
+  searchType: MediaSearchType.CONTEXT,
   similarToId: "",
   similarToName: "",
   similarRegion: null,
@@ -75,7 +79,7 @@ export const SEARCH_TYPE_OPTIONS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   {
-    id: "context",
+    id: MediaSearchType.CONTEXT,
     label: "Context",
     hint: "Title, caption, OCR text, filename, place, camera, tags & people",
     placeholder:
@@ -83,28 +87,28 @@ export const SEARCH_TYPE_OPTIONS: {
     icon: Sparkles,
   },
   {
-    id: "filename",
+    id: MediaSearchType.FILENAME,
     label: "File Name",
     hint: "Match exact or partial file name",
     placeholder: "Search by file name (e.g., IMG_2048, DSC_01)...",
     icon: FileText,
   },
   {
-    id: "description",
+    id: MediaSearchType.DESCRIPTION,
     label: "Description",
     hint: "Match custom title & description notes",
     placeholder: "Search by photo title or description...",
     icon: AlignLeft,
   },
   {
-    id: "path",
+    id: MediaSearchType.PATH,
     label: "Full Path",
     hint: "Match directory path or folder name",
     placeholder: "Search by folder name or disk path...",
     icon: FolderTree,
   },
   {
-    id: "semantic",
+    id: MediaSearchType.SEMANTIC,
     label: "Visual / ML",
     hint: "Search visuals by natural language",
     placeholder:
@@ -163,12 +167,9 @@ export function parseSearchQueryParams(
   const query = searchParams.get("q") || searchParams.get("search") || "";
   const typeParam = searchParams.get("type");
   const searchType: SearchTypeMode =
-    typeParam === "filename" ||
-    typeParam === "description" ||
-    typeParam === "path" ||
-    typeParam === "semantic"
-      ? typeParam
-      : "context";
+    typeParam && (MEDIA_SEARCH_TYPES as readonly string[]).includes(typeParam)
+      ? (typeParam as MediaSearchType)
+      : MediaSearchType.CONTEXT;
   const similarToId = searchParams.get("similarTo") || "";
   const similarToName = searchParams.get("similarName") || "";
   let similarRegion: SimilarRegionCrop | null = null;
@@ -248,7 +249,9 @@ export function buildSearchQueryParams(
 ): URLSearchParams {
   const next = new URLSearchParams();
   if (filters.query.trim()) next.set("q", filters.query.trim());
-  if (filters.searchType !== "context") next.set("type", filters.searchType);
+  if (filters.searchType !== MediaSearchType.CONTEXT) {
+    next.set("type", filters.searchType);
+  }
   if (filters.similarToId) {
     next.set("similarTo", filters.similarToId);
     if (filters.similarToName) next.set("similarName", filters.similarToName);

@@ -12,6 +12,7 @@ import {
 import {
   MediaItemRecord,
   MediaQueryInput,
+  MediaSearchType,
   MediaTimelineView,
   MediaTopic,
   MediaType,
@@ -342,12 +343,14 @@ export function buildFilterConditions(
   const shouldApplySqlSearch =
     query.search &&
     query.search.trim() &&
-    (query.searchType !== "semantic" || options?.forceContextSearch);
+    (query.searchType !== MediaSearchType.SEMANTIC || options?.forceContextSearch);
 
   if (shouldApplySqlSearch) {
     const trimmedSearch = query.search!.trim();
     const mode =
-      query.searchType === "semantic" ? "context" : query.searchType || "context";
+      query.searchType === MediaSearchType.SEMANTIC
+        ? MediaSearchType.CONTEXT
+        : query.searchType || MediaSearchType.CONTEXT;
     const ftsExpr = SearchIndexService.buildFtsQuery(trimmedSearch, mode);
 
     if (ftsExpr) {
@@ -355,13 +358,13 @@ export function buildFilterConditions(
       conditions.push(SearchIndexService.buildMatchSqlCondition(spaceId, ftsExpr));
     } else {
       const term = `%${trimmedSearch}%`;
-      if (mode === "filename") {
+      if (mode === MediaSearchType.FILENAME) {
         conditions.push(sql`${mediaItems.filename} LIKE ${term}`);
-      } else if (mode === "description") {
+      } else if (mode === MediaSearchType.DESCRIPTION) {
         conditions.push(
           sql`(${mediaItems.description} LIKE ${term} OR ${mediaItems.title} LIKE ${term})`
         );
-      } else if (mode === "path") {
+      } else if (mode === MediaSearchType.PATH) {
         conditions.push(
           sql`(${mediaItems.relativePath} LIKE ${term} OR ${mediaItems.directoryPath} LIKE ${term} OR ${mediaItems.absolutePath} LIKE ${term})`
         );

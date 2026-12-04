@@ -1,7 +1,10 @@
 import {
+  DuplicateCheckMode,
+  MEDIA_SEARCH_TYPES,
   MEDIA_TOPICS,
   MediaItemRecord,
   MediaQueryInput,
+  MediaSearchType,
   MediaTimelineView,
   MediaTopic,
   MediaType,
@@ -33,13 +36,10 @@ export async function executeReadTool(
     case "search_media": {
       const limit = Math.min(Math.max(asOptionalNumber(args.limit) ?? 18, 1), 30);
       const searchTypeRaw = asOptionalString(args.searchType);
-      const searchType =
-        searchTypeRaw === "semantic" ||
-        searchTypeRaw === "filename" ||
-        searchTypeRaw === "description" ||
-        searchTypeRaw === "path"
-          ? searchTypeRaw
-          : "context";
+      const searchType: MediaSearchType =
+        searchTypeRaw && (MEDIA_SEARCH_TYPES as readonly string[]).includes(searchTypeRaw)
+          ? (searchTypeRaw as MediaSearchType)
+          : MediaSearchType.CONTEXT;
       const mediaTypeRaw = asOptionalString(args.mediaType);
       const mediaType =
         mediaTypeRaw === MediaType.PHOTO || mediaTypeRaw === MediaType.VIDEO
@@ -299,8 +299,10 @@ export async function executeReadTool(
 
     case "find_duplicates": {
       const modeRaw = asOptionalString(args.mode);
-      const mode =
-        modeRaw === "exact" || modeRaw === "near" ? modeRaw : "both";
+      const mode: DuplicateCheckMode =
+        modeRaw === DuplicateCheckMode.EXACT || modeRaw === DuplicateCheckMode.NEAR
+          ? modeRaw
+          : DuplicateCheckMode.BOTH;
       const limitGroups = Math.min(
         Math.max(asOptionalNumber(args.limitGroups) ?? 10, 1),
         20
@@ -315,11 +317,11 @@ export async function executeReadTool(
       });
 
       const exactRes =
-        mode === "exact" || mode === "both"
+        mode === DuplicateCheckMode.EXACT || mode === DuplicateCheckMode.BOTH
           ? await ExploreService.getDuplicates(ctx.spaceId)
           : null;
       const nearRes =
-        mode === "near" || mode === "both"
+        mode === DuplicateCheckMode.NEAR || mode === DuplicateCheckMode.BOTH
           ? await ExploreService.getNearDuplicates(ctx.spaceId)
           : null;
 

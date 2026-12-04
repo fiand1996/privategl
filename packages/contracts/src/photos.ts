@@ -1,4 +1,12 @@
-import type { MediaTimelineView, MediaTopic, MediaType } from "./enums.js";
+import type {
+  DateGrouping,
+  MediaSearchType,
+  MediaSortBy,
+  MediaTimelineView,
+  MediaTopic,
+  MediaType,
+  SortOrder,
+} from "./enums.js";
 import type { MediaFaceRecord } from "./people.js";
 import type { TagRecord } from "./tags.js";
 
@@ -123,7 +131,7 @@ export interface MediaGearFilterOptionsResponse {
 export interface MediaQueryInput {
   cursor?: string;
   limit?: number;
-  dateGrouping?: "day" | "month" | "year";
+  dateGrouping?: DateGrouping;
   view?: MediaTimelineView;
   favoriteOnly?: boolean;
   hasOcr?: boolean;
@@ -131,7 +139,7 @@ export interface MediaQueryInput {
   minRating?: number;
   mediaType?: MediaType;
   search?: string;
-  searchType?: "context" | "filename" | "description" | "path" | "semantic";
+  searchType?: MediaSearchType;
   similarToId?: string;
   cameraMake?: string;
   cameraModel?: string;
@@ -158,8 +166,8 @@ export interface MediaQueryInput {
   albumId?: string;
   folderPath?: string;
   topic?: MediaTopic;
-  sortBy?: "takenAt" | "createdAt" | "rating" | "sizeBytes" | "filename";
-  sortOrder?: "asc" | "desc";
+  sortBy?: MediaSortBy;
+  sortOrder?: SortOrder;
 }
 
 export interface BulkUpdateMediaInput {

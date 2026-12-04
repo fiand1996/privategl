@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UserRole, UserStatus } from "@repo/contracts";
+import { SortOrder, UserRole, UserSortBy, UserStatus } from "@repo/contracts";
 
 export const AdminCreateUserSchema = z.object({
   username: z.string().min(3).max(50),
@@ -28,7 +28,7 @@ export const QueryUsersSchema = z.object({
   search: z.string().optional(),
   role: z.nativeEnum(UserRole).optional(),
   status: z.nativeEnum(UserStatus).optional(),
-  sortBy: z.enum(["createdAt", "username", "role", "status", "lastLoginAt"]).default("createdAt"),
-  sortOrder: z.enum(["asc", "desc"]).default("desc"),
+  sortBy: z.nativeEnum(UserSortBy).default(UserSortBy.CREATED_AT),
+  sortOrder: z.nativeEnum(SortOrder).default(SortOrder.DESC),
 });
 export type QueryUsersInput = z.infer<typeof QueryUsersSchema>;

@@ -1,4 +1,4 @@
-import { MediaType, MlEngineStatusResponse } from "@repo/contracts";
+import { MediaSearchType, MediaType, MlEngineStatusResponse } from "@repo/contracts";
 import {
   Calendar,
   Check,
@@ -68,7 +68,7 @@ export const SearchTypePanel: React.FC<SearchTypePanelProps> = ({
                 <span>{opt.label}</span>
               </span>
               <span className="flex items-center gap-1 shrink-0">
-                {opt.id === "semantic" && mlStatus && (
+                {opt.id === MediaSearchType.SEMANTIC && mlStatus && (
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
                       !mlStatus.enabled

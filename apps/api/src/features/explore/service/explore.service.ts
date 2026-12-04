@@ -26,6 +26,7 @@ import {
   MediaTopic,
   MediaType,
   NearDuplicateGroupRecord,
+  NearDuplicateKind,
   NearDuplicatesResponse,
   PaginatedItemsResponse,
   PlaceSummary,
@@ -693,7 +694,7 @@ export class ExploreService {
     const groupedMediaIds = new Set<string>();
     const rawGroups: {
       id: string;
-      kind: "visual" | "burst";
+      kind: NearDuplicateKind;
       similarity: number | null;
       memberIds: string[];
       reclaimableBytes: number;
@@ -783,7 +784,7 @@ export class ExploreService {
           .reduce((acc, idx) => acc + (embeddedRows[idx]!.sizeBytes || 0), 0);
         rawGroups.push({
           id: `vis-${memberIds[0]}`,
-          kind: "visual",
+          kind: NearDuplicateKind.VISUAL,
           similarity: Number((maxSimByRoot.get(root) ?? VISUAL_THRESHOLD).toFixed(3)),
           memberIds,
           reclaimableBytes,
@@ -827,7 +828,7 @@ export class ExploreService {
           .reduce((acc, item) => acc + (item.sizeBytes || 0), 0);
         rawGroups.push({
           id: `burst-${memberIds[0]}`,
-          kind: "burst",
+          kind: NearDuplicateKind.BURST,
           similarity: null,
           memberIds,
           reclaimableBytes,

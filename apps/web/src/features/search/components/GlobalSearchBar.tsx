@@ -1,6 +1,7 @@
 import {
   MediaGearFilterOptionsResponse,
   MediaLocationFilterOptionsResponse,
+  MediaSearchType,
   MlEngineStatusResponse,
   PersonRecord,
 } from "@repo/contracts";
@@ -322,11 +323,12 @@ export const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({
       currentFilters.locationCity,
   );
   const hasAnyCriteria =
-    hasAnySearchCriteria(currentFilters) || currentFilters.searchType !== "context";
+    hasAnySearchCriteria(currentFilters) ||
+    currentFilters.searchType !== MediaSearchType.CONTEXT;
 
   const activeFilterCount = useMemo(() => {
     let count = advancedActiveCount;
-    if (currentFilters.searchType !== "context") count++;
+    if (currentFilters.searchType !== MediaSearchType.CONTEXT) count++;
     if (placeActive) count++;
     if (currentFilters.personIds.length > 0) count++;
     if (

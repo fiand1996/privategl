@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { MediaTimelineView } from "@repo/contracts";
+import { MediaTimelineView, MlReindexModule } from "@repo/contracts";
 
 export const ReindexMlSchema = z.object({
-  modules: z
-    .array(z.enum(["semantic", "faces", "ocr", "illustrationTagger", "autoTags"]))
-    .optional(),
+  modules: z.array(z.nativeEnum(MlReindexModule)).optional(),
   mediaIds: z.array(z.string().min(1)).max(5000).optional(),
 });
 

@@ -277,3 +277,130 @@ export const MEDIA_TOPICS = [
   MediaTopic.NIGHT,
   MediaTopic.VIDEOS,
 ] as const;
+
+export enum MediaSearchType {
+  CONTEXT = "context",
+  FILENAME = "filename",
+  DESCRIPTION = "description",
+  PATH = "path",
+  SEMANTIC = "semantic",
+}
+
+export const MEDIA_SEARCH_TYPES = [
+  MediaSearchType.CONTEXT,
+  MediaSearchType.FILENAME,
+  MediaSearchType.DESCRIPTION,
+  MediaSearchType.PATH,
+  MediaSearchType.SEMANTIC,
+] as const;
+
+export enum DateGrouping {
+  DAY = "day",
+  MONTH = "month",
+  YEAR = "year",
+}
+
+export const DATE_GROUPINGS = [
+  DateGrouping.DAY,
+  DateGrouping.MONTH,
+  DateGrouping.YEAR,
+] as const;
+
+export enum SortOrder {
+  ASC = "asc",
+  DESC = "desc",
+}
+
+export const SORT_ORDERS = [SortOrder.ASC, SortOrder.DESC] as const;
+
+export enum MediaSortBy {
+  TAKEN_AT = "takenAt",
+  CREATED_AT = "createdAt",
+  RATING = "rating",
+  SIZE_BYTES = "sizeBytes",
+  FILENAME = "filename",
+}
+
+export const MEDIA_SORT_FIELDS = [
+  MediaSortBy.TAKEN_AT,
+  MediaSortBy.CREATED_AT,
+  MediaSortBy.RATING,
+  MediaSortBy.SIZE_BYTES,
+  MediaSortBy.FILENAME,
+] as const;
+
+export enum AlbumSortBy {
+  CREATED_AT = "createdAt",
+  NAME = "name",
+  UPDATED_AT = "updatedAt",
+}
+
+export const ALBUM_SORT_FIELDS = [
+  AlbumSortBy.CREATED_AT,
+  AlbumSortBy.NAME,
+  AlbumSortBy.UPDATED_AT,
+] as const;
+
+export enum UserSortBy {
+  CREATED_AT = "createdAt",
+  USERNAME = "username",
+  ROLE = "role",
+  STATUS = "status",
+  LAST_LOGIN_AT = "lastLoginAt",
+}
+
+export const USER_SORT_FIELDS = [
+  UserSortBy.CREATED_AT,
+  UserSortBy.USERNAME,
+  UserSortBy.ROLE,
+  UserSortBy.STATUS,
+  UserSortBy.LAST_LOGIN_AT,
+] as const;
+
+export enum MlReindexModule {
+  SEMANTIC = "semantic",
+  FACES = "faces",
+  OCR = "ocr",
+  ILLUSTRATION_TAGGER = "illustrationTagger",
+  AUTO_TAGS = "autoTags",
+}
+
+export const ML_REINDEX_MODULES = [
+  MlReindexModule.SEMANTIC,
+  MlReindexModule.FACES,
+  MlReindexModule.OCR,
+  MlReindexModule.ILLUSTRATION_TAGGER,
+  MlReindexModule.AUTO_TAGS,
+] as const;
+
+export enum MoveConflictStrategy {
+  RENAME = "rename",
+  SKIP = "skip",
+}
+
+export const MOVE_CONFLICT_STRATEGIES = [
+  MoveConflictStrategy.RENAME,
+  MoveConflictStrategy.SKIP,
+] as const;
+
+export enum NearDuplicateKind {
+  VISUAL = "visual",
+  BURST = "burst",
+}
+
+export const NEAR_DUPLICATE_KINDS = [
+  NearDuplicateKind.VISUAL,
+  NearDuplicateKind.BURST,
+] as const;
+
+export enum DuplicateCheckMode {
+  EXACT = "exact",
+  NEAR = "near",
+  BOTH = "both",
+}
+
+export const DUPLICATE_CHECK_MODES = [
+  DuplicateCheckMode.EXACT,
+  DuplicateCheckMode.NEAR,
+  DuplicateCheckMode.BOTH,
+] as const;

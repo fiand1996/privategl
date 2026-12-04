@@ -1,4 +1,4 @@
-import type { MediaTimelineView } from "./enums.js";
+import type { MediaTimelineView, MlReindexModule } from "./enums.js";
 import type { BoundingBox } from "./people.js";
 
 // ==========================================
@@ -62,13 +62,6 @@ export interface MlEngineStatusResponse {
     tagsCountInSpace: number;
   };
 }
-
-export type MlReindexModule =
-  | "semantic"
-  | "faces"
-  | "ocr"
-  | "illustrationTagger"
-  | "autoTags";
 
 export interface MlReindexRequest {
   modules?: MlReindexModule[];

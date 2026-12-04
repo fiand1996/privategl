@@ -1,4 +1,9 @@
-import { MediaTimelineView, MediaType, SmartAlbumRule } from "@repo/contracts";
+import {
+  MediaSearchType,
+  MediaTimelineView,
+  MediaType,
+  SmartAlbumRule,
+} from "@repo/contracts";
 
 function formatFlatSmartRuleChips(
   rule: SmartAlbumRule | null | undefined,
@@ -8,13 +13,13 @@ function formatFlatSmartRuleChips(
 
   if (rule.search?.trim()) {
     const modeLabel =
-      rule.searchType === "semantic"
+      rule.searchType === MediaSearchType.SEMANTIC
         ? "Semantic ML"
-        : rule.searchType === "filename"
+        : rule.searchType === MediaSearchType.FILENAME
           ? "Filename"
-          : rule.searchType === "description"
+          : rule.searchType === MediaSearchType.DESCRIPTION
             ? "Description"
-            : rule.searchType === "path"
+            : rule.searchType === MediaSearchType.PATH
               ? "Path"
               : "Context";
     chips.push(`${modeLabel}: "${rule.search.trim()}"`);
@@ -88,7 +93,10 @@ export function buildSmartRuleSearchUrl(rule: SmartAlbumRule): string {
       : rule;
   const params = new URLSearchParams();
   if (effectiveRule.search?.trim()) params.set("q", effectiveRule.search.trim());
-  if (effectiveRule.searchType && effectiveRule.searchType !== "context") {
+  if (
+    effectiveRule.searchType &&
+    effectiveRule.searchType !== MediaSearchType.CONTEXT
+  ) {
     params.set("type", effectiveRule.searchType);
   }
   if (effectiveRule.personIds && effectiveRule.personIds.length > 0) {
