@@ -23,6 +23,7 @@ export interface RouteDoc {
   querySchema?: z.ZodType;
   bodySchema?: z.ZodType;
   binaryBodyDescription?: string;
+  responseSchema?: z.ZodType;
   responseContentType?: string;
   responseDescription?: string;
   status?: number;
@@ -46,10 +47,13 @@ export const SPACE_HEADER_PARAM: OpenApiParam = {
 /**
  * Converts a Zod v4 schema into an OpenAPI-compatible JSON Schema object.
  */
-export function zodToOpenApiSchema(schema: z.ZodType): Record<string, unknown> {
+export function zodToOpenApiSchema(
+  schema: z.ZodType,
+  io: "input" | "output" = "input"
+): Record<string, unknown> {
   const jsonSchema = z.toJSONSchema(schema, {
     unrepresentable: "any",
-    io: "input",
+    io,
   }) as Record<string, unknown>;
   delete jsonSchema.$schema;
   return jsonSchema;

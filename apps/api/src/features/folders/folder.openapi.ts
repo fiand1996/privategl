@@ -1,5 +1,9 @@
 import { headerParam, type RouteDoc } from "../../common/openapi/helpers.js";
 import {
+  FolderBrowseResponseSchema,
+  FolderUploadResultSchema,
+} from "../../common/openapi/response-schemas.js";
+import {
   BrowseFolderSchema,
   CreateFolderSchema,
   DeleteFolderSchema,
@@ -16,6 +20,7 @@ export const folderOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "viewer",
     querySchema: BrowseFolderSchema,
+    responseSchema: FolderBrowseResponseSchema,
   },
   {
     method: "get",
@@ -67,5 +72,6 @@ export const folderOpenApiRoutes: RouteDoc[] = [
     querySchema: UploadFolderQuerySchema,
     params: [headerParam("X-File-Name", "Percent-encoded filename for uploaded media stream", true)],
     binaryBodyDescription: "Raw binary file stream",
+    responseSchema: FolderUploadResultSchema,
   },
 ];

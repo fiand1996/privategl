@@ -1,4 +1,6 @@
+import { z } from "zod";
 import { pathParam, type RouteDoc } from "../../common/openapi/helpers.js";
+import { LibraryRecordSchema } from "../../common/openapi/response-schemas.js";
 import {
   CreateLibrarySchema,
   TriggerScanSchema,
@@ -20,6 +22,7 @@ export const libraryOpenApiRoutes: RouteDoc[] = [
     summary: "List libraries in active Space",
     spaceScoped: true,
     role: "viewer",
+    responseSchema: z.array(LibraryRecordSchema),
   },
   {
     method: "get",
@@ -47,6 +50,7 @@ export const libraryOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "viewer",
     params: [pathParam("id", "Library ID")],
+    responseSchema: LibraryRecordSchema,
   },
   {
     method: "patch",
@@ -66,6 +70,7 @@ export const libraryOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "owner",
     params: [pathParam("id", "Library ID")],
+    responseSchema: LibraryRecordSchema,
   },
   {
     method: "post",
@@ -85,5 +90,6 @@ export const libraryOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "owner",
     params: [pathParam("id", "Library ID")],
+    responseSchema: LibraryRecordSchema,
   },
 ];

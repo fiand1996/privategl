@@ -1,4 +1,5 @@
 import type { RouteDoc } from "../../common/openapi/helpers.js";
+import { ExploreSummaryResponseSchema } from "../../common/openapi/response-schemas.js";
 import { ExploreListQuerySchema } from "./dto/explore.dto.js";
 
 export const exploreOpenApiRoutes: RouteDoc[] = [
@@ -9,6 +10,7 @@ export const exploreOpenApiRoutes: RouteDoc[] = [
     summary: "Get Explore summary (topics, gear, places, people, tags, duplicate stats)",
     spaceScoped: true,
     role: "viewer",
+    responseSchema: ExploreSummaryResponseSchema,
   },
   {
     method: "get",
@@ -26,6 +28,7 @@ export const exploreOpenApiRoutes: RouteDoc[] = [
     summary: "List exact SHA-256 duplicate media groups",
     spaceScoped: true,
     role: "viewer",
+    responseSchema: ExploreSummaryResponseSchema,
   },
   {
     method: "get",
@@ -34,6 +37,7 @@ export const exploreOpenApiRoutes: RouteDoc[] = [
     summary: "List visual near-duplicates (ML) and rapid camera burst groups",
     spaceScoped: true,
     role: "viewer",
+    responseSchema: ExploreSummaryResponseSchema,
   },
   {
     method: "post",
