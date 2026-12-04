@@ -3,6 +3,9 @@ node_modules
 .turbo
 *.log
 dist
+**/dist
+data
+**/data/*.db*
 dist-ssr
 *.local
 .env
