@@ -43,6 +43,7 @@ export function buildConflictUpdateSet(record: NewMediaItemDbRecord) {
     shutterSpeed: record.shutterSpeed,
     orientation: record.orientation,
     isAnimated: record.isAnimated,
+    isSphere360: record.isSphere360,
     hasThumbnail: record.hasThumbnail,
     metadataJson: record.metadataJson,
     updatedAt: new Date(),
@@ -54,6 +55,7 @@ interface ExtractedMediaMetadata {
   height: number | null;
   durationSeconds: number | null;
   isAnimated: boolean;
+  isSphere360: boolean;
   takenAt: Date | null;
   cameraMake: string | null;
   cameraModel: string | null;
@@ -75,6 +77,71 @@ const EXIF_PARSE_OPTIONS = {
   iptc: false,
   xmp: false,
 } as const;
+
+const KNOWN_360_CAMERA_REGEX =
+  /ricoh\s*theta|insta360|gear\s*360|gopro\s*max|qoocam|kandao/i;
+
+function readXmpTagValue(xmpText: string, tagName: string): string | null {
+  const attrRegex = new RegExp(`(?:GPano:)?${tagName}\\s*=\\s*["']([^"']+)["']`, "i");
+  const attrMatch = attrRegex.exec(xmpText);
+  if (attrMatch?.[1]) return attrMatch[1].trim();
+
+  const elemRegex = new RegExp(
+    `<(?:GPano:)?${tagName}>\\s*([^<\\s][^<]*?)\\s*</(?:GPano:)?${tagName}>`,
+    "i"
+  );
+  const elemMatch = elemRegex.exec(xmpText);
+  return elemMatch?.[1] ? elemMatch[1].trim() : null;
+}
+
+function isSphere360FromXmpText(xmpText: string): boolean {
+  const projection = readXmpTagValue(xmpText, "ProjectionType");
+  if (!projection || projection.toLowerCase() !== "equirectangular") {
+    return false;
+  }
+
+  const croppedW = Number(readXmpTagValue(xmpText, "CroppedAreaImageWidthPixels"));
+  const fullW = Number(readXmpTagValue(xmpText, "FullPanoWidthPixels"));
+  if (
+    Number.isFinite(croppedW) &&
+    Number.isFinite(fullW) &&
+    fullW > 0 &&
+    croppedW / fullW < 0.9
+  ) {
+    return false;
+  }
+
+  const croppedH = Number(readXmpTagValue(xmpText, "CroppedAreaImageHeightPixels"));
+  const fullH = Number(readXmpTagValue(xmpText, "FullPanoHeightPixels"));
+  if (
+    Number.isFinite(croppedH) &&
+    Number.isFinite(fullH) &&
+    fullH > 0 &&
+    croppedH / fullH < 0.9
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function isSphere360FromExifrXmp(xmpObj: Record<string, unknown> | null): boolean {
+  if (!xmpObj) return false;
+  const gpano =
+    xmpObj.GPano && typeof xmpObj.GPano === "object"
+      ? (xmpObj.GPano as Record<string, unknown>)
+      : xmpObj;
+  const projection = gpano.ProjectionType;
+  if (typeof projection !== "string" || projection.toLowerCase() !== "equirectangular") {
+    return false;
+  }
+  const croppedW = Number(gpano.CroppedAreaImageWidthPixels);
+  const fullW = Number(gpano.FullPanoWidthPixels);
+  if (Number.isFinite(croppedW) && Number.isFinite(fullW) && fullW > 0 && croppedW / fullW < 0.9) {
+    return false;
+  }
+  return true;
+}
 
 async function extractPhotoMetadata(
   absolutePath: string,
@@ -99,6 +166,12 @@ async function extractPhotoMetadata(
         if (meta.orientation) state.orientation = meta.orientation;
         if (ext === ".gif" || (meta.pages && meta.pages > 1)) {
           state.isAnimated = true;
+        }
+        if (meta.xmp && meta.xmp.byteLength > 0) {
+          const xmpText = meta.xmp.toString("utf8");
+          if (isSphere360FromXmpText(xmpText)) {
+            state.isSphere360 = true;
+          }
         }
 
         // Parse EXIF purely from extracted in-memory buffer when present
@@ -193,6 +266,40 @@ async function extractPhotoMetadata(
       // ignore
     }
   }
+
+  // For ~2:1 images where libvips did not surface XMP (or known 360 cameras),
+  // perform a bounded XMP check or 360-camera heuristic.
+  if (!state.isSphere360 && state.width && state.height && state.height > 0) {
+    const rawRatio =
+      state.orientation >= 5 && state.orientation <= 8
+        ? state.height / state.width
+        : state.width / state.height;
+    if (rawRatio >= 1.95 && rawRatio <= 2.05) {
+      const cameraLabel = `${state.cameraMake ?? ""} ${state.cameraModel ?? ""}`.trim();
+      if (cameraLabel && KNOWN_360_CAMERA_REGEX.test(cameraLabel)) {
+        state.isSphere360 = true;
+      } else if (!isRaw) {
+        try {
+          const xmpData = await withTimeout(
+            exifr.parse(absolutePath, {
+              tiff: false,
+              exif: false,
+              gps: false,
+              iptc: false,
+              xmp: true,
+            }),
+            1500,
+            null
+          );
+          if (isSphere360FromExifrXmp(xmpData as Record<string, unknown> | null)) {
+            state.isSphere360 = true;
+          }
+        } catch {
+          // ignore unreadable XMP
+        }
+      }
+    }
+  }
 }
 
 async function extractVideoMetadata(
@@ -238,6 +345,7 @@ export async function buildMediaRecord(
     height: null,
     durationSeconds: null,
     isAnimated: false,
+    isSphere360: false,
     takenAt: null,
     cameraMake: null,
     cameraModel: null,
@@ -337,6 +445,7 @@ export async function buildMediaRecord(
     orientation: meta.orientation,
     hasThumbnail: false,
     isAnimated: meta.isAnimated,
+    isSphere360: meta.isSphere360,
     metadataJson: meta.metadataJson,
     updatedAt: new Date(),
   };

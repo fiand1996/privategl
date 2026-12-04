@@ -138,6 +138,8 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   const [mlMenuOpen, setMlMenuOpen] = useState(false);
   const [regionMode, setRegionMode] = useState(false);
   const [regionBox, setRegionBox] = useState<RegionCropBox | null>(null);
+  const [view360Override, setView360Override] = useState<boolean | null>(null);
+  const [markingSphere360, setMarkingSphere360] = useState(false);
   const [videoPreparing, setVideoPreparing] = useState(
     photoProp?.mediaType === MediaType.VIDEO,
   );
@@ -158,6 +160,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         currentProp.isFavorite !== full.isFavorite ||
         currentProp.isArchived !== full.isArchived ||
         currentProp.trashedAt !== full.trashedAt ||
+        currentProp.isSphere360 !== full.isSphere360 ||
         currentProp.takenAt !== full.takenAt ||
         currentProp.updatedAt !== full.updatedAt)
     ) {
@@ -181,6 +184,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       setMlMenuOpen(false);
       setRegionMode(false);
       setRegionBox(null);
+      setView360Override(null);
       setDetailedPhoto(photoProp);
       const nextTitle = photoProp?.title || "";
       const nextDesc = photoProp?.description || "";
@@ -786,6 +790,19 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       } else if (e.key.toLowerCase() === "i") {
         setInfoOpen((prev) => !prev);
       } else if (
+        e.key.toLowerCase() === "p" &&
+        photo.mediaType !== MediaType.VIDEO &&
+        (photo.isSphere360 ||
+          photo.aspectRatio === null ||
+          photo.aspectRatio >= 1.8)
+      ) {
+        e.preventDefault();
+        setRegionMode(false);
+        setRegionBox(null);
+        setZoomLevel(1);
+        setPanOffset({ x: 0, y: 0 });
+        setView360Override((prev) => !(prev ?? Boolean(photo.isSphere360)));
+      } else if (
         (e.key === "+" || e.key === "=") &&
         photo.mediaType !== MediaType.VIDEO
       ) {
@@ -831,6 +848,48 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   const isVideo = photo.mediaType === MediaType.VIDEO;
   const canEditPhoto =
     !isVideo && !photo.trashedAt && isEditablePhotoFormat(photo.filename);
+  const canToggle360 =
+    !isVideo &&
+    (photo.isSphere360 ||
+      photo.aspectRatio === null ||
+      photo.aspectRatio >= 1.8);
+  const is360Active =
+    !isVideo &&
+    !isEditing &&
+    !regionMode &&
+    (view360Override ?? Boolean(photo.isSphere360));
+  const canMarkSphere360 =
+    !isVideo && !photo.trashedAt && activeSpace?.role !== SpaceRole.VIEWER;
+
+  const handleToggle360View = () => {
+    const next = !is360Active;
+    if (next) {
+      setRegionMode(false);
+      setRegionBox(null);
+      setZoomLevel(1);
+      setPanOffset({ x: 0, y: 0 });
+    }
+    setView360Override(next);
+  };
+
+  const handleToggleSphere360Flag = async () => {
+    if (!photo || markingSphere360) return;
+    setMarkingSphere360(true);
+    try {
+      const next = !photo.isSphere360;
+      const updated = await api.photos.update(photo.id, { isSphere360: next });
+      setDetailedPhoto(updated);
+      onPhotoUpdated(updated);
+      setView360Override(next);
+      toastSuccess(
+        next ? "Marked as 360° sphere panorama" : "Unmarked 360° sphere",
+      );
+    } catch {
+      toastError("Failed to update 360° flag");
+    } finally {
+      setMarkingSphere360(false);
+    }
+  };
   const mlOptions = getAvailableMlReindexOptions(activeSpace?.mlConfig, isVideo);
   const canReindexMl =
     !photo.trashedAt &&
@@ -890,6 +949,8 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         isVideo={isVideo}
         isEditing={isEditing}
         canEditPhoto={canEditPhoto}
+        canToggle360={canToggle360}
+        is360Active={is360Active}
         canRegionSearch={canRegionSearch}
         regionMode={regionMode}
         canReindexMl={canReindexMl}
@@ -906,6 +967,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         onToggleSlideshow={() => setSlideshowPlaying((p) => !p)}
         onCycleSlideshowInterval={setSlideshowIntervalSec}
         onToggleEditing={() => setIsEditing((editing) => !editing)}
+        onToggle360={handleToggle360View}
         onZoomOut={() => {
           const next = Math.max(0.5, Number((zoomLevel - 0.25).toFixed(2)));
           setZoomLevel(next);
@@ -977,6 +1039,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             photo={photo}
             fileUrl={fileUrl}
             isVideo={isVideo}
+            is360Active={is360Active}
             hasPrev={hasPrev}
             hasNext={hasNext}
             currentIndex={currentIndex}
@@ -1009,6 +1072,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               setRegionMode(false);
               setRegionBox(null);
             }}
+            onExit360={() => setView360Override(false)}
             onPauseSlideshow={() => setSlideshowPlaying(false)}
           />
 
@@ -1058,6 +1122,9 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
                   .then(() => toastSuccess("Copied OCR text to clipboard"))
                   .catch(() => {});
               }}
+              canMarkSphere360={canMarkSphere360}
+              isMarkingSphere360={markingSphere360}
+              onToggleSphere360Flag={() => void handleToggleSphere360Flag()}
             />
           )}
         </div>

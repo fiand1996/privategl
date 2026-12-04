@@ -28,6 +28,7 @@ import {
   FolderSubdirectory,
   FolderUploadResult,
   MediaType,
+  MoveConflictStrategy,
   MoveMediaInput,
   MoveMediaResult,
   SseEventType,
@@ -513,7 +514,7 @@ export class FolderService {
       return root;
     };
 
-    const conflictStrategy = input.conflictStrategy ?? "rename";
+    const conflictStrategy = input.conflictStrategy ?? MoveConflictStrategy.RENAME;
     let crossLibraryCount = 0;
 
     for (const item of itemsToMove) {
@@ -533,7 +534,7 @@ export class FolderService {
       }
 
       const targetFileExists = existsSync(join(targetDirPath, item.filename));
-      if (targetFileExists && conflictStrategy === "skip") {
+      if (targetFileExists && conflictStrategy === MoveConflictStrategy.SKIP) {
         skippedCount++;
         continue;
       }

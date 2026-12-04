@@ -1,3 +1,4 @@
+import type { MoveConflictStrategy } from "./enums.js";
 import type { MediaItemRecord } from "./photos.js";
 
 // ==========================================
@@ -63,7 +64,7 @@ export interface MoveMediaInput {
   mediaIds: string[];
   targetLibraryId: string;
   targetPath?: string;
-  conflictStrategy?: "rename" | "skip";
+  conflictStrategy?: MoveConflictStrategy;
 }
 
 export interface MoveMediaResult {

@@ -12,7 +12,9 @@ import {
 import {
   MediaItemRecord,
   MediaQueryInput,
+  MediaSearchType,
   MediaTimelineView,
+  MediaTopic,
   MediaType,
   SmartAlbumRule,
 } from "@repo/contracts";
@@ -78,6 +80,7 @@ export const PHOTO_LIST_COLUMNS = {
   orientation: mediaItems.orientation,
   hasThumbnail: mediaItems.hasThumbnail,
   isAnimated: mediaItems.isAnimated,
+  isSphere360: mediaItems.isSphere360,
   isArchived: mediaItems.isArchived,
   trashedAt: mediaItems.trashedAt,
   createdAt: mediaItems.createdAt,
@@ -135,6 +138,7 @@ export function formatMediaItem(row: MediaItemListRow): MediaItemRecord {
     orientation: row.orientation,
     hasThumbnail: Boolean(row.hasThumbnail),
     isAnimated: Boolean(row.isAnimated),
+    isSphere360: Boolean(row.isSphere360),
     isArchived: Boolean(row.isArchived),
     trashedAt: row.trashedAt ? row.trashedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
@@ -300,34 +304,37 @@ export function buildFilterConditions(
 
   if (query.topic) {
     switch (query.topic) {
-      case "raw":
+      case MediaTopic.RAW:
         conditions.push(
           sql`${mediaItems.mimeType} IN ('image/x-adobe-dng','image/x-canon-cr2','image/x-canon-cr3','image/x-nikon-nef','image/x-sony-arw','image/x-panasonic-rw2','image/x-olympus-orf','image/x-pentax-pef','image/x-fuji-raf')`
         );
         break;
-      case "panoramas":
+      case MediaTopic.PANORAMAS:
         conditions.push(sql`${mediaItems.aspectRatio} >= 2.0`);
         break;
-      case "vertical":
-      case "portraits":
+      case MediaTopic.SPHERE_360:
+        conditions.push(eq(mediaItems.isSphere360, true));
+        break;
+      case MediaTopic.VERTICAL:
+      case MediaTopic.PORTRAITS:
         conditions.push(
           sql`${mediaItems.aspectRatio} <= 0.85 AND ${mediaItems.mediaType} = 'photo'`
         );
         break;
-      case "geotagged":
+      case MediaTopic.GEOTAGGED:
         conditions.push(
           sql`${mediaItems.latitude} IS NOT NULL AND ${mediaItems.longitude} IS NOT NULL`
         );
         break;
-      case "long-exposure":
+      case MediaTopic.LONG_EXPOSURE:
         conditions.push(
           sql`${mediaItems.shutterSpeed} IS NOT NULL AND ${mediaItems.shutterSpeed} NOT LIKE '%/%' AND CAST(${mediaItems.shutterSpeed} AS REAL) >= 1.0`
         );
         break;
-      case "night":
+      case MediaTopic.NIGHT:
         conditions.push(sql`${mediaItems.iso} >= 3200`);
         break;
-      case "videos":
+      case MediaTopic.VIDEOS:
         conditions.push(eq(mediaItems.mediaType, MediaType.VIDEO));
         break;
     }
@@ -336,12 +343,14 @@ export function buildFilterConditions(
   const shouldApplySqlSearch =
     query.search &&
     query.search.trim() &&
-    (query.searchType !== "semantic" || options?.forceContextSearch);
+    (query.searchType !== MediaSearchType.SEMANTIC || options?.forceContextSearch);
 
   if (shouldApplySqlSearch) {
     const trimmedSearch = query.search!.trim();
     const mode =
-      query.searchType === "semantic" ? "context" : query.searchType || "context";
+      query.searchType === MediaSearchType.SEMANTIC
+        ? MediaSearchType.CONTEXT
+        : query.searchType || MediaSearchType.CONTEXT;
     const ftsExpr = SearchIndexService.buildFtsQuery(trimmedSearch, mode);
 
     if (ftsExpr) {
@@ -349,13 +358,13 @@ export function buildFilterConditions(
       conditions.push(SearchIndexService.buildMatchSqlCondition(spaceId, ftsExpr));
     } else {
       const term = `%${trimmedSearch}%`;
-      if (mode === "filename") {
+      if (mode === MediaSearchType.FILENAME) {
         conditions.push(sql`${mediaItems.filename} LIKE ${term}`);
-      } else if (mode === "description") {
+      } else if (mode === MediaSearchType.DESCRIPTION) {
         conditions.push(
           sql`(${mediaItems.description} LIKE ${term} OR ${mediaItems.title} LIKE ${term})`
         );
-      } else if (mode === "path") {
+      } else if (mode === MediaSearchType.PATH) {
         conditions.push(
           sql`(${mediaItems.relativePath} LIKE ${term} OR ${mediaItems.directoryPath} LIKE ${term} OR ${mediaItems.absolutePath} LIKE ${term})`
         );

@@ -1,7 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
+import { extname } from "node:path";
 import { and, eq } from "drizzle-orm";
+import exifr from "exifr";
+import sharp from "sharp";
+import { RAW_EXTENSIONS } from "../../../common/constants/media.constants.js";
 import { SpaceScopedRequest } from "../../../common/middleware/space.middleware.js";
 import { db } from "../../../common/db/index.js";
 import { mediaItems } from "../schema/photo.schema.js";
@@ -10,8 +14,10 @@ import { VideoThumbnailService } from "../service/video-thumbnail.service.js";
 import { VideoTranscodeService } from "../service/video-transcode.service.js";
 import { BadRequestError, NotFoundError } from "../../../common/errors/index.js";
 import { createScopedLogger } from "../../../common/logger/index.js";
+import { withTimeout } from "../../../common/utils/async.utils.js";
 
 const log = createScopedLogger("StreamController");
+const NON_WEB_RASTER_EXTENSIONS = new Set([".heic", ".heif", ".tif", ".tiff"]);
 
 export class StreamController {
   public static async streamFile(
@@ -106,6 +112,82 @@ export class StreamController {
             } catch {
               // Fall back to original file stats if transcoded proxy is unavailable
             }
+          }
+        }
+      }
+
+      const rawMaxWidth =
+        typeof req.query.maxWidth === "string" ? Number(req.query.maxWidth) : NaN;
+      const requestedMaxWidth =
+        !isDownload &&
+        media.mediaType === "photo" &&
+        Number.isFinite(rawMaxWidth) &&
+        rawMaxWidth >= 1024
+          ? Math.min(8192, Math.floor(rawMaxWidth))
+          : null;
+
+      if (requestedMaxWidth !== null) {
+        const ext = extname(media.absolutePath).toLowerCase();
+        const isRaw = RAW_EXTENSIONS.has(ext);
+        const needsWebFormat = isRaw || NON_WEB_RASTER_EXTENSIONS.has(ext);
+        const exceedsMaxDim =
+          media.width === null ||
+          media.height === null ||
+          media.width > requestedMaxWidth ||
+          media.height > requestedMaxWidth;
+
+        if (needsWebFormat || exceedsMaxDim) {
+          const etag = `"${stats.size}-${Math.floor(stats.mtimeMs)}-mw${requestedMaxWidth}"`;
+          const hasCacheVersion = Boolean(
+            typeof req.query.v === "string" ? req.query.v.trim() : req.query.v
+          );
+          if (!hasCacheVersion && req.headers["if-none-match"] === etag) {
+            res.status(304).end();
+            return;
+          }
+
+          let sourceInput: string | Buffer = media.absolutePath;
+          if (isRaw) {
+            const thumbBuf = await withTimeout(
+              exifr.thumbnail(media.absolutePath),
+              3000,
+              undefined
+            ).catch(() => undefined);
+            if (thumbBuf && thumbBuf.byteLength > 0) {
+              sourceInput = Buffer.from(thumbBuf);
+            }
+          }
+
+          try {
+            const resizedBuf = await sharp(sourceInput, {
+              failOn: "none",
+              limitInputPixels: false,
+            })
+              .rotate()
+              .resize({
+                width: requestedMaxWidth,
+                height: requestedMaxWidth,
+                fit: "inside",
+                withoutEnlargement: true,
+              })
+              .webp({ quality: 90 })
+              .toBuffer();
+
+            res.writeHead(200, {
+              "Content-Type": "image/webp",
+              "Content-Length": resizedBuf.byteLength,
+              ETag: etag,
+              "Cache-Control": hasCacheVersion
+                ? "public, max-age=31536000, immutable"
+                : "private, max-age=60, must-revalidate",
+            });
+            res.end(resizedBuf);
+            return;
+          } catch (resizeErr) {
+            log.warn(
+              { err: resizeErr, id: media.id, requestedMaxWidth },
+              "Failed generating WebGL-bounded photo stream; falling back to original file"
+            );
           }
         }
       }

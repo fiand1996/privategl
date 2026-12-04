@@ -1,6 +1,7 @@
 import {
   FolderBrowseResponse,
   LibraryRecord,
+  MoveConflictStrategy,
   MoveMediaResult,
 } from "@repo/contracts";
 import {
@@ -121,7 +122,7 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
         mediaIds,
         targetLibraryId,
         targetPath,
-        conflictStrategy: "rename",
+        conflictStrategy: MoveConflictStrategy.RENAME,
       });
 
       if (res.movedCount > 0) {

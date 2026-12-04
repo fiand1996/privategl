@@ -1,4 +1,12 @@
-import type { MediaTimelineView, MediaType } from "./enums.js";
+import type {
+  DateGrouping,
+  MediaSearchType,
+  MediaSortBy,
+  MediaTimelineView,
+  MediaTopic,
+  MediaType,
+  SortOrder,
+} from "./enums.js";
 import type { MediaFaceRecord } from "./people.js";
 import type { TagRecord } from "./tags.js";
 
@@ -46,6 +54,7 @@ export interface MediaItemRecord {
   orientation: number | null;
   hasThumbnail: boolean;
   isAnimated: boolean;
+  isSphere360: boolean;
   isArchived: boolean;
   trashedAt: string | null;
   tags?: TagRecord[];
@@ -122,7 +131,7 @@ export interface MediaGearFilterOptionsResponse {
 export interface MediaQueryInput {
   cursor?: string;
   limit?: number;
-  dateGrouping?: "day" | "month" | "year";
+  dateGrouping?: DateGrouping;
   view?: MediaTimelineView;
   favoriteOnly?: boolean;
   hasOcr?: boolean;
@@ -130,7 +139,7 @@ export interface MediaQueryInput {
   minRating?: number;
   mediaType?: MediaType;
   search?: string;
-  searchType?: "context" | "filename" | "description" | "path" | "semantic";
+  searchType?: MediaSearchType;
   similarToId?: string;
   cameraMake?: string;
   cameraModel?: string;
@@ -156,17 +165,9 @@ export interface MediaQueryInput {
   locationCountry?: string;
   albumId?: string;
   folderPath?: string;
-  topic?:
-    | "panoramas"
-    | "vertical"
-    | "portraits"
-    | "raw"
-    | "geotagged"
-    | "long-exposure"
-    | "night"
-    | "videos";
-  sortBy?: "takenAt" | "createdAt" | "rating" | "sizeBytes" | "filename";
-  sortOrder?: "asc" | "desc";
+  topic?: MediaTopic;
+  sortBy?: MediaSortBy;
+  sortOrder?: SortOrder;
 }
 
 export interface BulkUpdateMediaInput {
@@ -182,6 +183,7 @@ export interface BulkUpdateMediaInput {
   title?: string;
   description?: string;
   takenAt?: string;
+  isSphere360?: boolean;
 }
 
 export interface SingleUpdateMediaInput {
@@ -193,6 +195,7 @@ export interface SingleUpdateMediaInput {
   description?: string;
   takenAt?: string;
   tagIds?: string[];
+  isSphere360?: boolean;
 }
 
 export interface DeleteMediaInput {

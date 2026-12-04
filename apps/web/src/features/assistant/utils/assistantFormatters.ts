@@ -3,6 +3,7 @@ import {
   AssistantToolInvocation,
   MediaItemRecord,
   MediaQueryInput,
+  MediaSearchType,
   MediaTimelineView,
 } from "@repo/contracts";
 import {
@@ -83,7 +84,7 @@ export function buildDeepLinkFromQuery(
   const params = buildSearchQueryParams({
     ...DEFAULT_SEARCH_FILTERS,
     query: query.search ?? "",
-    searchType: query.searchType ?? "context",
+    searchType: query.searchType ?? MediaSearchType.CONTEXT,
     similarToId: query.similarToId ?? "",
     personIds: query.personIds ?? (query.personId ? [query.personId] : []),
     datePreset: hasDates ? "custom" : "all",

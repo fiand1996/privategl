@@ -121,6 +121,9 @@ export class PhotoMutationService {
     if (input.takenAt) {
       updates.takenAt = new Date(input.takenAt);
     }
+    if (typeof input.isSphere360 === "boolean") {
+      updates.isSphere360 = input.isSphere360;
+    }
 
     db.transaction((tx) => {
       tx.update(mediaItems)
@@ -146,7 +149,11 @@ export class PhotoMutationService {
 
     const updatedReasons: MediaUpdatedReason[] = [];
     if (input.takenAt) updatedReasons.push(MediaUpdatedReason.TAKEN_AT);
-    if (typeof input.title !== "undefined" || typeof input.description !== "undefined") {
+    if (
+      typeof input.title !== "undefined" ||
+      typeof input.description !== "undefined" ||
+      typeof input.isSphere360 === "boolean"
+    ) {
       updatedReasons.push(MediaUpdatedReason.METADATA);
     }
     if (typeof input.isFavorite === "boolean") updatedReasons.push(MediaUpdatedReason.FAVORITE);
@@ -223,6 +230,9 @@ export class PhotoMutationService {
     }
     if (input.takenAt) {
       updates.takenAt = new Date(input.takenAt);
+    }
+    if (typeof input.isSphere360 === "boolean") {
+      updates.isSphere360 = input.isSphere360;
     }
 
     db.transaction((tx) => {
@@ -355,7 +365,11 @@ export class PhotoMutationService {
     );
     const updatedReasons: MediaUpdatedReason[] = [];
     if (input.takenAt) updatedReasons.push(MediaUpdatedReason.TAKEN_AT);
-    if (typeof input.title !== "undefined" || typeof input.description !== "undefined") {
+    if (
+      typeof input.title !== "undefined" ||
+      typeof input.description !== "undefined" ||
+      typeof input.isSphere360 === "boolean"
+    ) {
       updatedReasons.push(MediaUpdatedReason.METADATA);
     }
     if (typeof input.isFavorite === "boolean") updatedReasons.push(MediaUpdatedReason.FAVORITE);

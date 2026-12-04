@@ -1,11 +1,15 @@
 import { db } from "../../../common/db/index.js";
 import { settings } from "../schema/settings.schema.js";
-import type { AppSettings, UpdateSettingsInput } from "@repo/contracts";
+import {
+  ThemeMode,
+  type AppSettings,
+  type UpdateSettingsInput,
+} from "@repo/contracts";
 
 const DEFAULT_SETTINGS: AppSettings = {
   appName: "PrivateGL",
   allowRegistration: true,
-  themePreference: "dark",
+  themePreference: ThemeMode.DARK,
   accentColor: "#3b82f6",
   trashRetentionDays: 30,
   autoScanIntervalMinutes: 30,

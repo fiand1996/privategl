@@ -1,12 +1,17 @@
 import { MediaItemRecord } from "@repo/contracts";
-import { ChevronLeft, ChevronRight, Focus } from "lucide-react";
-import React, { useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Focus, Loader2 } from "lucide-react";
+import React, { Suspense, lazy, useRef, useState } from "react";
 import { RegionCropBox } from "../utils/lightboxFormatters";
+
+const Panorama360Viewer = lazy(() =>
+  import("./Panorama360Viewer").then((m) => ({ default: m.Panorama360Viewer })),
+);
 
 interface LightboxMediaStageProps {
   photo: MediaItemRecord;
   fileUrl: string;
   isVideo: boolean;
+  is360Active: boolean;
   hasPrev: boolean;
   hasNext: boolean;
   currentIndex: number;
@@ -29,6 +34,7 @@ interface LightboxMediaStageProps {
   onRegionBoxChange: React.Dispatch<React.SetStateAction<RegionCropBox | null>>;
   onSearchRegion: () => void;
   onCancelRegionMode: () => void;
+  onExit360: () => void;
   onPauseSlideshow: () => void;
 }
 
@@ -36,6 +42,7 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
   photo,
   fileUrl,
   isVideo,
+  is360Active,
   hasPrev,
   hasNext,
   currentIndex,
@@ -56,6 +63,7 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
   onRegionBoxChange,
   onSearchRegion,
   onCancelRegionMode,
+  onExit360,
   onPauseSlideshow,
 }) => {
   const [isPanning, setIsPanning] = useState(false);
@@ -103,7 +111,7 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
     <div
       ref={mediaCanvasRef}
       onWheel={(e) => {
-        if (isVideo || regionMode) return;
+        if (isVideo || regionMode || is360Active) return;
         if (Math.abs(e.deltaY) < 2) return;
         const delta = e.deltaY < 0 ? 0.25 : -0.25;
         const nextZoom = Math.max(0.5, Math.min(4, Number((zoomLevel + delta).toFixed(2))));
@@ -124,7 +132,7 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
         onZoomChange(nextZoom);
       }}
       onPointerDown={(e) => {
-        if (isVideo || regionMode || zoomLevel <= 1) return;
+        if (isVideo || regionMode || is360Active || zoomLevel <= 1) return;
         if ((e.target as HTMLElement).closest("button")) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         panDragRef.current = {
@@ -157,7 +165,7 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
         }
       }}
       onDoubleClick={(e) => {
-        if (isVideo || regionMode) return;
+        if (isVideo || regionMode || is360Active) return;
         if ((e.target as HTMLElement).closest("button")) return;
         if (zoomLevel > 1) {
           onZoomChange(1);
@@ -175,7 +183,7 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
         }
       }}
       className={`flex-1 min-w-0 flex items-center justify-center p-4 sm:p-6 overflow-hidden relative transition-all duration-200 touch-none ${
-        !isVideo && zoomLevel > 1
+        !isVideo && !is360Active && zoomLevel > 1
           ? isPanning
             ? "cursor-grabbing"
             : "cursor-grab"
@@ -225,6 +233,26 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
             </div>
           )}
         </div>
+      ) : is360Active ? (
+        <Suspense
+          fallback={
+            <div className="flex h-full w-full items-center justify-center">
+              <div className="flex items-center gap-2 rounded-full border border-border-default bg-elevated/90 px-4 py-2 text-xs font-medium text-content-primary shadow-xl">
+                <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                <span>Initializing 360° viewer...</span>
+              </div>
+            </div>
+          }
+        >
+          <Panorama360Viewer
+            photoId={photo.id}
+            updatedAt={photo.updatedAt}
+            filename={photo.filename}
+            fallbackUrl={fileUrl}
+            hideHud={slideshowPlaying}
+            onExit360={onExit360}
+          />
+        </Suspense>
       ) : (
         <img
           ref={imgRef}

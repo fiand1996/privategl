@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FolderSortOption } from "@repo/contracts";
+import { FolderSortOption, MoveConflictStrategy } from "@repo/contracts";
 
 export const BrowseFolderSchema = z.object({
   libraryId: z.string().min(1, "Library ID is required"),
@@ -27,7 +27,9 @@ export const MoveMediaSchema = z.object({
   mediaIds: z.array(z.string().min(1)).min(1, "At least one media item is required"),
   targetLibraryId: z.string().min(1, "Target library ID is required"),
   targetPath: z.string().optional(),
-  conflictStrategy: z.enum(["rename", "skip"]).default("rename"),
+  conflictStrategy: z
+    .nativeEnum(MoveConflictStrategy)
+    .default(MoveConflictStrategy.RENAME),
 });
 
 export const UploadFolderQuerySchema = z.object({

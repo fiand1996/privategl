@@ -14,7 +14,9 @@ import {
   NotFoundError,
 } from "../../../common/errors/index.js";
 import {
+  SortOrder,
   UserRole,
+  UserSortBy,
   UserStatus,
   PaginationMeta,
   SseEventType,
@@ -54,8 +56,8 @@ export class UserService {
       search,
       role,
       status,
-      sortBy = "createdAt",
-      sortOrder = "desc",
+      sortBy = UserSortBy.CREATED_AT,
+      sortOrder = SortOrder.DESC,
     } = query;
 
     const offset = (page - 1) * limit;
@@ -85,17 +87,17 @@ export class UserService {
 
     // 2. Sort column
     const sortColumn =
-      sortBy === "username"
+      sortBy === UserSortBy.USERNAME
         ? users.username
-        : sortBy === "role"
+        : sortBy === UserSortBy.ROLE
           ? users.role
-          : sortBy === "status"
+          : sortBy === UserSortBy.STATUS
             ? users.status
-            : sortBy === "lastLoginAt"
+            : sortBy === UserSortBy.LAST_LOGIN_AT
               ? users.lastLoginAt
               : users.createdAt;
 
-    const orderFn = sortOrder === "asc" ? asc : desc;
+    const orderFn = sortOrder === SortOrder.ASC ? asc : desc;
 
     // 3. Paginated Data
     const rows = db

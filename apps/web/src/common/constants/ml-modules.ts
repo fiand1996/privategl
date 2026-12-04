@@ -16,14 +16,14 @@ export interface MlModuleDescriptor {
 
 export const ML_MODULES: readonly MlModuleDescriptor[] = [
   {
-    module: "semantic",
+    module: MlReindexModule.SEMANTIC,
     configKey: "enableSemanticSearch",
     label: "Semantic Search",
     description:
       "Recompute visual embeddings for natural-language & similar-image search",
   },
   {
-    module: "ocr",
+    module: MlReindexModule.OCR,
     configKey: "enableOcr",
     label: "OCR Text",
     description:
@@ -31,7 +31,7 @@ export const ML_MODULES: readonly MlModuleDescriptor[] = [
     photoOnly: true,
   },
   {
-    module: "faces",
+    module: MlReindexModule.FACES,
     configKey: "enableFaceDetection",
     label: "Face Recognition",
     description:
@@ -39,7 +39,7 @@ export const ML_MODULES: readonly MlModuleDescriptor[] = [
     photoOnly: true,
   },
   {
-    module: "illustrationTagger",
+    module: MlReindexModule.ILLUSTRATION_TAGGER,
     configKey: "enableIllustrationTagger",
     label: "Illustration Tagging",
     description:
@@ -47,7 +47,7 @@ export const ML_MODULES: readonly MlModuleDescriptor[] = [
     photoOnly: true,
   },
   {
-    module: "autoTags",
+    module: MlReindexModule.AUTO_TAGS,
     configKey: "enableAutoTags",
     label: "Auto-Tags",
     description:

@@ -1,4 +1,9 @@
-import { AlbumRecord, AlbumType } from "@repo/contracts";
+import {
+  AlbumRecord,
+  AlbumSortBy,
+  AlbumType,
+  SortOrder,
+} from "@repo/contracts";
 import { Check, FolderPlus, Image as ImageIcon, Plus, Search } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { Button } from "../../../common/components/ui/Button";
@@ -54,8 +59,8 @@ export const AddToVirtualAlbumModal: React.FC<AddToVirtualAlbumModalProps> = ({
           page: targetPage,
           limit: 50,
           search: searchTerm || undefined,
-          sortBy: "updatedAt",
-          sortOrder: "desc",
+          sortBy: AlbumSortBy.UPDATED_AT,
+          sortOrder: SortOrder.DESC,
         });
         setAlbums((prev) => (append ? [...prev, ...res.items] : res.items));
         setPage(res.pagination.page);

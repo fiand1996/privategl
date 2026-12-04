@@ -16,6 +16,7 @@ import {
   MediaType,
   MediaUpdatedReason,
   MediaUpdatedSseData,
+  NearDuplicateKind,
   NearDuplicatesResponse,
   SseEventType,
 } from "@repo/contracts";
@@ -506,8 +507,12 @@ export const DuplicatesView: React.FC = () => {
             <Card key={group.id} className="p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Badge variant={group.kind === "visual" ? "info" : "default"}>
-                    {group.kind === "visual"
+                  <Badge
+                    variant={
+                      group.kind === NearDuplicateKind.VISUAL ? "info" : "default"
+                    }
+                  >
+                    {group.kind === NearDuplicateKind.VISUAL
                       ? `Visual Match${group.similarity ? ` · ${Math.round(group.similarity * 100)}%` : ""}`
                       : "Burst Shot"}
                   </Badge>
@@ -529,7 +534,11 @@ export const DuplicatesView: React.FC = () => {
                     key={item.id}
                     item={item}
                     keepLabel="Keep Best"
-                    extraLabel={group.kind === "visual" ? "Similar" : "Burst"}
+                    extraLabel={
+                      group.kind === NearDuplicateKind.VISUAL
+                        ? "Similar"
+                        : "Burst"
+                    }
                     isOriginal={idx === 0}
                     isSelected={selectedIds.has(item.id)}
                     onToggleSelect={() => toggleSelect(item.id)}

@@ -1,3 +1,9 @@
+import {
+  DUPLICATE_CHECK_MODES,
+  MEDIA_SEARCH_TYPES,
+  MEDIA_TOPICS,
+  MEDIA_TYPES,
+} from "@repo/contracts";
 import type { LlmToolDefinition } from "../provider/assistant-provider.types.js";
 import {
   AssistantToolExecutionContext,
@@ -8,12 +14,12 @@ const FLAT_SMART_QUERY_PROPERTIES = {
   search: { type: "string" },
   searchType: {
     type: "string",
-    enum: ["context", "semantic", "filename", "description", "path"],
+    enum: [...MEDIA_SEARCH_TYPES],
   },
   favoriteOnly: { type: "boolean" },
   hasOcr: { type: "boolean" },
   minRating: { type: "number" },
-  mediaType: { type: "string", enum: ["photo", "video"] },
+  mediaType: { type: "string", enum: [...MEDIA_TYPES] },
   personIds: { type: "array", items: { type: "string" } },
   tagIds: { type: "array", items: { type: "string" } },
   cameraMake: { type: "string" },
@@ -60,11 +66,11 @@ const READ_TOOLS: LlmToolDefinition[] = [
         },
         searchType: {
           type: "string",
-          enum: ["context", "semantic", "filename", "description", "path"],
+          enum: [...MEDIA_SEARCH_TYPES],
           description:
             "'semantic' searches visual image embeddings (best for scenes, objects, clothing, actions); 'context' searches text metadata, tags, descriptions, filenames, locations, and OCR (default); 'filename', 'description', 'path' restrict matching to that field.",
         },
-        mediaType: { type: "string", enum: ["photo", "video"] },
+        mediaType: { type: "string", enum: [...MEDIA_TYPES] },
         favoriteOnly: { type: "boolean" },
         hasOcr: { type: "boolean" },
         minRating: { type: "number" },
@@ -86,16 +92,7 @@ const READ_TOOLS: LlmToolDefinition[] = [
         },
         topic: {
           type: "string",
-          enum: [
-            "panoramas",
-            "vertical",
-            "portraits",
-            "raw",
-            "geotagged",
-            "long-exposure",
-            "night",
-            "videos",
-          ],
+          enum: [...MEDIA_TOPICS],
         },
         anyOf: {
           type: "array",
@@ -198,7 +195,7 @@ const READ_TOOLS: LlmToolDefinition[] = [
       properties: {
         mode: {
           type: "string",
-          enum: ["exact", "near", "both"],
+          enum: [...DUPLICATE_CHECK_MODES],
           description: "Which duplicate check to run (default: both)",
         },
         limitGroups: {

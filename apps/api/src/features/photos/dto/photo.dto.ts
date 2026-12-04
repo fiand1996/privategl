@@ -1,9 +1,12 @@
 import { z } from "zod";
 import {
+  DateGrouping,
   ImageEditProviderPreset,
   ImageEditProviderProtocol,
   MEDIA_TYPES,
+  MediaSearchType,
   MediaTimelineView,
+  MediaTopic,
   PhotoAiEditAction,
   PhotoEditSaveMode,
 } from "@repo/contracts";
@@ -11,7 +14,7 @@ import {
 export const QueryPhotosSchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  dateGrouping: z.enum(["day", "month", "year"]).default("day"),
+  dateGrouping: z.nativeEnum(DateGrouping).default(DateGrouping.DAY),
   view: z.nativeEnum(MediaTimelineView).default(MediaTimelineView.LIBRARY),
   favoriteOnly: z.preprocess((v) => v === "true" || v === true, z.boolean().optional()),
   hasOcr: z.preprocess((v) => v === "true" || v === true, z.boolean().optional()),
@@ -19,9 +22,7 @@ export const QueryPhotosSchema = z.object({
   minRating: z.coerce.number().int().min(1).max(5).optional(),
   mediaType: z.enum(MEDIA_TYPES).optional(),
   search: z.string().optional(),
-  searchType: z
-    .enum(["context", "filename", "description", "path", "semantic"])
-    .optional(),
+  searchType: z.nativeEnum(MediaSearchType).optional(),
   similarToId: z.string().optional(),
   cameraMake: z.string().optional(),
   cameraModel: z.string().optional(),
@@ -53,18 +54,7 @@ export const QueryPhotosSchema = z.object({
   locationCountry: z.string().optional(),
   albumId: z.string().optional(),
   folderPath: z.string().optional(),
-  topic: z
-    .enum([
-      "panoramas",
-      "vertical",
-      "portraits",
-      "raw",
-      "geotagged",
-      "long-exposure",
-      "night",
-      "videos",
-    ])
-    .optional(),
+  topic: z.nativeEnum(MediaTopic).optional(),
 });
 export type QueryPhotosInput = z.infer<typeof QueryPhotosSchema>;
 
@@ -92,6 +82,7 @@ export const UpdateSinglePhotoSchema = z.object({
   description: z.string().max(5000).optional(),
   takenAt: z.string().datetime().optional(),
   tagIds: z.array(z.string()).optional(),
+  isSphere360: z.boolean().optional(),
 });
 export type UpdateSinglePhotoInput = z.infer<typeof UpdateSinglePhotoSchema>;
 
@@ -108,6 +99,7 @@ export const BulkUpdatePhotosSchema = z.object({
   title: z.string().max(255).optional(),
   description: z.string().max(5000).optional(),
   takenAt: z.string().datetime().optional(),
+  isSphere360: z.boolean().optional(),
 });
 export type BulkUpdatePhotosInput = z.infer<typeof BulkUpdatePhotosSchema>;
 

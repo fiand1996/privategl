@@ -8,12 +8,14 @@ import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.sche
 import { PhotoService } from "../../photos/service/photo.service.js";
 import {
   AlbumRecord,
+  AlbumSortBy,
   AlbumType,
   AlbumUpdatedAction,
   type AlbumUpdatedSseData,
   AlbumsListResponse,
   CreateVirtualAlbumInput,
   QueryAlbumsInput,
+  SortOrder,
   SseEventType,
   UpdateVirtualAlbumInput,
   MediaItemRecord,
@@ -119,8 +121,8 @@ export class AlbumService {
       page = 1,
       limit = 48,
       search,
-      sortBy = "createdAt",
-      sortOrder = "desc",
+      sortBy = AlbumSortBy.CREATED_AT,
+      sortOrder = SortOrder.DESC,
     } = query;
 
     const safePage = Math.max(1, page);
@@ -202,13 +204,13 @@ export class AlbumService {
     const totalPages = Math.max(1, Math.ceil(total / safeLimit));
 
     const orderColumn =
-      sortBy === "name"
+      sortBy === AlbumSortBy.NAME
         ? albums.name
-        : sortBy === "updatedAt"
+        : sortBy === AlbumSortBy.UPDATED_AT
           ? albums.updatedAt
           : albums.createdAt;
-    const orderExpr = sortOrder === "asc" ? asc(orderColumn) : desc(orderColumn);
-    const tieOrderExpr = sortOrder === "asc" ? asc(albums.id) : desc(albums.id);
+    const orderExpr = sortOrder === SortOrder.ASC ? asc(orderColumn) : desc(orderColumn);
+    const tieOrderExpr = sortOrder === SortOrder.ASC ? asc(albums.id) : desc(albums.id);
 
     const rows = db
       .select()

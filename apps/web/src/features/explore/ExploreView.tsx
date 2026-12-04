@@ -1,5 +1,6 @@
 import {
   ExploreSummaryResponse,
+  MediaTopic,
   MomentCoverSummary,
   SpaceRole,
   SseEventType,
@@ -9,6 +10,7 @@ import {
   Aperture,
   Camera,
   ChevronRight,
+  Compass,
   CopyCheck,
   Heart,
   Image as ImageIcon,
@@ -495,18 +497,20 @@ export const ExploreView: React.FC = () => {
           {/* Zone 3: Formats & Metadata Topics */}
           {(() => {
             const visibleTopics = (summary.topics || []).filter(
-              (t) => t.id !== "videos" && t.count > 0,
+              (t) => t.id !== MediaTopic.VIDEOS && t.count > 0,
             );
             if (visibleTopics.length === 0) return null;
 
-            const iconMap: Record<string, React.ReactNode> = {
-              raw: <Camera className="h-5 w-5 text-accent" />,
-              panoramas: <MountainSnow className="h-5 w-5 text-accent" />,
-              vertical: <Maximize2 className="h-5 w-5 text-accent" />,
-              portraits: <Maximize2 className="h-5 w-5 text-accent" />,
-              geotagged: <MapPin className="h-5 w-5 text-accent" />,
-              "long-exposure": <Timer className="h-5 w-5 text-accent" />,
-              night: <Moon className="h-5 w-5 text-accent" />,
+            const iconMap: Record<MediaTopic, React.ReactNode> = {
+              [MediaTopic.RAW]: <Camera className="h-5 w-5 text-accent" />,
+              [MediaTopic.PANORAMAS]: <MountainSnow className="h-5 w-5 text-accent" />,
+              [MediaTopic.SPHERE_360]: <Compass className="h-5 w-5 text-accent" />,
+              [MediaTopic.VERTICAL]: <Maximize2 className="h-5 w-5 text-accent" />,
+              [MediaTopic.PORTRAITS]: <Maximize2 className="h-5 w-5 text-accent" />,
+              [MediaTopic.GEOTAGGED]: <MapPin className="h-5 w-5 text-accent" />,
+              [MediaTopic.LONG_EXPOSURE]: <Timer className="h-5 w-5 text-accent" />,
+              [MediaTopic.NIGHT]: <Moon className="h-5 w-5 text-accent" />,
+              [MediaTopic.VIDEOS]: <Play className="h-5 w-5 text-accent" />,
             };
 
             return (

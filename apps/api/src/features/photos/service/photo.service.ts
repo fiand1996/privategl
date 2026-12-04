@@ -1,6 +1,7 @@
 import type { SQLWrapper } from "drizzle-orm";
 import {
   BulkUpdateMediaInput,
+  DateGrouping,
   DeleteMediaResult,
   MapClustersResponse,
   MediaGearFilterOptionsResponse,
@@ -126,7 +127,7 @@ export class PhotoService {
       limit?: number;
       view?: MediaTimelineView;
       cursor?: string;
-      dateGrouping?: "day" | "month" | "year";
+      dateGrouping?: DateGrouping;
     } = {}
   ): Promise<MediaTimelineResponse> {
     return PhotoTimelineService.executeTimelineQuery(baseConditions, options);

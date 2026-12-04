@@ -866,15 +866,15 @@ export const LibrariesView: React.FC = () => {
                   onClick={() => {
                     const enabled: MlReindexModule[] = [];
                     if (mlStatus.spaceStats.semanticEnabledInSpace)
-                      enabled.push("semantic");
+                      enabled.push(MlReindexModule.SEMANTIC);
                     if (mlStatus.spaceStats.autoTagsEnabledInSpace)
-                      enabled.push("autoTags");
+                      enabled.push(MlReindexModule.AUTO_TAGS);
                     if (mlStatus.spaceStats.ocrEnabledInSpace)
-                      enabled.push("ocr");
+                      enabled.push(MlReindexModule.OCR);
                     if (mlStatus.spaceStats.facesEnabledInSpace)
-                      enabled.push("faces");
+                      enabled.push(MlReindexModule.FACES);
                     if (mlStatus.spaceStats.illustrationTaggerEnabledInSpace) {
-                      enabled.push("illustrationTagger");
+                      enabled.push(MlReindexModule.ILLUSTRATION_TAGGER);
                     }
                     setSelectedReindexModules(enabled);
                     setReindexModalOpen(true);
@@ -1032,13 +1032,13 @@ export const LibrariesView: React.FC = () => {
           {mlStatus && (
             <div className="space-y-2">
               {ML_MODULES.filter((opt) => {
-                if (opt.module === "semantic")
+                if (opt.module === MlReindexModule.SEMANTIC)
                   return mlStatus.spaceStats.semanticEnabledInSpace;
-                if (opt.module === "autoTags")
+                if (opt.module === MlReindexModule.AUTO_TAGS)
                   return mlStatus.spaceStats.autoTagsEnabledInSpace;
-                if (opt.module === "ocr")
+                if (opt.module === MlReindexModule.OCR)
                   return mlStatus.spaceStats.ocrEnabledInSpace;
-                if (opt.module === "faces")
+                if (opt.module === MlReindexModule.FACES)
                   return mlStatus.spaceStats.facesEnabledInSpace;
                 return mlStatus.spaceStats.illustrationTaggerEnabledInSpace;
               }).map((opt) => {

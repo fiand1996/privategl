@@ -1,4 +1,4 @@
-import { MediaType } from "@repo/contracts";
+import { MediaSearchType, MediaType } from "@repo/contracts";
 import {
   Calendar,
   Film,
@@ -56,7 +56,7 @@ export const SearchFilterPills: React.FC<SearchFilterPillsProps> = ({
     SEARCH_TYPE_OPTIONS.find((o) => o.id === currentFilters.searchType) ||
     SEARCH_TYPE_OPTIONS[0];
   const ActiveTypeIcon = activeTypeOption.icon;
-  const isTypeModified = currentFilters.searchType !== "context";
+  const isTypeModified = currentFilters.searchType !== MediaSearchType.CONTEXT;
 
   const placeSummary =
     currentFilters.locationCity ||

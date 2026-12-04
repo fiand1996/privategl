@@ -1,8 +1,10 @@
 import {
   AssistantPrivacyPolicy,
   AssistantProposedAction,
+  MEDIA_SEARCH_TYPES,
   MediaItemRecord,
   MediaQueryInput,
+  MediaSearchType,
   MediaType,
   SmartAlbumRule,
   SpaceRole,
@@ -115,14 +117,8 @@ function parseFlatSmartQuery(raw: unknown): SmartAlbumRule | undefined {
   const search = asOptionalString(obj.search);
   if (search) rule.search = search;
   const searchType = asOptionalString(obj.searchType);
-  if (
-    searchType === "context" ||
-    searchType === "filename" ||
-    searchType === "description" ||
-    searchType === "path" ||
-    searchType === "semantic"
-  ) {
-    rule.searchType = searchType;
+  if (searchType && (MEDIA_SEARCH_TYPES as readonly string[]).includes(searchType)) {
+    rule.searchType = searchType as MediaSearchType;
   }
   const favoriteOnly = asOptionalBoolean(obj.favoriteOnly);
   if (favoriteOnly !== undefined) rule.favoriteOnly = favoriteOnly;

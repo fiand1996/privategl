@@ -1,5 +1,11 @@
 import type { PaginationMeta } from "./common.js";
-import type { AlbumType, MediaType } from "./enums.js";
+import type {
+  AlbumSortBy,
+  AlbumType,
+  MediaSearchType,
+  MediaType,
+  SortOrder,
+} from "./enums.js";
 import type { MediaItemRecord } from "./photos.js";
 
 // ==========================================
@@ -8,7 +14,7 @@ import type { MediaItemRecord } from "./photos.js";
 
 export interface SmartAlbumRule {
   search?: string;
-  searchType?: "context" | "filename" | "description" | "path" | "semantic";
+  searchType?: MediaSearchType;
   favoriteOnly?: boolean;
   hasOcr?: boolean;
   minRating?: number;
@@ -65,8 +71,8 @@ export interface QueryAlbumsInput {
   page?: number;
   limit?: number;
   search?: string;
-  sortBy?: "createdAt" | "name" | "updatedAt";
-  sortOrder?: "asc" | "desc";
+  sortBy?: AlbumSortBy;
+  sortOrder?: SortOrder;
 }
 
 export interface AlbumsListResponse {

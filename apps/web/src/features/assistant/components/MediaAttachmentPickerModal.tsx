@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { MediaItemRecord, MediaTimelineView } from "@repo/contracts";
+import {
+  MediaItemRecord,
+  MediaSearchType,
+  MediaTimelineView,
+} from "@repo/contracts";
 import { Check, Search } from "lucide-react";
 import { Button } from "../../../common/components/ui/Button";
 import { Input } from "../../../common/components/ui/Input";
@@ -45,7 +49,7 @@ export const MediaAttachmentPickerModal: React.FC<
           view: MediaTimelineView.LIBRARY,
           limit: 36,
           ...(search.trim()
-            ? { search: search.trim(), searchType: "context" }
+            ? { search: search.trim(), searchType: MediaSearchType.CONTEXT }
             : {}),
         })
         .then((res) => {

@@ -515,16 +515,20 @@ export class MlQueueService {
 
     const requested = modules && modules.length > 0 ? new Set(modules) : null;
     const resetSemantic =
-      Boolean(space.mlEnableSemantic) && (!requested || requested.has("semantic"));
+      Boolean(space.mlEnableSemantic) &&
+      (!requested || requested.has(MlReindexModule.SEMANTIC));
     const resetFaces =
-      Boolean(space.mlEnableFaces) && (!requested || requested.has("faces"));
+      Boolean(space.mlEnableFaces) &&
+      (!requested || requested.has(MlReindexModule.FACES));
     const resetOcr =
-      Boolean(space.mlEnableOcr) && (!requested || requested.has("ocr"));
+      Boolean(space.mlEnableOcr) &&
+      (!requested || requested.has(MlReindexModule.OCR));
     const resetIllustration =
       Boolean(space.mlEnableIllustrationTagger) &&
-      (!requested || requested.has("illustrationTagger"));
+      (!requested || requested.has(MlReindexModule.ILLUSTRATION_TAGGER));
     const resetAutoTags =
-      Boolean(space.mlEnableAutoTags) && (!requested || requested.has("autoTags"));
+      Boolean(space.mlEnableAutoTags) &&
+      (!requested || requested.has(MlReindexModule.AUTO_TAGS));
 
     if (!resetSemantic && !resetFaces && !resetOcr && !resetIllustration && !resetAutoTags) {
       return emptyTriggerResponse(0, true);

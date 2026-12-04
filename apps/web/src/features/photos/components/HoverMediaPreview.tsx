@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Play } from "lucide-react";
+import { Compass, Play } from "lucide-react";
 import { MediaItemRecord, MediaType } from "@repo/contracts";
 import { api } from "../../../common/lib/api-client";
 
@@ -176,9 +176,10 @@ export const MediaTypeBadge: React.FC<MediaTypeBadgeProps> = ({
 }) => {
   const isVideo = item.mediaType === MediaType.VIDEO;
   const isAnimated = !isVideo && isAnimatedImage(item);
-  const isRaw = !isVideo && !isAnimated && isRawImage(item);
+  const isSphere360 = !isVideo && !isAnimated && Boolean(item.isSphere360);
+  const isRaw = !isVideo && !isAnimated && !isSphere360 && isRawImage(item);
 
-  if (!isVideo && !isAnimated && !isRaw) return null;
+  if (!isVideo && !isAnimated && !isSphere360 && !isRaw) return null;
 
   const duration = isVideo ? formatMediaDuration(item.durationSeconds) : null;
   const isGif =
@@ -190,7 +191,9 @@ export const MediaTypeBadge: React.FC<MediaTypeBadgeProps> = ({
       ? "GIF"
       : isAnimated
         ? "ANIM"
-        : "RAW";
+        : isSphere360
+          ? "360°"
+          : "RAW";
   const showPlayIcon = isVideo || isAnimated;
 
   const containerClass =
@@ -201,6 +204,7 @@ export const MediaTypeBadge: React.FC<MediaTypeBadgeProps> = ({
   return (
     <div className={containerClass}>
       {showPlayIcon && <Play className="h-2.5 w-2.5 fill-current" />}
+      {isSphere360 && <Compass className="h-2.5 w-2.5" />}
       <span>{label}</span>
     </div>
   );

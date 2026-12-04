@@ -1,0 +1,1 @@
+ALTER TABLE `media_items` ADD `is_sphere_360` integer DEFAULT false NOT NULL;

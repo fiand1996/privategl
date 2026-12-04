@@ -1,9 +1,11 @@
 import {
   AlbumRecord,
+  AlbumSortBy,
   AlbumType,
   AlbumUpdatedSseData,
   MediaType,
   SmartAlbumRule,
+  SortOrder,
   SseEventType,
 } from "@repo/contracts";
 import {
@@ -88,7 +90,10 @@ export const AlbumsView: React.FC = () => {
         ? AlbumType.SMART
         : AlbumType.DIRECTORY;
   const searchQuery = searchParams.get("search") || "";
-  const sortOrder = searchParams.get("sort") === "name" ? "name" : "createdAt";
+  const sortOrder: AlbumSortBy =
+    searchParams.get("sort") === AlbumSortBy.NAME
+      ? AlbumSortBy.NAME
+      : AlbumSortBy.CREATED_AT;
   const currentQueryKey = `${activeTab}:${searchQuery}:${sortOrder}`;
 
   const [searchInput, setSearchInput] = useState(searchQuery);
@@ -134,7 +139,8 @@ export const AlbumsView: React.FC = () => {
           limit: ALBUMS_PAGE_SIZE,
           search: searchQuery || undefined,
           sortBy: sortOrder,
-          sortOrder: sortOrder === "name" ? "asc" : "desc",
+          sortOrder:
+            sortOrder === AlbumSortBy.NAME ? SortOrder.ASC : SortOrder.DESC,
         });
 
         setAlbumState((prev) => {

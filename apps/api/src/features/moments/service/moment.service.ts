@@ -6,6 +6,7 @@ import { PhotoService } from "../../photos/service/photo.service.js";
 import { momentDismissals } from "../schema/moment.schema.js";
 import { MomentDetailQueryInput, QueryMomentsInput } from "../dto/moment.dto.js";
 import {
+  DateGrouping,
   MediaTimelineView,
   MediaType,
   MomentCoverSummary,
@@ -590,7 +591,7 @@ export class MomentService {
       limit: query.limit,
       view: MediaTimelineView.LIBRARY,
       cursor: query.cursor,
-      dateGrouping: "day",
+      dateGrouping: DateGrouping.DAY,
     });
 
     const dismissed = db

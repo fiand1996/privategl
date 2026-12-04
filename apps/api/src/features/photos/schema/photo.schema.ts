@@ -65,6 +65,7 @@ export const mediaItems = sqliteTable(
     orientation: integer("orientation").default(1),
     hasThumbnail: integer("has_thumbnail", { mode: "boolean" }).notNull().default(false),
     isAnimated: integer("is_animated", { mode: "boolean" }).notNull().default(false),
+    isSphere360: integer("is_sphere_360", { mode: "boolean" }).notNull().default(false),
     isArchived: integer("is_archived", { mode: "boolean" }).notNull().default(false),
     trashedAt: integer("trashed_at", { mode: "timestamp_ms" }),
     ocrText: text("ocr_text"),
