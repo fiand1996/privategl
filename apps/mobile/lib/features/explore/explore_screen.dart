@@ -34,11 +34,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     Future.microtask(_load);
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool silent = false}) async {
+    if (!silent || _summary == null) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final api = ref.read(apiClientProvider);
       final summaryFuture = api.getExploreSummary();
@@ -53,9 +55,16 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         _summary = summary;
         _moments = momentsRes?.moments ?? const [];
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
+      if (_summary != null && silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString())),
+        );
+        return;
+      }
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -130,10 +139,10 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       Future.microtask(_load);
     }
 
-    if (_loading) {
+    if (_loading && _summary == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_error != null || _summary == null) {
+    if ((_error != null && _summary == null) || _summary == null) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -155,7 +164,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         .toList();
 
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(silent: true),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [

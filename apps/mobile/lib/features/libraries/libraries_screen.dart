@@ -26,20 +26,29 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
     Future.microtask(_load);
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool silent = false}) async {
+    if (!silent || _libraries.isEmpty) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final list = await ref.read(apiClientProvider).listLibraries();
       if (!mounted) return;
       setState(() {
         _libraries = list;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
+      if (silent && _libraries.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString())),
+        );
+        return;
+      }
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -109,9 +118,9 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
           ),
         ],
       ),
-      body: _loading
+      body: _loading && _libraries.isEmpty
           ? const Center(child: CircularProgressIndicator())
-          : _error != null
+          : _error != null && _libraries.isEmpty
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -133,7 +142,7 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
                       ),
                     )
                   : RefreshIndicator(
-                      onRefresh: _load,
+                      onRefresh: () => _load(silent: true),
                       child: ListView.builder(
                         padding: const EdgeInsets.all(16),
                         itemCount: _libraries.length,

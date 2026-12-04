@@ -966,4 +966,43 @@ void main() {
     expect(find.text('QUICK FILTERS'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Explore pull-to-refresh retains visible content without flicker',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      spaceName: 'Family Space',
+      dateLabel: 'Dec 4, 2026',
+      includeItems: true,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const HomeShellScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Explore'));
+    await tester.pumpAndSettle();
+    expect(find.text('Top Rated (5 Stars)'), findsOneWidget);
+
+    await tester.fling(find.byType(ListView).first, const Offset(0, 300), 1000);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Top Rated (5 Stars)'), findsOneWidget);
+
+    await tester.pumpAndSettle();
+    expect(find.text('Top Rated (5 Stars)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

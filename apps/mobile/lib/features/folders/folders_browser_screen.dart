@@ -98,6 +98,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   Future<void> _loadFolder({
     String? path,
     bool append = false,
+    bool silent = false,
   }) async {
     final libraryId = _selectedLibraryId;
     if (libraryId == null) return;
@@ -106,7 +107,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     if (append) {
       if (_loadingMore || !_hasMore || _cursor == null) return;
       setState(() => _loadingMore = true);
-    } else {
+    } else if (!silent || nextPath != _currentPath) {
       setState(() {
         _currentPath = nextPath;
         _selectedIds.clear();
@@ -136,14 +137,26 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
           ];
         } else {
           _media = res.media;
+          if (silent && _selectedIds.isNotEmpty) {
+            final validIds = _media.map((m) => m.id).toSet();
+            _selectedIds.removeWhere((id) => !validIds.contains(id));
+            if (_selectedIds.isEmpty) _selectionMode = false;
+          }
         }
         _cursor = res.nextCursor;
         _hasMore = res.hasMore;
         _loading = false;
         _loadingMore = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
+      if (silent && (_folders.isNotEmpty || _media.isNotEmpty)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString())),
+        );
+        return;
+      }
       setState(() {
         _loading = false;
         _loadingMore = false;
@@ -942,7 +955,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                           ),
                         )
                       : RefreshIndicator(
-                          onRefresh: () => _loadFolder(),
+                          onRefresh: () => _loadFolder(silent: true),
                           child: NotificationListener<ScrollNotification>(
                             onNotification: (n) {
                               if (n.metrics.pixels >=
