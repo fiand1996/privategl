@@ -1,4 +1,6 @@
+import { z } from "zod";
 import { pathParam, type RouteDoc } from "../../common/openapi/helpers.js";
+import { SpaceRecordSchema } from "../../common/openapi/response-schemas.js";
 import { CreateSpaceSchema, UpdateSpaceSchema } from "./dto/space.dto.js";
 
 export const spaceOpenApiRoutes: RouteDoc[] = [
@@ -7,6 +9,7 @@ export const spaceOpenApiRoutes: RouteDoc[] = [
     path: "/spaces",
     tag: "Spaces",
     summary: "List Spaces accessible by current user",
+    responseSchema: z.array(SpaceRecordSchema),
   },
   {
     method: "post",
@@ -15,6 +18,7 @@ export const spaceOpenApiRoutes: RouteDoc[] = [
     summary: "Create a new Space with optional ML preset",
     status: 201,
     bodySchema: CreateSpaceSchema,
+    responseSchema: SpaceRecordSchema,
   },
   {
     method: "patch",
@@ -23,6 +27,7 @@ export const spaceOpenApiRoutes: RouteDoc[] = [
     summary: "Update Space metadata or ML config",
     params: [pathParam("id", "Space ID")],
     bodySchema: UpdateSpaceSchema,
+    responseSchema: SpaceRecordSchema,
   },
   {
     method: "delete",

@@ -71,7 +71,17 @@ function buildOperation(route: RouteDoc): Record<string, unknown> {
   const responseMediaType = route.responseContentType ?? "application/json";
   const responseSchema =
     responseMediaType === "application/json"
-      ? { $ref: "#/components/schemas/ApiSuccessResponse" }
+      ? route.responseSchema
+        ? {
+            type: "object",
+            properties: {
+              success: { type: "boolean", enum: [true] },
+              data: zodToOpenApiSchema(route.responseSchema, "output"),
+              meta: { type: "object", additionalProperties: true },
+            },
+            required: ["success", "data"],
+          }
+        : { $ref: "#/components/schemas/ApiSuccessResponse" }
       : responseMediaType === "text/event-stream"
         ? { type: "string" }
         : { type: "string", format: "binary" };

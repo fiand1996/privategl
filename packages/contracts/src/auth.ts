@@ -36,6 +36,7 @@ export interface RegisterInput {
 
 export interface AuthTokenResult {
   token: string;
+  refreshToken?: string;
   user: AuthUser;
 }
 

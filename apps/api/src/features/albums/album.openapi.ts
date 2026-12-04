@@ -1,5 +1,9 @@
 import { pathParam, type RouteDoc } from "../../common/openapi/helpers.js";
 import {
+  AlbumRecordSchema,
+  AlbumsListResponseSchema,
+} from "../../common/openapi/response-schemas.js";
+import {
   CreateVirtualAlbumSchema,
   QueryAlbumsSchema,
   UpdateVirtualAlbumSchema,
@@ -14,6 +18,7 @@ export const albumOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "viewer",
     querySchema: QueryAlbumsSchema,
+    responseSchema: AlbumsListResponseSchema,
   },
   {
     method: "post",
@@ -24,6 +29,7 @@ export const albumOpenApiRoutes: RouteDoc[] = [
     role: "editor",
     status: 201,
     bodySchema: CreateVirtualAlbumSchema,
+    responseSchema: AlbumRecordSchema,
   },
   {
     method: "get",
@@ -33,6 +39,7 @@ export const albumOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "viewer",
     params: [pathParam("id", "Album ID")],
+    responseSchema: AlbumRecordSchema,
   },
   {
     method: "get",

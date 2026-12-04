@@ -1,6 +1,13 @@
 import type { RouteDoc } from "../../common/openapi/helpers.js";
 import {
+  AuthSetupStatusSchema,
+  AuthTokenResultSchema,
+  AuthUserSchema,
+  LoginResultSchema,
+} from "../../common/openapi/response-schemas.js";
+import {
   LoginSchema,
+  RefreshTokenBodySchema,
   RegisterSchema,
   TwoFactorConfirmSchema,
   TwoFactorEnableSchema,
@@ -17,6 +24,7 @@ export const authOpenApiRoutes: RouteDoc[] = [
     tag: "Auth",
     summary: "Check initial admin setup status",
     auth: false,
+    responseSchema: AuthSetupStatusSchema,
   },
   {
     method: "post",
@@ -25,6 +33,7 @@ export const authOpenApiRoutes: RouteDoc[] = [
     summary: "Authenticate with username/email and password",
     auth: false,
     bodySchema: LoginSchema,
+    responseSchema: LoginResultSchema,
   },
   {
     method: "post",
@@ -33,6 +42,7 @@ export const authOpenApiRoutes: RouteDoc[] = [
     summary: "Complete login with 2FA TOTP or recovery code",
     auth: false,
     bodySchema: TwoFactorVerifyLoginSchema,
+    responseSchema: AuthTokenResultSchema,
   },
   {
     method: "post",
@@ -42,13 +52,16 @@ export const authOpenApiRoutes: RouteDoc[] = [
     auth: false,
     status: 201,
     bodySchema: RegisterSchema,
+    responseSchema: AuthTokenResultSchema,
   },
   {
     method: "post",
     path: "/auth/refresh",
     tag: "Auth",
-    summary: "Rotate HttpOnly refresh cookie and mint new access token",
+    summary: "Rotate refresh token (cookie or JSON body for mobile) and mint new access token",
     auth: false,
+    bodySchema: RefreshTokenBodySchema,
+    responseSchema: AuthTokenResultSchema,
   },
   {
     method: "post",
@@ -56,12 +69,14 @@ export const authOpenApiRoutes: RouteDoc[] = [
     tag: "Auth",
     summary: "Revoke current session and clear refresh cookie",
     auth: false,
+    bodySchema: RefreshTokenBodySchema,
   },
   {
     method: "get",
     path: "/auth/me",
     tag: "Auth",
     summary: "Get current authenticated user profile",
+    responseSchema: AuthUserSchema,
   },
   {
     method: "patch",
@@ -69,6 +84,7 @@ export const authOpenApiRoutes: RouteDoc[] = [
     tag: "Auth",
     summary: "Update current user profile or password",
     bodySchema: UpdateProfileSchema,
+    responseSchema: AuthUserSchema,
   },
   {
     method: "get",

@@ -37,6 +37,10 @@ export const TwoFactorVerifyLoginSchema = z.object({
   code: z.string().trim().min(4).max(32),
 });
 
+export const RefreshTokenBodySchema = z.object({
+  refreshToken: z.string().trim().min(1).max(512).optional(),
+});
+
 export const TwoFactorSetupSchema = z.object({
   password: z.string().min(1),
 });
