@@ -61,6 +61,7 @@ import {
   triggerSelectedZipDownload,
 } from "../photos/components/MediaSelectionBar";
 import { GlobalSearchBar } from "./components/GlobalSearchBar";
+import { usePageTitle } from "../../common/hooks/usePageTitle";
 import {
   buildSearchQueryParams,
   DEFAULT_SEARCH_FILTERS,
@@ -82,6 +83,7 @@ export const SearchView: React.FC = () => {
     parseSearchQueryParams(searchParams),
   );
   const [searchInput, setSearchInput] = useState(() => filters.query);
+  usePageTitle(filters.query.trim() ? `Search: ${filters.query.trim()}` : "Search");
 
   const [peopleList, setPeopleList] = useState<PersonRecord[]>([]);
   const [peopleHasMore, setPeopleHasMore] = useState(false);

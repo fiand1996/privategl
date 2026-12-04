@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { resolveBackNavigation } from "../../common/lib/navigation";
+import { usePageTitle } from "../../common/hooks/usePageTitle";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import {
   ArrowLeft,
@@ -296,6 +297,8 @@ export const ExploreCategoryView: React.FC = () => {
         };
     }
   }, [type, value, tagName, placeCity, placeState, placeCountry]);
+
+  usePageTitle(categoryMeta.title);
 
   const loadPhotos = useCallback(
     async (cursor?: string) => {

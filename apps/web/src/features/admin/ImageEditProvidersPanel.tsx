@@ -30,6 +30,7 @@ import { Modal } from "../../common/components/ui/Modal";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useToast } from "../../common/context/ToastContext";
 import { api } from "../../common/lib/api-client";
+import { AdminTabHeader } from "./AdminTabHeader";
 
 interface ImageEditPresetTemplate {
   preset: ImageEditProviderPreset;
@@ -345,31 +346,27 @@ export const ImageEditProvidersPanel: React.FC = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-content-primary tracking-tight flex items-center gap-2">
+    <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
+      <AdminTabHeader
+        title={
+          <>
             <Wand2 className="h-5 w-5 text-accent" />
             <span>AI Image Edit Providers</span>
-          </h2>
-          <p className="text-xs text-content-muted mt-1">
-            Configure prompt-based image editing providers for the Lightbox photo
-            editor (Google Gemini, fal.ai, OpenAI Images, or OpenRouter). API keys
-            are encrypted at rest.
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          variant="primary"
-          size="sm"
-          onClick={openCreateModal}
-          className="shrink-0"
-        >
-          <Plus className="h-4 w-4" />
-          Add Provider
-        </Button>
-      </div>
+          </>
+        }
+        description="Configure prompt-based image editing providers for the Lightbox photo editor (Google Gemini, fal.ai, OpenAI Images, or OpenRouter). API keys are encrypted at rest."
+        actions={
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={openCreateModal}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add Provider</span>
+          </Button>
+        }
+      />
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

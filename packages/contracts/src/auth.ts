@@ -1,4 +1,8 @@
-import type { UserRole, UserStatus } from "./enums.js";
+import type {
+  AppearanceSettings,
+  UserRole,
+  UserStatus,
+} from "./enums.js";
 
 // ==========================================
 // Auth DTOs
@@ -10,6 +14,8 @@ export interface AuthUser {
   email?: string | null;
   role: UserRole;
   status: UserStatus;
+  twoFactorEnabled?: boolean;
+  appearance?: AppearanceSettings | null;
   lastLoginAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -31,6 +37,79 @@ export interface AuthTokenResult {
   user: AuthUser;
 }
 
+export type LoginResult =
+  | ({ requiresTwoFactor: false } & AuthTokenResult)
+  | { requiresTwoFactor: true; challengeToken: string };
+
+export interface UserSessionRecord {
+  id: string;
+  deviceLabel: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  isCurrent: boolean;
+  lastActiveAt: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  recoveryCodesRemaining: number;
+  enabledAt: string | null;
+}
+
+export interface TwoFactorSetupResponse {
+  secret: string;
+  otpauthUri: string;
+  qrDataUrl: string;
+}
+
+export interface TwoFactorRecoveryCodesResponse {
+  recoveryCodes: string[];
+}
+
+export interface OidcPublicConfig {
+  enabled: boolean;
+  displayName: string;
+}
+
+export interface OidcAdminConfig {
+  enabled: boolean;
+  displayName: string;
+  issuerUrl: string;
+  clientId: string;
+  hasClientSecret: boolean;
+  scopes: string;
+  autoLinkByEmail: boolean;
+}
+
+export interface UpdateOidcConfigInput {
+  enabled?: boolean;
+  displayName?: string;
+  issuerUrl?: string;
+  clientId?: string;
+  clientSecret?: string | null;
+  scopes?: string;
+  autoLinkByEmail?: boolean;
+}
+
+export interface OidcTestResult {
+  reachable: boolean;
+  issuer: string;
+  authorizationEndpoint?: string;
+  tokenEndpoint?: string;
+  message: string;
+}
+
+export interface LinkedOidcAccount {
+  id: string;
+  providerName: string;
+  issuer: string;
+  subject: string;
+  email: string | null;
+  createdAt: string;
+}
+
 export interface AuthSetupStatus {
   needsSetup: boolean;
   registrationOpen: boolean;
@@ -41,6 +120,7 @@ export interface UpdateProfileInput {
   email?: string;
   currentPassword?: string;
   newPassword?: string;
+  appearance?: AppearanceSettings;
 }
 
 // ==========================================

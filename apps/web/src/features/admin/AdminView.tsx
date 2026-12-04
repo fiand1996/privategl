@@ -3,6 +3,7 @@ import {
   Activity,
   Bot,
   Database,
+  KeyRound,
   ShieldCheck,
   Sliders,
   Users,
@@ -16,12 +17,14 @@ import { UsersView } from "../users/UsersView";
 import { AssistantProvidersPanel } from "./AssistantProvidersPanel";
 import { DatabaseBackupsPanel } from "./DatabaseBackupsPanel";
 import { ImageEditProvidersPanel } from "./ImageEditProvidersPanel";
+import { OidcSettingsPanel } from "./OidcSettingsPanel";
 import { ServerSettingsPanel } from "./ServerSettingsPanel";
 
 type AdminTab =
   | "health"
   | "users"
   | "settings"
+  | "sso"
   | "assistant"
   | "image-edit"
   | "backups";
@@ -42,6 +45,7 @@ export const AdminView: React.FC = () => {
   const currentTab: AdminTab =
     rawTab === "users" ||
     rawTab === "settings" ||
+    rawTab === "sso" ||
     rawTab === "assistant" ||
     rawTab === "image-edit" ||
     rawTab === "backups"
@@ -67,6 +71,11 @@ export const AdminView: React.FC = () => {
       id: "settings",
       label: "Server Settings",
       icon: Sliders,
+    },
+    {
+      id: "sso",
+      label: "SSO / OIDC",
+      icon: KeyRound,
     },
     {
       id: "assistant",
@@ -99,7 +108,7 @@ export const AdminView: React.FC = () => {
                 Administration
               </h1>
               <p className="text-xs text-content-muted">
-                Manage system health, user accounts, worker queues, and global ML engine settings
+                Manage system health, user accounts, server settings, SSO, AI providers, and database backups
               </p>
             </div>
           </div>
@@ -134,6 +143,7 @@ export const AdminView: React.FC = () => {
         {currentTab === "health" && <DashboardView />}
         {currentTab === "users" && <UsersView />}
         {currentTab === "settings" && <ServerSettingsPanel />}
+        {currentTab === "sso" && <OidcSettingsPanel />}
         {currentTab === "assistant" && <AssistantProvidersPanel />}
         {currentTab === "image-edit" && <ImageEditProvidersPanel />}
         {currentTab === "backups" && <DatabaseBackupsPanel />}

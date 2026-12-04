@@ -34,3 +34,8 @@ export const UploadFolderQuerySchema = z.object({
   libraryId: z.string().min(1, "Library ID is required"),
   path: z.string().optional(),
 });
+
+export const DeleteFolderSchema = z.object({
+  libraryId: z.string().min(1, "Library ID is required"),
+  path: z.string().trim().min(1, "Folder path is required"),
+});

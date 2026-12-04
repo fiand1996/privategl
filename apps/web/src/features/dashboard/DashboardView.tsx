@@ -44,7 +44,12 @@ export const DashboardView: React.FC = () => {
   return (
     <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
       <AdminTabHeader
-        title="System Dashboard"
+        title={
+          <>
+            <Activity className="h-5 w-5 text-accent" />
+            <span>System Dashboard</span>
+          </>
+        }
         description="Real-time server health monitoring, database & Redis status, and memory metrics."
         actions={
           <>
@@ -57,8 +62,8 @@ export const DashboardView: React.FC = () => {
               onClick={() => fetchHealth(false)}
               isLoading={loadingHealth}
             >
-              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-              Refresh Health
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Refresh Health</span>
             </Button>
           </>
         }

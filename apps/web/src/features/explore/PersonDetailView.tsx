@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useLocation, useParams, useNavigate } from "react-router-dom";
 import { resolveBackNavigation } from "../../common/lib/navigation";
+import { usePageTitle } from "../../common/hooks/usePageTitle";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
 import {
   ArrowLeft,
@@ -74,6 +75,7 @@ export const PersonDetailView: React.FC = () => {
     hasMore: false,
   });
   const { person, groups, nextCursor, hasMore } = viewState;
+  usePageTitle(person?.name || null);
   const setPerson = useCallback(
     (updater: React.SetStateAction<PersonRecord | null>) =>
       setViewState((prev) => ({

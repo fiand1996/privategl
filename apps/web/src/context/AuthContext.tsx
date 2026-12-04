@@ -1,11 +1,18 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { UserRole, UserStatus, type AuthUser } from "@repo/contracts";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import type { AuthUser, LoginResult } from "@repo/contracts";
 import {
   api,
   ApiError,
   getStoredToken,
-  setStoredToken,
   getStoredUser,
+  setAuthListeners,
+  setStoredToken,
   setStoredUser,
 } from "../common/lib/api-client";
 
@@ -13,8 +20,10 @@ interface AuthContextType {
   user: AuthUser | null;
   token: string | null;
   isLoading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<LoginResult>;
+  verifyTwoFactor: (challengeToken: string, code: string) => Promise<void>;
   register: (username: string, password: string) => Promise<void>;
+  refreshSession: () => Promise<boolean>;
   updateCurrentUser: (user: AuthUser) => void;
   logout: () => void;
 }
@@ -22,13 +31,10 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 interface JwtPayloadShape {
-  userId?: string;
-  username?: string;
-  role?: string;
   exp?: number;
 }
 
-function parseJwtPayload(token: string): JwtPayloadShape | null {
+function parseJwtExpMs(token: string): number | null {
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
@@ -39,88 +45,95 @@ function parseJwtPayload(token: string): JwtPayloadShape | null {
         .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
         .join("")
     );
-    return JSON.parse(json) as JwtPayloadShape;
+    const parsed = JSON.parse(json) as JwtPayloadShape;
+    return typeof parsed.exp === "number" ? parsed.exp * 1000 : null;
   } catch {
     return null;
   }
 }
 
-function isTokenLocallyExpired(token: string): boolean {
-  const payload = parseJwtPayload(token);
-  if (!payload || typeof payload.exp !== "number") return false;
-  return Date.now() >= payload.exp * 1000;
-}
-
-function getInitialUser(storedToken: string | null): AuthUser | null {
-  if (!storedToken || isTokenLocallyExpired(storedToken)) {
-    return null;
-  }
-
-  const cachedUser = getStoredUser();
-  if (cachedUser) {
-    return cachedUser;
-  }
-
-  // Fallback for pre-existing tokens that don't yet have cached user JSON
-  const payload = parseJwtPayload(storedToken);
-  if (payload?.userId && payload?.username) {
-    const nowIso = new Date().toISOString();
-    return {
-      id: payload.userId,
-      username: payload.username,
-      email: null,
-      role: (payload.role as UserRole) || UserRole.USER,
-      status: UserStatus.ACTIVE,
-      lastLoginAt: null,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-  }
-
-  return null;
-}
-
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const initialUser = getStoredUser();
   const initialToken = getStoredToken();
-  const initialUser = getInitialUser(initialToken);
 
   const [user, setUser] = useState<AuthUser | null>(initialUser);
-  const [token, setToken] = useState<string | null>(initialUser ? initialToken : null);
-  const [isLoading, setIsLoading] = useState<boolean>(Boolean(initialToken && !initialUser));
+  const [token, setToken] = useState<string | null>(initialToken);
+  // On page reload, access token is not in localStorage; wait for /auth/refresh cookie exchange
+  const [isLoading, setIsLoading] = useState<boolean>(!initialToken);
 
-  const logout = useCallback(() => {
+  const clearLocalAuth = useCallback(() => {
     setStoredToken(null);
     setStoredUser(null);
     setToken(null);
     setUser(null);
   }, []);
 
+  const logout = useCallback(() => {
+    void api.auth.logout().catch(() => {});
+    clearLocalAuth();
+  }, [clearLocalAuth]);
+
+  const applyAuthenticatedSession = useCallback(
+    (nextToken: string, nextUser: AuthUser) => {
+      setStoredToken(nextToken);
+      setStoredUser(nextUser);
+      setToken(nextToken);
+      setUser(nextUser);
+    },
+    []
+  );
+
+  const refreshSession = useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await api.auth.refresh();
+      applyAuthenticatedSession(res.token, res.user);
+      return true;
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.status === 401 || err.status === 403)
+      ) {
+        clearLocalAuth();
+      }
+      return false;
+    }
+  }, [applyAuthenticatedSession, clearLocalAuth]);
+
+  useEffect(() => {
+    setAuthListeners({
+      onTokenChange: (nextToken, nextUser) => {
+        setToken(nextToken);
+        if (nextUser) setUser(nextUser);
+      },
+      onAuthExpired: () => {
+        clearLocalAuth();
+      },
+    });
+    return () => setAuthListeners({});
+  }, [clearLocalAuth]);
+
   useEffect(() => {
     let cancelled = false;
 
-    async function checkAuth() {
-      const storedToken = getStoredToken();
-      if (!storedToken || isTokenLocallyExpired(storedToken)) {
-        if (storedToken) logout();
-        if (!cancelled) setIsLoading(false);
-        return;
-      }
-
+    async function bootstrapSession() {
       const maxAttempts = 3;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         if (cancelled) return;
         try {
-          const currentUser = await api.auth.me();
+          const res = await api.auth.refresh();
           if (cancelled) return;
-          setUser(currentUser);
-          setStoredUser(currentUser);
+          applyAuthenticatedSession(res.token, res.user);
           setIsLoading(false);
           return;
         } catch (err) {
-          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-            console.warn("[Auth] Token explicitly rejected by backend (" + err.status + "). Logging out.");
+          if (
+            err instanceof ApiError &&
+            (err.status === 401 || err.status === 403)
+          ) {
             if (!cancelled) {
-              logout();
+              clearLocalAuth();
               setIsLoading(false);
             }
             return;
@@ -131,9 +144,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             continue;
           }
 
-          // Transient network failure / 502 / backend busy or restarting: keep existing cached session!
+          // Transient network / 502 while backend restarts: preserve cached user display state
           console.warn(
-            "[Auth] Could not verify session due to transient error; preserving cached session:",
+            "[Auth] Could not refresh session due to transient error; preserving cached state:",
             err
           );
         }
@@ -144,26 +157,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    checkAuth();
+    void bootstrapSession();
     return () => {
       cancelled = true;
     };
-  }, [logout]);
+  }, [applyAuthenticatedSession, clearLocalAuth]);
 
-  const login = async (username: string, password: string) => {
+  // Proactive background refresh before 15m access token expires (keeps <img>/<video>/SSE valid)
+  useEffect(() => {
+    if (!user) return;
+
+    const timer = window.setInterval(() => {
+      void refreshSession();
+    }, 10 * 60 * 1000);
+
+    const handleFocus = () => {
+      const current = getStoredToken();
+      if (!current) {
+        void refreshSession();
+        return;
+      }
+      const expMs = parseJwtExpMs(current);
+      if (expMs !== null && expMs - Date.now() < 3 * 60 * 1000) {
+        void refreshSession();
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [user, refreshSession]);
+
+  const login = async (username: string, password: string): Promise<LoginResult> => {
     const res = await api.auth.login({ username, password });
-    setStoredToken(res.token);
-    setStoredUser(res.user);
-    setToken(res.token);
-    setUser(res.user);
+    if (!res.requiresTwoFactor) {
+      applyAuthenticatedSession(res.token, res.user);
+    }
+    return res;
+  };
+
+  const verifyTwoFactor = async (challengeToken: string, code: string) => {
+    const res = await api.auth.verifyTwoFactor(challengeToken, code);
+    applyAuthenticatedSession(res.token, res.user);
   };
 
   const register = async (username: string, password: string) => {
     const res = await api.auth.register({ username, password });
-    setStoredToken(res.token);
-    setStoredUser(res.user);
-    setToken(res.token);
-    setUser(res.user);
+    applyAuthenticatedSession(res.token, res.user);
   };
 
   const updateCurrentUser = (newUser: AuthUser) => {
@@ -178,7 +220,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         isLoading,
         login,
+        verifyTwoFactor,
         register,
+        refreshSession,
         updateCurrentUser,
         logout,
       }}

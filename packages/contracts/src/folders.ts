@@ -49,6 +49,16 @@ export interface CreateFolderInput {
   name: string;
 }
 
+export interface DeleteFolderInput {
+  libraryId: string;
+  path: string;
+}
+
+export interface DeleteFolderResult {
+  deleted: boolean;
+  path: string;
+}
+
 export interface MoveMediaInput {
   mediaIds: string[];
   targetLibraryId: string;

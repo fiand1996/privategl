@@ -5,7 +5,6 @@ import {
   Search,
   Edit2,
   Trash2,
-  RotateCw,
   KeyRound,
   Shield,
   ShieldCheck,
@@ -214,28 +213,22 @@ export const UsersView: React.FC = () => {
   return (
     <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
       <AdminTabHeader
-        title="User Management"
+        title={
+          <>
+            <Users className="h-5 w-5 text-accent" />
+            <span>User Management</span>
+          </>
+        }
         description="Manage user accounts, assign roles, enforce account status, and reset credentials."
         actions={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => loadUsers(false)}
-              isLoading={loading && users.length > 0}
-            >
-              <RotateCw className="h-3.5 w-3.5 mr-1.5" />
-              Refresh
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setCreateModalOpen(true)}
-            >
-              <UserPlus className="h-3.5 w-3.5 mr-1.5" />
-              Add User
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setCreateModalOpen(true)}
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>Add User</span>
+          </Button>
         }
       />
 

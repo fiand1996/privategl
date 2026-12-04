@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `appearance_json` text;

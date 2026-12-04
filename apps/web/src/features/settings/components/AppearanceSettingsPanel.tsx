@@ -1,4 +1,4 @@
-import { Check, Monitor, Moon, RotateCcw, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Palette, RotateCcw, Sun } from "lucide-react";
 import { Button } from "../../../common/components/ui/Button";
 import { Card } from "../../../common/components/ui/Card";
 import { Section } from "../../../common/components/ui/Section";
@@ -8,6 +8,7 @@ import {
   getAccentForeground,
   getPresetAccentColor,
 } from "../../../common/lib/appearance";
+import { AdminTabHeader } from "../../admin/AdminTabHeader";
 
 const themeOptions = [
   { value: ThemeMode.DARK, label: "Dark", description: "Easy on the eyes", icon: Moon },
@@ -31,7 +32,23 @@ export function AppearanceSettingsPanel() {
   } = useAppearance();
 
   return (
-    <div className="space-y-6">
+    <div className="px-4 sm:px-6 lg:px-8 pb-6 sm:pb-8 space-y-6 max-w-6xl mx-auto">
+      <AdminTabHeader
+        title={
+          <>
+            <Palette className="h-5 w-5 text-accent" />
+            <span>Appearance &amp; Theme</span>
+          </>
+        }
+        description="Customize color theme, accent palette, and workspace density. Synced across your devices."
+        actions={
+          <Button variant="outline" size="sm" onClick={resetAppearance}>
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset Appearance</span>
+          </Button>
+        }
+      />
+
       <Section
         title="Color theme"
         description="Choose a theme for the entire workspace."
@@ -140,7 +157,9 @@ export function AppearanceSettingsPanel() {
             <span className="rounded-full border border-accent-border bg-accent-subtle px-3 py-1 text-xs font-medium text-accent">
               Selected state
             </span>
-            <span className="text-xs text-content-muted">Your choice is saved on this device.</span>
+            <span className="text-xs text-content-muted">
+              Your choice is synced to your account across devices.
+            </span>
           </div>
         </Card>
       </Section>
@@ -175,13 +194,6 @@ export function AppearanceSettingsPanel() {
           })}
         </div>
       </Section>
-
-      <div className="flex justify-end">
-        <Button variant="outline" size="sm" onClick={resetAppearance}>
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reset appearance
-        </Button>
-      </div>
     </div>
   );
 }

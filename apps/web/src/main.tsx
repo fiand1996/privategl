@@ -7,13 +7,13 @@ import { App } from "./App";
 import "./style.css";
 
 createRoot(document.getElementById("app")!).render(
-  <AppearanceProvider>
-    <ToastProvider>
-      <AuthProvider>
+  <ToastProvider>
+    <AuthProvider>
+      <AppearanceProvider>
         <SpaceProvider>
           <App />
         </SpaceProvider>
-      </AuthProvider>
-    </ToastProvider>
-  </AppearanceProvider>
+      </AppearanceProvider>
+    </AuthProvider>
+  </ToastProvider>
 );

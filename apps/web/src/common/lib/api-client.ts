@@ -44,6 +44,8 @@ import type {
   CreateVirtualAlbumInput,
   DatabaseBackupListResponse,
   DatabaseBackupRecord,
+  DeleteFolderInput,
+  DeleteFolderResult,
   DeleteMediaResult,
   DuplicatesResponse,
   EditPhotoInput,
@@ -57,7 +59,9 @@ import type {
   ImageEditProviderConfig,
   LibraryRecord,
   LibraryStorageStats,
+  LinkedOidcAccount,
   LoginInput,
+  LoginResult,
   MapClustersResponse,
   MediaFaceRecord,
   MediaGearFilterOptionsResponse,
@@ -72,6 +76,9 @@ import type {
   MoveMediaInput,
   MoveMediaResult,
   NearDuplicatesResponse,
+  OidcAdminConfig,
+  OidcPublicConfig,
+  OidcTestResult,
   PaginatedItemsResponse,
   PaginatedResponse,
   PersonRecord,
@@ -92,10 +99,14 @@ import type {
   TestImageEditProviderInput,
   TestImageEditProviderResult,
   TriggerScanInput,
+  TwoFactorRecoveryCodesResponse,
+  TwoFactorSetupResponse,
+  TwoFactorStatusResponse,
   UnassignedFaceRecord,
   UpdateAssistantProviderInput,
   UpdateImageEditProviderInput,
   UpdateLibraryInput,
+  UpdateOidcConfigInput,
   UpdatePersonInput,
   UpdateProfileInput,
   UpdateSettingsInput,
@@ -103,6 +114,7 @@ import type {
   UpdateTagInput,
   UpdateVirtualAlbumInput,
   UserManagementRecord,
+  UserSessionRecord,
 } from "@repo/contracts";
 
 export class ApiError extends Error {
@@ -118,9 +130,22 @@ export class ApiError extends Error {
 }
 
 const API_BASE = "/api/v1";
-const TOKEN_KEY = "app_auth_token";
+const LEGACY_TOKEN_KEY = "app_auth_token";
 const USER_KEY = "app_auth_user";
 const SPACE_KEY = "app_active_space_id";
+
+let accessTokenMemory: string | null = null;
+let tokenChangeListener: ((token: string | null, user?: AuthUser) => void) | null = null;
+let authExpiredListener: (() => void) | null = null;
+let pendingRefreshPromise: Promise<AuthTokenResult | null> | null = null;
+
+export function setAuthListeners(listeners: {
+  onTokenChange?: (token: string | null, user?: AuthUser) => void;
+  onAuthExpired?: () => void;
+}): void {
+  tokenChangeListener = listeners.onTokenChange ?? null;
+  authExpiredListener = listeners.onAuthExpired ?? null;
+}
 
 export function getStoredSpaceId(): string | null {
   return localStorage.getItem(SPACE_KEY);
@@ -135,16 +160,18 @@ export function setStoredSpaceId(spaceId: string | null): void {
 }
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return accessTokenMemory;
 }
 
 export function setStoredToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
+  const prev = accessTokenMemory;
+  accessTokenMemory = token;
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
+  if (!token) {
     localStorage.removeItem(USER_KEY);
     localStorage.removeItem(SPACE_KEY);
+  } else if (prev && prev !== token) {
+    window.dispatchEvent(new Event("privategl:token-refreshed"));
   }
 }
 
@@ -185,9 +212,54 @@ export function setStoredUser(user: AuthUser | null): void {
   }
 }
 
+async function refreshAccessTokenInternal(): Promise<AuthTokenResult | null> {
+  if (pendingRefreshPromise) {
+    return pendingRefreshPromise;
+  }
+
+  pendingRefreshPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+
+      const json = (await res.json().catch(() => ({}))) as ApiResponse<AuthTokenResult>;
+      if (!res.ok || json.success === false || !json.data?.token) {
+        if (res.status === 401 || res.status === 403) {
+          authExpiredListener?.();
+        }
+        return null;
+      }
+
+      setStoredToken(json.data.token);
+      setStoredUser(json.data.user);
+      tokenChangeListener?.(json.data.token, json.data.user);
+      return json.data;
+    } catch {
+      return null;
+    } finally {
+      pendingRefreshPromise = null;
+    }
+  })();
+
+  return pendingRefreshPromise;
+}
+
+const SKIP_REFRESH_ENDPOINTS = new Set([
+  "/auth/login",
+  "/auth/2fa/verify",
+  "/auth/register",
+  "/auth/refresh",
+  "/auth/logout",
+  "/auth/setup-status",
+]);
+
 async function request<T>(
   endpoint: string,
   options: RequestInit = {},
+  allowRetry = true,
 ): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
@@ -209,8 +281,28 @@ async function request<T>(
 
   const res = await fetch(url, {
     ...options,
+    credentials: "include",
     headers,
   });
+
+  if (
+    res.status === 401 &&
+    allowRetry &&
+    !SKIP_REFRESH_ENDPOINTS.has(endpoint.split("?")[0] || "")
+  ) {
+    const refreshed = await refreshAccessTokenInternal();
+    if (refreshed?.token) {
+      const retryHeaders = new Headers(options.headers || {});
+      if (!retryHeaders.has("Content-Type") && !(options.body instanceof FormData)) {
+        retryHeaders.set("Content-Type", "application/json");
+      }
+      retryHeaders.set("Authorization", `Bearer ${refreshed.token}`);
+      if (spaceId && !retryHeaders.has("X-Space-Id")) {
+        retryHeaders.set("X-Space-Id", spaceId);
+      }
+      return request<T>(endpoint, { ...options, headers: retryHeaders }, false);
+    }
+  }
 
   const json = (await res.json().catch(() => ({}))) as ApiResponse<T>;
 
@@ -261,12 +353,47 @@ export const api = {
   auth: {
     setupStatus: () => api.get<AuthSetupStatus>("/auth/setup-status"),
     login: (input: LoginInput) =>
-      api.post<AuthTokenResult>("/auth/login", input),
+      api.post<LoginResult>("/auth/login", input),
+    verifyTwoFactor: (challengeToken: string, code: string) =>
+      api.post<AuthTokenResult>("/auth/2fa/verify", { challengeToken, code }),
     register: (input: RegisterInput) =>
       api.post<AuthTokenResult>("/auth/register", input),
+    refresh: () => api.post<AuthTokenResult>("/auth/refresh"),
+    logout: () => api.post<{ loggedOut: boolean }>("/auth/logout"),
     me: () => api.get<AuthUser>("/auth/me"),
     updateProfile: (input: UpdateProfileInput) =>
       api.patch<AuthUser>("/auth/profile", input),
+    listSessions: () => api.get<UserSessionRecord[]>("/auth/sessions"),
+    revokeSession: (id: string) =>
+      api.delete<{ revoked: boolean }>(`/auth/sessions/${encodeURIComponent(id)}`),
+    revokeOtherSessions: () =>
+      api.delete<{ revokedCount: number }>("/auth/sessions"),
+    getTwoFactorStatus: () =>
+      api.get<TwoFactorStatusResponse>("/auth/2fa/status"),
+    startTwoFactorSetup: (password: string) =>
+      api.post<TwoFactorSetupResponse>("/auth/2fa/setup", { password }),
+    enableTwoFactor: (code: string) =>
+      api.post<TwoFactorRecoveryCodesResponse>("/auth/2fa/enable", { code }),
+    disableTwoFactor: (password: string, code: string) =>
+      api.post<{ enabled: boolean }>("/auth/2fa/disable", { password, code }),
+    regenerateRecoveryCodes: (password: string, code: string) =>
+      api.post<TwoFactorRecoveryCodesResponse>("/auth/2fa/recovery-codes", {
+        password,
+        code,
+      }),
+    getOidcPublicConfig: () => api.get<OidcPublicConfig>("/auth/oidc/config"),
+    getOidcLoginUrl: () => `${API_BASE}/auth/oidc/login`,
+    getOidcLinkUrl: () => api.get<{ url: string }>("/auth/oidc/link"),
+    listLinkedOidcAccounts: () =>
+      api.get<LinkedOidcAccount[]>("/auth/oidc/accounts"),
+    unlinkOidcAccount: (id: string) =>
+      api.delete<{ unlinked: boolean }>(`/auth/oidc/accounts/${encodeURIComponent(id)}`),
+    getOidcAdminConfig: () =>
+      api.get<OidcAdminConfig>("/auth/oidc/admin-config"),
+    updateOidcAdminConfig: (input: UpdateOidcConfigInput) =>
+      api.patch<OidcAdminConfig>("/auth/oidc/admin-config", input),
+    testOidcConfig: (input?: UpdateOidcConfigInput) =>
+      api.post<OidcTestResult>("/auth/oidc/test", input ?? {}),
   },
 
   apiKeys: {
@@ -532,6 +659,13 @@ export const api = {
       buildSignedUrl("/folders/download-zip", { libraryId, path }),
     createFolder: (input: CreateFolderInput) =>
       api.post<FolderSubdirectory>("/folders/mkdir", input),
+    deleteFolder: (input: DeleteFolderInput) => {
+      const params = new URLSearchParams({
+        libraryId: input.libraryId,
+        path: input.path,
+      });
+      return api.delete<DeleteFolderResult>(`/folders?${params.toString()}`);
+    },
     move: async (input: MoveMediaInput): Promise<MoveMediaResult> => {
       const res = await api.post<MoveMediaResult>("/folders/move", input);
       window.dispatchEvent(new Event("privategl:stats-dirty"));

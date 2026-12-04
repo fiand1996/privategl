@@ -5,6 +5,7 @@ import { ZipDownloadService } from "../../photos/service/zip-download.service.js
 import {
   BrowseFolderSchema,
   CreateFolderSchema,
+  DeleteFolderSchema,
   MoveMediaSchema,
   UploadFolderQuerySchema,
 } from "../dto/folder.dto.js";
@@ -55,6 +56,21 @@ export class FolderController {
       const input = CreateFolderSchema.parse(req.body);
       const data = await FolderService.createFolder(spaceId, input);
       res.status(201).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async deleteFolder(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const query = DeleteFolderSchema.parse(req.query);
+      const data = await FolderService.deleteEmptyFolder(spaceId, query);
+      res.json({ success: true, data });
     } catch (err) {
       next(err);
     }

@@ -22,6 +22,8 @@ interface FolderListTableProps {
   selectedIds: Set<string>;
   allVisibleMediaSelected: boolean;
   onNavigatePath: (path: string) => void;
+  onContextMenuFolder: (folder: FolderSubdirectory, e: React.MouseEvent) => void;
+  onContextMenuMedia: (item: MediaItemRecord, e: React.MouseEvent) => void;
   onToggleSelectAllMedia: () => void;
   onApplyMediaSelection: (
     id: string,
@@ -40,6 +42,8 @@ export const FolderListTable: React.FC<FolderListTableProps> = ({
   selectedIds,
   allVisibleMediaSelected,
   onNavigatePath,
+  onContextMenuFolder,
+  onContextMenuMedia,
   onToggleSelectAllMedia,
   onApplyMediaSelection,
   onToggleFavorite,
@@ -77,6 +81,7 @@ export const FolderListTable: React.FC<FolderListTableProps> = ({
           <tr
             key={folder.path}
             onClick={() => onNavigatePath(folder.path)}
+            onContextMenu={(e) => onContextMenuFolder(folder, e)}
             className="group hover:bg-surface-hover transition-colors cursor-pointer"
           >
             <td className="px-3 py-2.5 text-center text-content-subtle">—</td>
@@ -130,6 +135,7 @@ export const FolderListTable: React.FC<FolderListTableProps> = ({
           return (
             <tr
               key={item.id}
+              onContextMenu={(e) => onContextMenuMedia(item, e)}
               onClick={(e) =>
                 onApplyMediaSelection(
                   item.id,
