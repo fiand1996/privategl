@@ -9,8 +9,11 @@ data
 dist-ssr
 *.local
 .env
+.env.*
+!.env.example
 .cache
 apps/api/data/
 server/dist
 public/dist
+coverage/
 .agents
