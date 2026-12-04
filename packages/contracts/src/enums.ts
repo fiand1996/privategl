@@ -253,3 +253,27 @@ export interface AppearanceSettings {
   customAccent: string;
   density: UiDensity;
 }
+
+export enum MediaTopic {
+  PANORAMAS = "panoramas",
+  SPHERE_360 = "sphere-360",
+  VERTICAL = "vertical",
+  PORTRAITS = "portraits",
+  RAW = "raw",
+  GEOTAGGED = "geotagged",
+  LONG_EXPOSURE = "long-exposure",
+  NIGHT = "night",
+  VIDEOS = "videos",
+}
+
+export const MEDIA_TOPICS = [
+  MediaTopic.PANORAMAS,
+  MediaTopic.SPHERE_360,
+  MediaTopic.VERTICAL,
+  MediaTopic.PORTRAITS,
+  MediaTopic.RAW,
+  MediaTopic.GEOTAGGED,
+  MediaTopic.LONG_EXPOSURE,
+  MediaTopic.NIGHT,
+  MediaTopic.VIDEOS,
+] as const;

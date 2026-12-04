@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useLocation, useSearchParams, useNavigate } from "react-router-dom";
+import { MEDIA_TOPICS, MediaTopic } from "@repo/contracts";
 import { resolveBackNavigation } from "../../common/lib/navigation";
 import { usePageTitle } from "../../common/hooks/usePageTitle";
 import { useViewRestoration } from "../../common/hooks/useViewRestoration";
@@ -9,6 +10,7 @@ import {
   Star,
   Camera,
   Aperture,
+  Compass,
   Tag as TagIcon,
   Image as ImageIcon,
   MapPin,
@@ -217,7 +219,7 @@ export const ExploreCategoryView: React.FC = () => {
         };
       }
       case "topic":
-        if (value === "raw") {
+        if (value === MediaTopic.RAW) {
           return {
             title: "Camera RAW",
             subtitle: "Uncompressed camera negatives (DNG, CR2, CR3, NEF, ARW)",
@@ -226,7 +228,7 @@ export const ExploreCategoryView: React.FC = () => {
             iconBg: "bg-accent-subtle text-accent",
           };
         }
-        if (value === "panoramas") {
+        if (value === MediaTopic.PANORAMAS) {
           return {
             title: "Panoramas",
             subtitle: "Ultra-wide landscape and panoramic vista photos (2:1+)",
@@ -235,7 +237,16 @@ export const ExploreCategoryView: React.FC = () => {
             iconBg: "bg-accent-subtle text-accent",
           };
         }
-        if (value === "vertical" || value === "portraits") {
+        if (value === MediaTopic.SPHERE_360) {
+          return {
+            title: "360° Spheres",
+            subtitle: "Interactive 360° equirectangular spherical panoramas",
+            icon: Compass,
+            iconColor: "text-accent",
+            iconBg: "bg-accent-subtle text-accent",
+          };
+        }
+        if (value === MediaTopic.VERTICAL || value === MediaTopic.PORTRAITS) {
           return {
             title: "Vertical Shots",
             subtitle: "Portrait orientation photos (aspect ratio 0.85 or taller)",
@@ -244,7 +255,7 @@ export const ExploreCategoryView: React.FC = () => {
             iconBg: "bg-accent-subtle text-accent",
           };
         }
-        if (value === "geotagged") {
+        if (value === MediaTopic.GEOTAGGED) {
           return {
             title: "Geotagged",
             subtitle: "Media with embedded GPS location coordinates",
@@ -253,7 +264,7 @@ export const ExploreCategoryView: React.FC = () => {
             iconBg: "bg-accent-subtle text-accent",
           };
         }
-        if (value === "long-exposure") {
+        if (value === MediaTopic.LONG_EXPOSURE) {
           return {
             title: "Long Exposures",
             subtitle: "EXIF shutter speed of 1 second or longer",
@@ -262,7 +273,7 @@ export const ExploreCategoryView: React.FC = () => {
             iconBg: "bg-accent-subtle text-accent",
           };
         }
-        if (value === "night") {
+        if (value === MediaTopic.NIGHT) {
           return {
             title: "High ISO (3200+)",
             subtitle: "Low-light / high-sensitivity captures at ISO 3200 and above",
@@ -271,7 +282,7 @@ export const ExploreCategoryView: React.FC = () => {
             iconBg: "bg-accent-subtle text-accent",
           };
         }
-        if (value === "videos") {
+        if (value === MediaTopic.VIDEOS) {
           return {
             title: "Motion Videos",
             subtitle: "All video reels and recordings",
@@ -330,16 +341,9 @@ export const ExploreCategoryView: React.FC = () => {
           locationState: type === "place" && placeState ? placeState : undefined,
           locationCountry: type === "place" && placeCountry ? placeCountry : undefined,
           topic:
-            type === "topic"
-              ? (value as
-                  | "panoramas"
-                  | "vertical"
-                  | "portraits"
-                  | "raw"
-                  | "geotagged"
-                  | "long-exposure"
-                  | "night"
-                  | "videos")
+            type === "topic" &&
+            (MEDIA_TOPICS as readonly string[]).includes(value)
+              ? (value as MediaTopic)
               : undefined,
           cursor,
           limit: 120,

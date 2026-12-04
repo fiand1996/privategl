@@ -1,4 +1,4 @@
-import type { MediaTimelineView, MediaType } from "./enums.js";
+import type { MediaTimelineView, MediaTopic, MediaType } from "./enums.js";
 import type { MediaFaceRecord } from "./people.js";
 import type { TagRecord } from "./tags.js";
 
@@ -46,6 +46,7 @@ export interface MediaItemRecord {
   orientation: number | null;
   hasThumbnail: boolean;
   isAnimated: boolean;
+  isSphere360: boolean;
   isArchived: boolean;
   trashedAt: string | null;
   tags?: TagRecord[];
@@ -156,15 +157,7 @@ export interface MediaQueryInput {
   locationCountry?: string;
   albumId?: string;
   folderPath?: string;
-  topic?:
-    | "panoramas"
-    | "vertical"
-    | "portraits"
-    | "raw"
-    | "geotagged"
-    | "long-exposure"
-    | "night"
-    | "videos";
+  topic?: MediaTopic;
   sortBy?: "takenAt" | "createdAt" | "rating" | "sizeBytes" | "filename";
   sortOrder?: "asc" | "desc";
 }
@@ -182,6 +175,7 @@ export interface BulkUpdateMediaInput {
   title?: string;
   description?: string;
   takenAt?: string;
+  isSphere360?: boolean;
 }
 
 export interface SingleUpdateMediaInput {
@@ -193,6 +187,7 @@ export interface SingleUpdateMediaInput {
   description?: string;
   takenAt?: string;
   tagIds?: string[];
+  isSphere360?: boolean;
 }
 
 export interface DeleteMediaInput {

@@ -126,6 +126,8 @@ export const photoOpenApiRoutes: RouteDoc[] = [
       pathParam("id", "Media item ID"),
       queryParam("download", { type: "string", enum: ["1"] }, "Set to 1 to force Content-Disposition attachment"),
       queryParam("original", { type: "string", enum: ["1"] }, "Set to 1 to bypass video transcoding proxy"),
+      queryParam("maxWidth", { type: "integer", minimum: 1024, maximum: 8192 }, "Optional max dimension for WebGL-bounded image delivery"),
+      queryParam("v", { type: "string" }, "Optional cache-busting timestamp"),
     ],
     responseContentType: "application/octet-stream",
     responseDescription: "Binary image or video stream",

@@ -4,6 +4,7 @@ import {
   ImageEditProviderProtocol,
   MEDIA_TYPES,
   MediaTimelineView,
+  MediaTopic,
   PhotoAiEditAction,
   PhotoEditSaveMode,
 } from "@repo/contracts";
@@ -53,18 +54,7 @@ export const QueryPhotosSchema = z.object({
   locationCountry: z.string().optional(),
   albumId: z.string().optional(),
   folderPath: z.string().optional(),
-  topic: z
-    .enum([
-      "panoramas",
-      "vertical",
-      "portraits",
-      "raw",
-      "geotagged",
-      "long-exposure",
-      "night",
-      "videos",
-    ])
-    .optional(),
+  topic: z.nativeEnum(MediaTopic).optional(),
 });
 export type QueryPhotosInput = z.infer<typeof QueryPhotosSchema>;
 
@@ -92,6 +82,7 @@ export const UpdateSinglePhotoSchema = z.object({
   description: z.string().max(5000).optional(),
   takenAt: z.string().datetime().optional(),
   tagIds: z.array(z.string()).optional(),
+  isSphere360: z.boolean().optional(),
 });
 export type UpdateSinglePhotoInput = z.infer<typeof UpdateSinglePhotoSchema>;
 
@@ -108,6 +99,7 @@ export const BulkUpdatePhotosSchema = z.object({
   title: z.string().max(255).optional(),
   description: z.string().max(5000).optional(),
   takenAt: z.string().datetime().optional(),
+  isSphere360: z.boolean().optional(),
 });
 export type BulkUpdatePhotosInput = z.infer<typeof BulkUpdatePhotosSchema>;
 

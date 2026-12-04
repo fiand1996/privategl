@@ -1,4 +1,4 @@
-import type { MediaType, MomentKind } from "./enums.js";
+import type { MediaTopic, MediaType, MomentKind } from "./enums.js";
 import type { PersonRecord } from "./people.js";
 import type { MediaItemRecord, MediaTimelineGroup } from "./photos.js";
 import type { TagRecord } from "./tags.js";
@@ -16,7 +16,7 @@ export interface GearStatsSummary {
 }
 
 export interface SmartTopicSummary {
-  id: string;
+  id: MediaTopic;
   title: string;
   description: string;
   count: number;

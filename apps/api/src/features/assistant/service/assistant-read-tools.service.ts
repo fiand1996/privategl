@@ -1,7 +1,9 @@
 import {
+  MEDIA_TOPICS,
   MediaItemRecord,
   MediaQueryInput,
   MediaTimelineView,
+  MediaTopic,
   MediaType,
 } from "@repo/contracts";
 import { AlbumService } from "../../albums/service/album.service.js";
@@ -74,6 +76,12 @@ export async function executeReadTool(
         }
       }
 
+      const rawTopic = asOptionalString(args.topic);
+      const topic =
+        rawTopic && (MEDIA_TOPICS as readonly string[]).includes(rawTopic)
+          ? (rawTopic as MediaTopic)
+          : undefined;
+
       const query: MediaQueryInput = {
         view: MediaTimelineView.LIBRARY,
         limit,
@@ -93,7 +101,7 @@ export async function executeReadTool(
         tagId: asOptionalString(args.tagId),
         dateFrom: asOptionalString(args.dateFrom),
         dateTo: asOptionalString(args.dateTo),
-        topic: asOptionalString(args.topic) as MediaQueryInput["topic"],
+        topic,
       };
 
       const timeline = await PhotoService.getTimeline(ctx.spaceId, query);

@@ -558,8 +558,15 @@ export const api = {
       window.dispatchEvent(new Event("privategl:stats-dirty"));
       return res;
     },
-    getFileUrl: (id: string, cacheKey?: string | number) =>
-      buildSignedUrl(`/photos/${id}/file`, { v: cacheKey }),
+    getFileUrl: (
+      id: string,
+      cacheKey?: string | number,
+      options?: { maxWidth?: number },
+    ) =>
+      buildSignedUrl(`/photos/${id}/file`, {
+        v: cacheKey,
+        maxWidth: options?.maxWidth,
+      }),
     getThumbnailUrl: (
       id: string,
       size: "small" | "medium" | "large" = "medium",

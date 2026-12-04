@@ -23,6 +23,7 @@ import {
   DuplicateGroupRecord,
   DuplicatesResponse,
   ExploreSummaryResponse,
+  MediaTopic,
   MediaType,
   NearDuplicateGroupRecord,
   NearDuplicatesResponse,
@@ -172,6 +173,7 @@ export class ExploreService {
         mimeType: mediaItems.mimeType,
         aspectRatio: mediaItems.aspectRatio,
         isFavorite: mediaItems.isFavorite,
+        isSphere360: mediaItems.isSphere360,
         rating: mediaItems.rating,
         hasOcr: sql<number>`CASE WHEN ${mediaItems.ocrText} IS NOT NULL AND ${mediaItems.ocrText} != '' THEN 1 ELSE 0 END`,
         latitude: mediaItems.latitude,
@@ -200,6 +202,7 @@ export class ExploreService {
     let totalWithOcr = 0;
     let rawCount = 0;
     let panoramasCount = 0;
+    let sphere360Count = 0;
     let verticalCount = 0;
     let geotaggedCount = 0;
     let longExposureCount = 0;
@@ -260,6 +263,7 @@ export class ExploreService {
         if (r.aspectRatio >= 2.0) panoramasCount++;
         if (isPhoto && r.aspectRatio <= 0.85) verticalCount++;
       }
+      if (r.isSphere360) sphere360Count++;
 
       if (r.latitude !== null && r.longitude !== null) {
         geotaggedCount++;
@@ -330,43 +334,49 @@ export class ExploreService {
 
     const topics: SmartTopicSummary[] = [
       {
-        id: "raw",
+        id: MediaTopic.RAW,
         title: "Camera RAW",
         description: "Uncompressed sensor negatives (DNG, CR2, NEF, ARW)",
         count: rawCount,
       },
       {
-        id: "panoramas",
+        id: MediaTopic.PANORAMAS,
         title: "Panoramas",
         description: "Ultra-wide images with 2:1+ aspect ratio",
         count: panoramasCount,
       },
       {
-        id: "vertical",
+        id: MediaTopic.SPHERE_360,
+        title: "360° Spheres",
+        description: "Interactive 360° equirectangular spherical panoramas",
+        count: sphere360Count,
+      },
+      {
+        id: MediaTopic.VERTICAL,
         title: "Vertical Shots",
         description: "Portrait orientation photos (ratio 0.85 or taller)",
         count: verticalCount,
       },
       {
-        id: "geotagged",
+        id: MediaTopic.GEOTAGGED,
         title: "Geotagged",
         description: "Media with embedded GPS location coordinates",
         count: geotaggedCount,
       },
       {
-        id: "long-exposure",
+        id: MediaTopic.LONG_EXPOSURE,
         title: "Long Exposures",
         description: "EXIF shutter speed of 1 second or longer",
         count: longExposureCount,
       },
       {
-        id: "night",
+        id: MediaTopic.NIGHT,
         title: "High ISO (3200+)",
         description: "Low-light / high-sensitivity shots at ISO 3200+",
         count: nightCount,
       },
       {
-        id: "videos",
+        id: MediaTopic.VIDEOS,
         title: "Motion Videos",
         description: "All captured video reels and recordings",
         count: totalVideos,

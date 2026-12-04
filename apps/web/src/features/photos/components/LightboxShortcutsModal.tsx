@@ -24,6 +24,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: "View & Zoom",
     items: [
       { keys: ["I"], description: "Toggle Info & Details panel" },
+      { keys: ["P"], description: "Toggle 360° sphere view (panoramas)" },
       { keys: ["+", "-"], description: "Zoom in / Zoom out photo" },
       { keys: ["0"], description: "Reset zoom to 100%" },
       { keys: ["?"], description: "Toggle keyboard shortcuts" },

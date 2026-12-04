@@ -1,3 +1,4 @@
+import { MEDIA_TOPICS } from "@repo/contracts";
 import type { LlmToolDefinition } from "../provider/assistant-provider.types.js";
 import {
   AssistantToolExecutionContext,
@@ -86,16 +87,7 @@ const READ_TOOLS: LlmToolDefinition[] = [
         },
         topic: {
           type: "string",
-          enum: [
-            "panoramas",
-            "vertical",
-            "portraits",
-            "raw",
-            "geotagged",
-            "long-exposure",
-            "night",
-            "videos",
-          ],
+          enum: [...MEDIA_TOPICS],
         },
         anyOf: {
           type: "array",

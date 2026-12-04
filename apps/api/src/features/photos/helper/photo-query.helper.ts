@@ -13,6 +13,7 @@ import {
   MediaItemRecord,
   MediaQueryInput,
   MediaTimelineView,
+  MediaTopic,
   MediaType,
   SmartAlbumRule,
 } from "@repo/contracts";
@@ -78,6 +79,7 @@ export const PHOTO_LIST_COLUMNS = {
   orientation: mediaItems.orientation,
   hasThumbnail: mediaItems.hasThumbnail,
   isAnimated: mediaItems.isAnimated,
+  isSphere360: mediaItems.isSphere360,
   isArchived: mediaItems.isArchived,
   trashedAt: mediaItems.trashedAt,
   createdAt: mediaItems.createdAt,
@@ -135,6 +137,7 @@ export function formatMediaItem(row: MediaItemListRow): MediaItemRecord {
     orientation: row.orientation,
     hasThumbnail: Boolean(row.hasThumbnail),
     isAnimated: Boolean(row.isAnimated),
+    isSphere360: Boolean(row.isSphere360),
     isArchived: Boolean(row.isArchived),
     trashedAt: row.trashedAt ? row.trashedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
@@ -300,34 +303,37 @@ export function buildFilterConditions(
 
   if (query.topic) {
     switch (query.topic) {
-      case "raw":
+      case MediaTopic.RAW:
         conditions.push(
           sql`${mediaItems.mimeType} IN ('image/x-adobe-dng','image/x-canon-cr2','image/x-canon-cr3','image/x-nikon-nef','image/x-sony-arw','image/x-panasonic-rw2','image/x-olympus-orf','image/x-pentax-pef','image/x-fuji-raf')`
         );
         break;
-      case "panoramas":
+      case MediaTopic.PANORAMAS:
         conditions.push(sql`${mediaItems.aspectRatio} >= 2.0`);
         break;
-      case "vertical":
-      case "portraits":
+      case MediaTopic.SPHERE_360:
+        conditions.push(eq(mediaItems.isSphere360, true));
+        break;
+      case MediaTopic.VERTICAL:
+      case MediaTopic.PORTRAITS:
         conditions.push(
           sql`${mediaItems.aspectRatio} <= 0.85 AND ${mediaItems.mediaType} = 'photo'`
         );
         break;
-      case "geotagged":
+      case MediaTopic.GEOTAGGED:
         conditions.push(
           sql`${mediaItems.latitude} IS NOT NULL AND ${mediaItems.longitude} IS NOT NULL`
         );
         break;
-      case "long-exposure":
+      case MediaTopic.LONG_EXPOSURE:
         conditions.push(
           sql`${mediaItems.shutterSpeed} IS NOT NULL AND ${mediaItems.shutterSpeed} NOT LIKE '%/%' AND CAST(${mediaItems.shutterSpeed} AS REAL) >= 1.0`
         );
         break;
-      case "night":
+      case MediaTopic.NIGHT:
         conditions.push(sql`${mediaItems.iso} >= 3200`);
         break;
-      case "videos":
+      case MediaTopic.VIDEOS:
         conditions.push(eq(mediaItems.mediaType, MediaType.VIDEO));
         break;
     }

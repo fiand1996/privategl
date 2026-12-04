@@ -3,6 +3,7 @@ import {
   Archive,
   ArchiveRestore,
   Bot,
+  Compass,
   Crop,
   Download,
   Focus,
@@ -32,6 +33,8 @@ interface LightboxTopBarProps {
   isVideo: boolean;
   isEditing: boolean;
   canEditPhoto: boolean;
+  canToggle360: boolean;
+  is360Active: boolean;
   canRegionSearch: boolean;
   regionMode: boolean;
   canReindexMl: boolean;
@@ -48,6 +51,7 @@ interface LightboxTopBarProps {
   onToggleSlideshow: () => void;
   onCycleSlideshowInterval: (nextSec: number) => void;
   onToggleEditing: () => void;
+  onToggle360: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
   onZoomIn: () => void;
@@ -72,6 +76,8 @@ export const LightboxTopBar: React.FC<LightboxTopBarProps> = ({
   isVideo,
   isEditing,
   canEditPhoto,
+  canToggle360,
+  is360Active,
   canRegionSearch,
   regionMode,
   canReindexMl,
@@ -88,6 +94,7 @@ export const LightboxTopBar: React.FC<LightboxTopBarProps> = ({
   onToggleSlideshow,
   onCycleSlideshowInterval,
   onToggleEditing,
+  onToggle360,
   onZoomOut,
   onZoomReset,
   onZoomIn,
@@ -183,6 +190,27 @@ export const LightboxTopBar: React.FC<LightboxTopBarProps> = ({
         </div>
       )}
 
+      {/* 360° Sphere View toggle */}
+      {canToggle360 && !isEditing && (
+        <button
+          type="button"
+          onClick={onToggle360}
+          className={`flex h-9 px-2.5 sm:px-3 rounded-full items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            is360Active
+              ? "bg-accent text-accent-foreground shadow-sm"
+              : "bg-surface/80 border border-border-subtle text-content-secondary hover:text-content-primary hover:bg-surface-hover"
+          }`}
+          title={
+            is360Active
+              ? "Switch to 2D Flat View (P)"
+              : "View as 360° Sphere Panorama (P)"
+          }
+        >
+          <Compass className="h-3.5 w-3.5" />
+          <span>360°</span>
+        </button>
+      )}
+
       {/* Edit (Rotate / Crop) button for photos */}
       {canEditPhoto && (
         <button
@@ -201,7 +229,7 @@ export const LightboxTopBar: React.FC<LightboxTopBarProps> = ({
       )}
 
       {/* Zoom controls */}
-      {!isVideo && !isEditing && (
+      {!isVideo && !isEditing && !is360Active && (
         <div className="hidden sm:flex items-center gap-1 bg-surface/80 border border-border-subtle rounded-full px-2 py-0.5">
           <button
             type="button"

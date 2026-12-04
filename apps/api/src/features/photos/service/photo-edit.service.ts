@@ -337,6 +337,12 @@ export class PhotoEditService {
           false
         );
 
+        const nextIsSphere360 =
+          row.isSphere360 &&
+          aspectRatio !== null &&
+          aspectRatio >= 1.9 &&
+          aspectRatio <= 2.1;
+
         db.update(mediaItems)
           .set({
             width: outputWidth,
@@ -346,6 +352,7 @@ export class PhotoEditService {
             fileModifiedAt: fileStat.mtime,
             hash: newHash,
             orientation: 1,
+            isSphere360: nextIsSphere360,
             hasThumbnail: hasThumb,
             updatedAt: now,
           })

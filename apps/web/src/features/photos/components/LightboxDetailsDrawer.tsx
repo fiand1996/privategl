@@ -3,6 +3,7 @@ import {
   Calendar,
   Camera,
   Check,
+  Compass,
   Copy,
   ExternalLink,
   FileImage,
@@ -64,6 +65,9 @@ interface LightboxDetailsDrawerProps {
   onAssignTag: (payload: { tagId?: string; newTagName?: string }) => void;
   onRemoveTag: (tagId: string) => void;
   onCopyOcrText: (text: string) => void;
+  canMarkSphere360?: boolean;
+  isMarkingSphere360?: boolean;
+  onToggleSphere360Flag?: () => void;
 }
 
 export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
@@ -103,6 +107,9 @@ export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
   onAssignTag,
   onRemoveTag,
   onCopyOcrText,
+  canMarkSphere360 = false,
+  isMarkingSphere360 = false,
+  onToggleSphere360Flag,
 }) => {
   const displayDate = photo.takenAt || photo.fileModifiedAt || photo.createdAt;
   const megapixels =
@@ -271,6 +278,32 @@ export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
                 {durationFormatted && <span>· {durationFormatted}</span>}
                 <span>· {formatLightboxBytes(photo.sizeBytes)}</span>
               </div>
+              {!isVideo &&
+                (photo.isSphere360 ||
+                  (canMarkSphere360 &&
+                    (photo.aspectRatio === null || photo.aspectRatio >= 1.8))) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {photo.isSphere360 && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-accent-border bg-accent-subtle px-2 py-0.5 text-[11px] font-medium text-accent">
+                        <Compass className="h-3 w-3" />
+                        <span>360° Sphere Panorama</span>
+                      </span>
+                    )}
+                    {canMarkSphere360 && onToggleSphere360Flag && (
+                      <button
+                        type="button"
+                        disabled={isMarkingSphere360}
+                        onClick={onToggleSphere360Flag}
+                        className="inline-flex items-center gap-1 rounded-full border border-border-default bg-surface hover:bg-surface-hover px-2.5 py-0.5 text-[11px] font-medium text-content-secondary hover:text-content-primary transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Compass className="h-3 w-3" />
+                        <span>
+                          {photo.isSphere360 ? "Unmark 360°" : "Mark as 360°"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
               <div className="mt-2 flex items-center gap-2 rounded-xl border border-border-subtle bg-canvas/60 px-2.5 py-1.5">
                 <span
                   className="flex-1 truncate font-mono text-[10px] text-content-muted"
