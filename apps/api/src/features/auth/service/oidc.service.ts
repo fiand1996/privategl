@@ -34,6 +34,18 @@ import {
 
 const log = createScopedLogger("OidcService");
 
+export type OidcAuthMode = "login" | "mobile_login" | "link";
+
+export class OidcCallbackError extends Error {
+  constructor(
+    message: string,
+    public readonly mode: OidcAuthMode
+  ) {
+    super(message);
+    this.name = "OidcCallbackError";
+  }
+}
+
 const OIDC_SETTINGS_KEYS = {
   enabled: "oidcEnabled",
   displayName: "oidcDisplayName",
@@ -294,7 +306,7 @@ export class OidcService {
 
   static async beginAuthorization(
     req: Request,
-    mode: "login" | "link",
+    mode: OidcAuthMode,
     userId?: string
   ): Promise<string> {
     const cfg = this.getInternalConfig();
@@ -344,93 +356,137 @@ export class OidcService {
   }
 
   static async handleCallback(req: Request): Promise<{
-    mode: "login" | "link";
+    mode: OidcAuthMode;
     user: UserRecord;
     redirectOrigin: string;
   }> {
-    const stateParam = typeof req.query.state === "string" ? req.query.state : "";
-    if (!stateParam) {
-      throw new BadRequestError("Missing OIDC state parameter");
-    }
+    let resolvedMode: OidcAuthMode = "login";
+    try {
+      const stateParam = typeof req.query.state === "string" ? req.query.state : "";
+      if (!stateParam) {
+        throw new BadRequestError("Missing OIDC state parameter");
+      }
 
-    const pending = db
-      .select()
-      .from(oidcPendingStates)
-      .where(eq(oidcPendingStates.state, stateParam))
-      .get();
+      const pending = db
+        .select()
+        .from(oidcPendingStates)
+        .where(eq(oidcPendingStates.state, stateParam))
+        .get();
 
-    if (!pending) {
-      throw new BadRequestError("Invalid or expired OIDC state");
-    }
+      if (!pending) {
+        throw new BadRequestError("Invalid or expired OIDC state");
+      }
 
-    // Consume state immediately (single-use)
-    db.delete(oidcPendingStates)
-      .where(eq(oidcPendingStates.state, stateParam))
-      .run();
+      if (
+        pending.mode === "link" ||
+        pending.mode === "mobile_login" ||
+        pending.mode === "login"
+      ) {
+        resolvedMode = pending.mode;
+      }
 
-    if (pending.expiresAt.getTime() <= Date.now()) {
-      throw new BadRequestError("OIDC login session expired. Please try again.");
-    }
+      // Consume state immediately (single-use)
+      db.delete(oidcPendingStates)
+        .where(eq(oidcPendingStates.state, stateParam))
+        .run();
 
-    const redirectOrigin = pending.redirectOrigin || this.resolvePublicOrigin(req);
+      if (pending.expiresAt.getTime() <= Date.now()) {
+        throw new BadRequestError("OIDC login session expired. Please try again.");
+      }
 
-    if (typeof req.query.error === "string") {
-      const desc =
-        typeof req.query.error_description === "string"
-          ? req.query.error_description
-          : req.query.error;
-      throw new BadRequestError(`OIDC provider error: ${desc}`);
-    }
+      const redirectOrigin = pending.redirectOrigin || this.resolvePublicOrigin(req);
 
-    const cfg = this.getInternalConfig();
-    if (!cfg.enabled) {
-      throw new BadRequestError("OIDC authentication is disabled");
-    }
+      if (typeof req.query.error === "string") {
+        const desc =
+          typeof req.query.error_description === "string"
+            ? req.query.error_description
+            : req.query.error;
+        throw new BadRequestError(`OIDC provider error: ${desc}`);
+      }
 
-    const oidcConfig = await this.discoverClient(cfg);
-    const currentUrl = new URL(`${redirectOrigin}${req.originalUrl}`);
+      const cfg = this.getInternalConfig();
+      if (!cfg.enabled) {
+        throw new BadRequestError("OIDC authentication is disabled");
+      }
 
-    const tokenResponse = await client.authorizationCodeGrant(oidcConfig, currentUrl, {
-      pkceCodeVerifier: pending.codeVerifier,
-      expectedNonce: pending.nonce,
-      expectedState: pending.state,
-    });
+      const oidcConfig = await this.discoverClient(cfg);
+      const currentUrl = new URL(`${redirectOrigin}${req.originalUrl}`);
 
-    const claims = tokenResponse.claims();
-    if (!claims || !claims.sub) {
-      throw new BadRequestError("OIDC token missing subject claim");
-    }
+      const tokenResponse = await client.authorizationCodeGrant(oidcConfig, currentUrl, {
+        pkceCodeVerifier: pending.codeVerifier,
+        expectedNonce: pending.nonce,
+        expectedState: pending.state,
+      });
 
-    const issuer = oidcConfig.serverMetadata().issuer;
-    const subject = claims.sub;
+      const claims = tokenResponse.claims();
+      if (!claims || !claims.sub) {
+        throw new BadRequestError("OIDC token missing subject claim");
+      }
 
-    let email = typeof claims.email === "string" ? claims.email.trim() : null;
-    let emailVerified = claims.email_verified !== false;
+      const issuer = oidcConfig.serverMetadata().issuer;
+      const subject = claims.sub;
 
-    if (!email && tokenResponse.access_token) {
-      try {
-        const userInfo = await client.fetchUserInfo(
-          oidcConfig,
-          tokenResponse.access_token,
-          subject
-        );
-        if (typeof userInfo.email === "string") {
-          email = userInfo.email.trim();
-          emailVerified = userInfo.email_verified !== false;
+      let email = typeof claims.email === "string" ? claims.email.trim() : null;
+      let emailVerified = claims.email_verified !== false;
+
+      if (!email && tokenResponse.access_token) {
+        try {
+          const userInfo = await client.fetchUserInfo(
+            oidcConfig,
+            tokenResponse.access_token,
+            subject
+          );
+          if (typeof userInfo.email === "string") {
+            email = userInfo.email.trim();
+            emailVerified = userInfo.email_verified !== false;
+          }
+        } catch (err) {
+          log.debug({ err }, "Could not fetch OIDC userinfo endpoint");
         }
-      } catch (err) {
-        log.debug({ err }, "Could not fetch OIDC userinfo endpoint");
       }
-    }
 
-    if (pending.mode === "link") {
-      if (!pending.userId) {
-        throw new BadRequestError("Missing user context for OIDC link");
+      if (resolvedMode === "link") {
+        if (!pending.userId) {
+          throw new BadRequestError("Missing user context for OIDC link");
+        }
+        const user = db.select().from(users).where(eq(users.id, pending.userId)).get();
+        if (!user) throw new NotFoundError("User not found");
+
+        const existingLink = db
+          .select()
+          .from(userOidcAccounts)
+          .where(
+            and(
+              eq(userOidcAccounts.issuer, issuer),
+              eq(userOidcAccounts.subject, subject)
+            )
+          )
+          .get();
+
+        if (existingLink && existingLink.userId !== user.id) {
+          throw new ConflictError("This OIDC identity is already linked to another user");
+        }
+
+        if (!existingLink) {
+          db.insert(userOidcAccounts)
+            .values({
+              id: crypto.randomUUID(),
+              userId: user.id,
+              providerName: cfg.displayName || "SSO",
+              issuer,
+              subject,
+              email,
+            })
+            .run();
+        }
+
+        log.info({ userId: user.id, issuer, subject }, "Linked OIDC account to user");
+        return { mode: "link", user, redirectOrigin };
       }
-      const user = db.select().from(users).where(eq(users.id, pending.userId)).get();
-      if (!user) throw new NotFoundError("User not found");
 
-      const existingLink = db
+      // Login / mobile_login mode: match linked identity or verified email
+      let targetUser: UserRecord | undefined;
+      const linked = db
         .select()
         .from(userOidcAccounts)
         .where(
@@ -441,86 +497,56 @@ export class OidcService {
         )
         .get();
 
-      if (existingLink && existingLink.userId !== user.id) {
-        throw new ConflictError("This OIDC identity is already linked to another user");
+      if (linked) {
+        targetUser = db.select().from(users).where(eq(users.id, linked.userId)).get();
+      } else if (cfg.autoLinkByEmail && email && emailVerified) {
+        const normalizedEmail = email.toLowerCase();
+        const matchedUsers = db
+          .select()
+          .from(users)
+          .where(sql`LOWER(${users.email}) = ${normalizedEmail}`)
+          .all();
+
+        if (matchedUsers.length === 1) {
+          targetUser = matchedUsers[0];
+          db.insert(userOidcAccounts)
+            .values({
+              id: crypto.randomUUID(),
+              userId: targetUser.id,
+              providerName: cfg.displayName || "SSO",
+              issuer,
+              subject,
+              email,
+            })
+            .run();
+          log.info(
+            { userId: targetUser.id, issuer, email: normalizedEmail },
+            "Auto-linked OIDC account to existing user by email"
+          );
+        } else if (matchedUsers.length > 1) {
+          throw new ConflictError(
+            "Multiple PrivateGL accounts share this email. Ask an administrator to resolve duplicate emails."
+          );
+        }
       }
 
-      if (!existingLink) {
-        db.insert(userOidcAccounts)
-          .values({
-            id: crypto.randomUUID(),
-            userId: user.id,
-            providerName: cfg.displayName || "SSO",
-            issuer,
-            subject,
-            email,
-          })
-          .run();
-      }
-
-      log.info({ userId: user.id, issuer, subject }, "Linked OIDC account to user");
-      return { mode: "link", user, redirectOrigin };
-    }
-
-    // Login mode: match linked (issuer, subject), or match existing Admin-created user by verified email
-    let targetUser: UserRecord | undefined;
-    const linked = db
-      .select()
-      .from(userOidcAccounts)
-      .where(
-        and(
-          eq(userOidcAccounts.issuer, issuer),
-          eq(userOidcAccounts.subject, subject)
-        )
-      )
-      .get();
-
-    if (linked) {
-      targetUser = db.select().from(users).where(eq(users.id, linked.userId)).get();
-    } else if (cfg.autoLinkByEmail && email && emailVerified) {
-      const normalizedEmail = email.toLowerCase();
-      const matchedUsers = db
-        .select()
-        .from(users)
-        .where(sql`LOWER(${users.email}) = ${normalizedEmail}`)
-        .all();
-
-      if (matchedUsers.length === 1) {
-        targetUser = matchedUsers[0];
-        db.insert(userOidcAccounts)
-          .values({
-            id: crypto.randomUUID(),
-            userId: targetUser.id,
-            providerName: cfg.displayName || "SSO",
-            issuer,
-            subject,
-            email,
-          })
-          .run();
-        log.info(
-          { userId: targetUser.id, issuer, email: normalizedEmail },
-          "Auto-linked OIDC account to existing user by email"
-        );
-      } else if (matchedUsers.length > 1) {
-        throw new ConflictError(
-          "Multiple PrivateGL accounts share this email. Ask an administrator to resolve duplicate emails."
+      if (!targetUser) {
+        throw new ForbiddenError(
+          "No PrivateGL account matches this SSO identity. Ask an administrator to create an account with your email first."
         );
       }
-    }
 
-    if (!targetUser) {
-      throw new ForbiddenError(
-        "No PrivateGL account matches this SSO identity. Ask an administrator to create an account with your email first."
-      );
-    }
+      if (targetUser.status === UserStatus.SUSPENDED) {
+        throw new ForbiddenError(
+          "Your account has been suspended. Please contact an administrator."
+        );
+      }
 
-    if (targetUser.status === UserStatus.SUSPENDED) {
-      throw new ForbiddenError(
-        "Your account has been suspended. Please contact an administrator."
-      );
+      return { mode: resolvedMode, user: targetUser, redirectOrigin };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "OIDC authentication failed";
+      throw new OidcCallbackError(msg, resolvedMode);
     }
-
-    return { mode: "login", user: targetUser, redirectOrigin };
   }
 
   static listLinkedAccounts(userId: string): LinkedOidcAccount[] {
