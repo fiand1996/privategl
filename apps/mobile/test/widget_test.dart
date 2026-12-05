@@ -5,6 +5,7 @@ import 'package:privategl/common/widgets/media_selection_bar.dart';
 import 'package:privategl/common/widgets/osm_mini_map.dart';
 import 'package:privategl/common/widgets/paginated_directory_view.dart';
 import 'package:privategl/features/folders/widgets/folder_explorer_items.dart';
+import 'package:privategl/core/config/app_version.dart';
 import 'package:privategl/core/models/search_models.dart';
 import 'package:privategl/features/search/search_screen.dart';
 import 'package:privategl/core/models/album_models.dart';
@@ -29,6 +30,7 @@ import 'package:privategl/features/explore/person_detail_screen.dart';
 import 'package:privategl/features/explore/unassigned_faces_screen.dart';
 import 'package:privategl/features/lightbox/lightbox_screen.dart';
 import 'package:privategl/features/settings/settings_screen.dart';
+import 'package:privategl/features/settings/widgets/workspace_tab.dart';
 import 'package:privategl/features/spaces/spaces_management_screen.dart';
 import 'package:privategl/core/upload/upload_queue_service.dart';
 import 'package:privategl/core/utils/timeline_group_utils.dart';
@@ -41,6 +43,9 @@ import 'package:privategl/features/timeline/timeline_provider.dart';
 class _MemoryTokenStorage extends SecureTokenStorage {
   String? savedSpaceId;
   String? savedAppearanceJson;
+  String? ignoredMobileVersion;
+  int? mobileRemindUntilMs;
+  String? mobileUpdateCacheJson;
 
   @override
   Future<void> saveActiveSpaceId(String? spaceId) async {
@@ -54,6 +59,31 @@ class _MemoryTokenStorage extends SecureTokenStorage {
   Future<void> saveAppearanceJson(String json) async {
     savedAppearanceJson = json;
   }
+
+  @override
+  Future<String?> readIgnoredMobileUpdateVersion() async =>
+      ignoredMobileVersion;
+
+  @override
+  Future<void> saveIgnoredMobileUpdateVersion(String? version) async {
+    ignoredMobileVersion = version;
+  }
+
+  @override
+  Future<int?> readMobileUpdateRemindUntilMs() async => mobileRemindUntilMs;
+
+  @override
+  Future<void> saveMobileUpdateRemindUntilMs(int? timestampMs) async {
+    mobileRemindUntilMs = timestampMs;
+  }
+
+  @override
+  Future<String?> readMobileUpdateCacheJson() async => mobileUpdateCacheJson;
+
+  @override
+  Future<void> saveMobileUpdateCacheJson(String json) async {
+    mobileUpdateCacheJson = json;
+  }
 }
 
 class _FakeApiClient extends PrivateGlApiClient {
@@ -65,6 +95,8 @@ class _FakeApiClient extends PrivateGlApiClient {
     this.includeItems = true,
     this.oidcEnabled = false,
     this.oidcDisplayName = 'SSO',
+    this.fakeHealth,
+    this.fakeMobileRelease,
   });
 
   final String spaceName;
@@ -73,6 +105,8 @@ class _FakeApiClient extends PrivateGlApiClient {
   final bool includeItems;
   final bool oidcEnabled;
   final String oidcDisplayName;
+  final HealthCheckStatus? fakeHealth;
+  final MobileReleaseInfo? fakeMobileRelease;
 
   int listSpacesCalls = 0;
   int getTimelineCalls = 0;
@@ -488,6 +522,21 @@ class _FakeApiClient extends PrivateGlApiClient {
 
   @override
   Future<List<UserSessionRecord>> listSessions() async => const [];
+
+  @override
+  Future<HealthCheckStatus> checkHealth(String rawServerUrl) async =>
+      fakeHealth ??
+      const HealthCheckStatus(
+        status: 'ok',
+        version: '0.6.0',
+        apiVersion: 1,
+        minMobileVersion: '1.0.0',
+        recommendedMobileVersion: '1.0.0',
+      );
+
+  @override
+  Future<MobileReleaseInfo?> fetchLatestMobileRelease() async =>
+      fakeMobileRelease;
 }
 
 class _IdleUploadQueueNotifier extends UploadQueueNotifier {
@@ -1658,6 +1707,211 @@ void main() {
       tester.widget<PageView>(find.byType(PageView)).physics,
       isA<PageScrollPhysics>(),
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  test('SemVer helpers and evaluateVersionCompatibility check API compatibility',
+      () {
+    expect(normalizeSemverString('mobile-v1.2.3'), '1.2.3');
+    expect(compareSemver('1.2.0', '1.1.9') > 0, isTrue);
+    expect(compareSemver('1.0.0', '1.0.0-rc.1') > 0, isTrue);
+    expect(isComparableVersion('0.0.0'), isFalse);
+
+    expect(
+      evaluateVersionCompatibility(
+        appVersion: '1.0.0',
+        serverHealth: const HealthCheckStatus(
+          status: 'ok',
+          version: '0.6.0',
+          minMobileVersion: '1.0.0',
+          recommendedMobileVersion: '1.0.0',
+        ),
+      ),
+      CompatibilityLevel.compatible,
+    );
+
+    expect(
+      evaluateVersionCompatibility(
+        appVersion: '1.0.0',
+        serverHealth: const HealthCheckStatus(
+          status: 'ok',
+          version: '0.8.0',
+          minMobileVersion: '1.1.0',
+          recommendedMobileVersion: '1.1.0',
+        ),
+      ),
+      CompatibilityLevel.mobileUpdateRequired,
+    );
+
+    expect(
+      evaluateVersionCompatibility(
+        appVersion: '1.0.0',
+        serverHealth: const HealthCheckStatus(
+          status: 'ok',
+          version: '0.7.0',
+          minMobileVersion: '1.0.0',
+          recommendedMobileVersion: '1.0.5',
+        ),
+      ),
+      CompatibilityLevel.mobileUpdateRecommended,
+    );
+
+    expect(
+      evaluateVersionCompatibility(
+        appVersion: '1.0.0',
+        serverHealth: const HealthCheckStatus(
+          status: 'ok',
+          version: '0.5.0',
+          minMobileVersion: '1.0.0',
+        ),
+      ),
+      CompatibilityLevel.serverTooOld,
+    );
+
+    expect(
+      evaluateVersionCompatibility(
+        appVersion: '1.0.0',
+        serverHealth: const HealthCheckStatus(
+          status: 'ok',
+          version: '0.0.0',
+        ),
+      ),
+      CompatibilityLevel.compatible,
+    );
+  });
+
+  testWidgets(
+      'HomeShellScreen shows update notice banner when newer mobile release exists',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      includeItems: false,
+      fakeMobileRelease: const MobileReleaseInfo(
+        tagName: 'mobile-v1.2.0',
+        version: '1.2.0',
+        releaseUrl:
+            'https://github.com/fiand1996/privategl/releases/tag/mobile-v1.2.0',
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const HomeShellScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('PrivateGL Mobile v1.2.0 ready'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'SettingsScreen Workspace tab shows server compatibility and mobile update',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      includeItems: false,
+      fakeMobileRelease: const MobileReleaseInfo(
+        tagName: 'mobile-v1.2.0',
+        version: '1.2.0',
+        releaseUrl:
+            'https://github.com/fiand1996/privategl/releases/tag/mobile-v1.2.0',
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const SettingsScreen(initialTab: SettingsTab.workspace),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.drag(
+      find.descendant(
+        of: find.byType(WorkspaceTab),
+        matching: find.byType(Scrollable),
+      ),
+      const Offset(0, -450),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Compatible'), findsOneWidget);
+    expect(find.text('New version v1.2.0 available'), findsOneWidget);
+    expect(find.text('Download'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'HomeShellScreen shows non-dismissible banner when minMobileVersion is higher',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      includeItems: false,
+      fakeHealth: const HealthCheckStatus(
+        status: 'ok',
+        version: '0.9.0',
+        apiVersion: 2,
+        minMobileVersion: '2.0.0',
+        recommendedMobileVersion: '2.0.0',
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const HomeShellScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mobile update required'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+    expect(find.byTooltip('Dismiss notice'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

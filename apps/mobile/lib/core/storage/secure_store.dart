@@ -37,6 +37,9 @@ class SecureTokenStorage {
   static const _kActiveSpaceId = 'privategl_active_space_id';
   static const _kDeviceId = 'privategl_device_id';
   static const _kAppearance = 'privategl_appearance';
+  static const _kIgnoredMobileVersion = 'privategl_update_ignored_version';
+  static const _kMobileRemindUntil = 'privategl_update_remind_until';
+  static const _kMobileUpdateCache = 'privategl_update_cache';
 
   Future<String> getOrCreateDeviceId() async {
     final existing = await _storage.read(key: _kDeviceId);
@@ -100,6 +103,39 @@ class SecureTokenStorage {
   Future<void> saveAppearanceJson(String json) async {
     await _storage.write(key: _kAppearance, value: json);
   }
+
+  Future<String?> readIgnoredMobileUpdateVersion() =>
+      _storage.read(key: _kIgnoredMobileVersion);
+
+  Future<void> saveIgnoredMobileUpdateVersion(String? version) async {
+    if (version == null || version.isEmpty) {
+      await _storage.delete(key: _kIgnoredMobileVersion);
+    } else {
+      await _storage.write(key: _kIgnoredMobileVersion, value: version);
+    }
+  }
+
+  Future<int?> readMobileUpdateRemindUntilMs() async {
+    final raw = await _storage.read(key: _kMobileRemindUntil);
+    return raw == null ? null : int.tryParse(raw);
+  }
+
+  Future<void> saveMobileUpdateRemindUntilMs(int? timestampMs) async {
+    if (timestampMs == null) {
+      await _storage.delete(key: _kMobileRemindUntil);
+    } else {
+      await _storage.write(
+        key: _kMobileRemindUntil,
+        value: timestampMs.toString(),
+      );
+    }
+  }
+
+  Future<String?> readMobileUpdateCacheJson() =>
+      _storage.read(key: _kMobileUpdateCache);
+
+  Future<void> saveMobileUpdateCacheJson(String json) =>
+      _storage.write(key: _kMobileUpdateCache, value: json);
 
   Future<void> clearAuth() async {
     await Future.wait([

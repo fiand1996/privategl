@@ -107,9 +107,15 @@ jobs:
         run: |
           VERSION="${{ steps.prepare.outputs.version }}"
           BUILD_NUM="${{ steps.prepare.outputs.build_number }}"
-          flutter build apk --release --split-per-abi --build-name="$VERSION" --build-number="$BUILD_NUM"
-          flutter build apk --release --build-name="$VERSION" --build-number="$BUILD_NUM"
-          flutter build appbundle --release --build-name="$VERSION" --build-number="$BUILD_NUM"
+          flutter build apk --release --split-per-abi \
+            --build-name="$VERSION" --build-number="$BUILD_NUM" \
+            --dart-define=APP_VERSION="$VERSION" --dart-define=APP_BUILD_NUMBER="$BUILD_NUM"
+          flutter build apk --release \
+            --build-name="$VERSION" --build-number="$BUILD_NUM" \
+            --dart-define=APP_VERSION="$VERSION" --dart-define=APP_BUILD_NUMBER="$BUILD_NUM"
+          flutter build appbundle --release \
+            --build-name="$VERSION" --build-number="$BUILD_NUM" \
+            --dart-define=APP_VERSION="$VERSION" --dart-define=APP_BUILD_NUMBER="$BUILD_NUM"
 
           DIST_DIR="${RUNNER_TEMP}/mobile-dist"
           mkdir -p "$DIST_DIR"

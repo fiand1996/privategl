@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../common/widgets/auth_shell.dart';
+import '../../core/config/app_version.dart';
+import '../../core/models/auth_models.dart';
 import '../../core/network/sse_service.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
@@ -16,6 +18,7 @@ import '../spaces/space_provider.dart';
 import '../spaces/space_switcher_sheet.dart';
 import '../timeline/timeline_screen.dart';
 import '../upload/upload_sheet.dart';
+import '../version/version_provider.dart';
 
 class HomeShellScreen extends ConsumerStatefulWidget {
   const HomeShellScreen({super.key});
@@ -24,10 +27,41 @@ class HomeShellScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeShellScreen> createState() => _HomeShellScreenState();
 }
 
-class _HomeShellScreenState extends ConsumerState<HomeShellScreen> {
+class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
+    with WidgetsBindingObserver {
   int _tabIndex = 0;
   final Set<int> _activatedTabs = {0};
   String? _lastSpaceId;
+  DateTime _lastHealthCheckAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Future.microtask(_refreshHealthIfDue);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshHealthIfDue();
+    }
+  }
+
+  void _refreshHealthIfDue() {
+    final now = DateTime.now();
+    if (now.difference(_lastHealthCheckAt) < const Duration(seconds: 60)) {
+      return;
+    }
+    _lastHealthCheckAt = now;
+    ref.read(authProvider.notifier).refreshServerHealth();
+  }
 
   Future<void> _showAvatarMenu(BuildContext shellContext) async {
     await showGeneralDialog<void>(
@@ -89,6 +123,7 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen> {
         ..add(_tabIndex);
     }
     final auth = ref.watch(authProvider);
+    final versionState = ref.watch(appVersionProvider);
     final uploadState = ref.watch(uploadQueueProvider);
     final activeScan =
         ref.watch(sseProvider).activeScanForSpace(activeSpaceId);
@@ -242,12 +277,33 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen> {
           ),
         ],
       ),
-      body: KeyedSubtree(
-        key: ValueKey('space-${activeSpaceId ?? 'none'}'),
-        child: IndexedStack(
-          index: _tabIndex,
-          children: tabs,
-        ),
+      body: Column(
+        children: [
+          if (versionState.shouldShowBanner)
+            _VersionNoticeBanner(
+              versionState: versionState,
+              serverHealth: auth.serverHealth,
+              onDownload: () {
+                final url = versionState.latestRelease?.apkDownloadUrl ??
+                    versionState.latestRelease?.releaseUrl ??
+                    'https://github.com/$kGithubRepo/releases';
+                openExternalReleaseUrl(context, url);
+              },
+              onSnooze: () =>
+                  ref.read(appVersionProvider.notifier).snoozeBanner(),
+              onDismiss: () =>
+                  ref.read(appVersionProvider.notifier).dismissForSession(),
+            ),
+          Expanded(
+            child: KeyedSubtree(
+              key: ValueKey('space-${activeSpaceId ?? 'none'}'),
+              child: IndexedStack(
+                index: _tabIndex,
+                children: tabs,
+              ),
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
@@ -504,6 +560,146 @@ class _MenuActionTile extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _VersionNoticeBanner extends StatelessWidget {
+  const _VersionNoticeBanner({
+    required this.versionState,
+    required this.serverHealth,
+    required this.onDownload,
+    required this.onSnooze,
+    required this.onDismiss,
+  });
+
+  final AppVersionState versionState;
+  final HealthCheckStatus? serverHealth;
+  final VoidCallback onDownload;
+  final VoidCallback onSnooze;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final compat = versionState.compatibility;
+    final latestVer = versionState.latestRelease?.version;
+    final serverVer = serverHealth?.version;
+
+    final Color tone;
+    final IconData icon;
+    final String title;
+    final String detail;
+    final bool canDismiss;
+    final bool showUpdateAction;
+
+    switch (compat) {
+      case CompatibilityLevel.mobileUpdateRequired:
+        tone = p.danger;
+        icon = Icons.system_update_alt_rounded;
+        title = 'Mobile update required';
+        detail = serverHealth?.minMobileVersion != null
+            ? 'Server v${normalizeSemverString(serverVer ?? '0.0.0')} requires Mobile v${normalizeSemverString(serverHealth!.minMobileVersion!)}+.'
+            : 'Please update PrivateGL Mobile to match this server.';
+        canDismiss = false;
+        showUpdateAction = true;
+      case CompatibilityLevel.serverTooOld:
+        tone = p.warning;
+        icon = Icons.dns_outlined;
+        title = 'Server update recommended';
+        detail =
+            'Server v${normalizeSemverString(serverVer ?? '0.0.0')} is older than v$kMinSupportedServerVersion+. Some features may be limited.';
+        canDismiss = true;
+        showUpdateAction = false;
+      case CompatibilityLevel.mobileUpdateRecommended:
+        tone = p.info;
+        icon = Icons.upgrade_rounded;
+        title = latestVer != null
+            ? 'Mobile update available (v$latestVer)'
+            : 'Mobile update recommended';
+        detail =
+            'Server recommends v${normalizeSemverString(serverHealth?.recommendedMobileVersion ?? latestVer ?? '')}+.';
+        canDismiss = true;
+        showUpdateAction = true;
+      case CompatibilityLevel.compatible:
+      case CompatibilityLevel.unknown:
+        tone = p.info;
+        icon = Icons.new_releases_outlined;
+        title = 'PrivateGL Mobile v$latestVer ready';
+        detail = 'Installed v${versionState.appVersion}. Tap Update to download.';
+        canDismiss = true;
+        showUpdateAction = true;
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.12),
+        border: Border(
+          bottom: BorderSide(color: tone.withValues(alpha: 0.35)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: tone),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: p.contentPrimary,
+                  ),
+                ),
+                Text(
+                  detail,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: p.contentSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (showUpdateAction) ...[
+            const SizedBox(width: 6),
+            TextButton(
+              onPressed: onDownload,
+              style: TextButton.styleFrom(
+                foregroundColor: tone,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text(
+                'Update',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+          if (canDismiss)
+            IconButton(
+              tooltip: 'Dismiss notice',
+              onPressed: showUpdateAction ? onSnooze : onDismiss,
+              style: IconButton.styleFrom(
+                padding: const EdgeInsets.all(4),
+                minimumSize: const Size(28, 28),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: Icon(Icons.close, size: 16, color: p.contentMuted),
+            ),
+        ],
       ),
     );
   }

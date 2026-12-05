@@ -31,6 +31,9 @@ export const ServiceHealthStatusSchema = z.object({
 export const HealthCheckResultSchema = z.object({
   status: z.enum(["ok", "degraded", "error"]),
   version: z.string(),
+  apiVersion: z.number().optional(),
+  minMobileVersion: z.string().optional(),
+  recommendedMobileVersion: z.string().optional(),
   uptime: z.object({
     seconds: z.number(),
     formatted: z.string(),
