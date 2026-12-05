@@ -30,6 +30,7 @@ Designed for personal photo libraries, Camera RAW archives, videos, screenshots,
 - **Backend (`apps/api`):** Node.js 24+, Express 5, TypeScript, Zod, Pino
 - **Database & Queues:** SQLite (`better-sqlite3` WAL) + Drizzle ORM + FTS5, BullMQ + Redis (`ioredis`)
 - **Media Processing:** `sharp` (`libvips`), `exifr`, `local-geolookup`, `ffmpeg` / `ffprobe`
+- **Mobile Client (`apps/mobile`):** Flutter (Android & iOS), Riverpod, `go_router`, `dio`, `sqflite`
 - **Optional ML Service (`apps/ml`):** Python 3.11+, FastAPI, PyTorch (`SigLIP`), ONNX Runtime (`InsightFace buffalo_l`, `RapidOCR`, `WD-Tagger v3`, `RMBG-1.4`, `Real-ESRGAN`)
 
 ---
@@ -139,6 +140,7 @@ Explore the detailed documentation in the `docs/` directory and repository guide
 
 - [System Architecture (`docs/architecture.md`)](./docs/architecture.md)
 - [Running & Environment Variables (`docs/running-and-env.md`)](./docs/running-and-env.md)
+- [Mobile Client (`apps/mobile/README.md`)](./apps/mobile/README.md)
 - [ML Service (`apps/ml/README.md`)](./apps/ml/README.md)
 - [Engineering & Contributor Guide (`AGENTS.md`)](./AGENTS.md)
 

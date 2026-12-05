@@ -112,6 +112,20 @@ export function extractClientIp(req: Request): string | null {
 export function formatDeviceLabel(userAgent?: string | null): string {
   if (!userAgent) return "Unknown Device";
 
+  let os = "";
+  if (/iPhone|iPad|iPod|\biOS\b/i.test(userAgent)) os = "iOS";
+  else if (/Android/i.test(userAgent)) os = "Android";
+  else if (/Mac OS X|Macintosh|macOS/i.test(userAgent)) os = "macOS";
+  else if (/Windows/i.test(userAgent)) os = "Windows";
+  else if (/Linux/i.test(userAgent)) os = "Linux";
+
+  if (/PrivateGL-Mobile/i.test(userAgent)) {
+    return os ? `PrivateGL App on ${os}` : "PrivateGL App";
+  }
+  if (/^Dart\//i.test(userAgent)) {
+    return os ? `PrivateGL App on ${os}` : "PrivateGL App (Mobile)";
+  }
+
   let browser = "Browser";
   if (/Edg\//i.test(userAgent)) browser = "Edge";
   else if (/OPR\/|Opera/i.test(userAgent)) browser = "Opera";
@@ -119,13 +133,6 @@ export function formatDeviceLabel(userAgent?: string | null): string {
   else if (/Chrome\/|CriOS\//i.test(userAgent)) browser = "Chrome";
   else if (/Safari\//i.test(userAgent)) browser = "Safari";
   else if (/curl/i.test(userAgent)) browser = "cURL";
-
-  let os = "";
-  if (/iPhone|iPad|iPod/i.test(userAgent)) os = "iOS";
-  else if (/Android/i.test(userAgent)) os = "Android";
-  else if (/Mac OS X|Macintosh/i.test(userAgent)) os = "macOS";
-  else if (/Windows/i.test(userAgent)) os = "Windows";
-  else if (/Linux/i.test(userAgent)) os = "Linux";
 
   return os ? `${browser} on ${os}` : browser;
 }
