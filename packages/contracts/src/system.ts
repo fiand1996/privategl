@@ -18,6 +18,9 @@ export interface ServiceHealthStatus {
 export interface HealthCheckResult {
   status: "ok" | "degraded" | "error";
   version: string;
+  apiVersion?: number;
+  minMobileVersion?: string;
+  recommendedMobileVersion?: string;
   uptime: {
     seconds: number;
     formatted: string;

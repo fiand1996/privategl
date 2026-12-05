@@ -102,6 +102,9 @@ export class HealthService {
     return {
       status: isDegraded ? "degraded" : "ok",
       version: CONFIG.APP_VERSION,
+      apiVersion: CONFIG.API_VERSION,
+      minMobileVersion: CONFIG.MIN_MOBILE_VERSION,
+      recommendedMobileVersion: CONFIG.RECOMMENDED_MOBILE_VERSION,
       uptime: {
         seconds: uptimeSeconds,
         formatted: this.formatUptime(uptimeSeconds),

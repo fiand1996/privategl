@@ -1,7 +1,10 @@
 package dev.privategl.privategl
 
 import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -16,10 +19,65 @@ import java.io.IOException
 class MainActivity : FlutterActivity() {
     companion object {
         private const val MEDIA_SAVE_CHANNEL = "dev.privategl.mobile/media_save"
+        private const val APP_INFO_CHANNEL = "dev.privategl.mobile/app_info"
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            APP_INFO_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getAppVersion" -> {
+                    try {
+                        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            packageManager.getPackageInfo(
+                                packageName,
+                                PackageManager.PackageInfoFlags.of(0)
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            packageManager.getPackageInfo(packageName, 0)
+                        }
+                        val buildCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            info.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            info.versionCode.toLong()
+                        }
+                        result.success(
+                            mapOf(
+                                "version" to (info.versionName ?: ""),
+                                "buildNumber" to buildCode.toString()
+                            )
+                        )
+                    } catch (_: Exception) {
+                        result.success(null)
+                    }
+                }
+                "openExternalUrl" -> {
+                    val rawUrl = call.argument<String>("url")?.trim()
+                    if (rawUrl.isNullOrEmpty() ||
+                        (!rawUrl.startsWith("https://") && !rawUrl.startsWith("http://"))
+                    ) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             MEDIA_SAVE_CHANNEL

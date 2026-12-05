@@ -16,7 +16,7 @@ Source of truth for AI agents and contributors working on **PrivateGL**.
   - `src/context/`: `AuthContext.tsx` (JWT + cached-user resilience), `SpaceContext.tsx` (active Space selection), `AssistantDrawerContext.tsx` (global Assistant drawer + Ask AI handoff).
   - `src/features/`: `auth`, `photos`, `explore`, `map`, `search`, `albums`, `folders`, `spaces`, `libraries`, `assistant`, `admin`, `dashboard`, `users`, `api-keys`, `settings`.
 - **Optional ML Service (`apps/ml`)**: Python `FastAPI` + PyTorch SigLIP (`google/siglip-base-patch16-256-multilingual`) + ONNX Runtime GPU (`InsightFace buffalo_l`, `RapidOCR` PP-OCRv4, `SmilingWolf/wd-vit-tagger-v3`). Designed to run locally or on a dedicated Windows/Linux GPU host over HTTP.
-- **Mobile Client (`apps/mobile`)**: Standalone Flutter Android/iOS client (isolated from `pnpm` workspaces, Docker app/ML contexts, and Node CI). Uses `material_ui`, `flutter_riverpod`, `go_router`, `dio`, `flutter_secure_storage`, and `sqflite` (`privategl_mobile.db` upload queue), organized into `lib/core/`, `lib/common/widgets/`, and `lib/features/` (`server_setup`, `auth`, `shell`, `spaces`, `timeline`, `explore`, `map`, `albums`, `folders`, `search`, `lightbox`, `collections`, `libraries`, `settings`, `upload`). See `apps/mobile/plan.md`.
+- **Mobile Client (`apps/mobile`)**: Standalone Flutter Android/iOS client (isolated from `pnpm` workspaces, Docker app/ML contexts, and Node CI). Uses `material_ui`, `flutter_riverpod`, `go_router`, `dio`, `flutter_secure_storage`, and `sqflite` (`privategl.db` upload queue), organized into `lib/core/`, `lib/common/widgets/`, and `lib/features/` (`server_setup`, `auth`, `shell`, `spaces`, `timeline`, `explore`, `map`, `albums`, `folders`, `search`, `lightbox`, `collections`, `libraries`, `settings`, `upload`, `version`). See `apps/mobile/plan.md`.
 - **Shared Contracts (`packages/contracts`)**: Zod types, TypeScript enums/tuples, and DTOs shared between API and Web. Rebuild contracts (`pnpm --filter @repo/contracts build`) whenever modifying shared types.
 
 ---
@@ -120,7 +120,7 @@ Every backend feature in `apps/api/src/features/<feature>/` follows:
 
 - Import `package:material_ui/material_ui.dart` (avoid deprecated `package:flutter/material.dart`) and use semantic tokens via `context.palette` (`AppPalette` in `lib/core/theme/app_tokens.dart`, using `AppPalette.foregroundForAccent(...)` for text/icons on accent/status fills) instead of raw ad-hoc hex colors (except genuine dark scrims on media/lightbox overlays).
 - Match Web pagination/Space rules (`totalItems >= 0` cursor guard, Space-scoped headers, role-gated destructive/mutation UI) and guard against horizontal overflow (ellipsis on titles, `isExpanded: true` on `DropdownButtonFormField`). Save original media to public Android `Pictures/PrivateGL` / `Movies/PrivateGL` via the `MediaStore` method channel in `MainActivity.kt` instead of app-private storage.
-- Keep `apps/mobile` excluded from `.dockerignore` and `.github/workflows/ci.yml` unless explicitly adding a mobile CI pipeline, and never commit keystores, `.jks`, `key.properties`, or local `.env` files.
+- Keep `apps/mobile` excluded from `.dockerignore` and `ci-app.yml` (mobile uses dedicated `ci-mobile.yml` / `publish-mobile.yml` workflows), and never commit keystores, `.jks`, `key.properties`, or local `.env` files.
 
 ---
 

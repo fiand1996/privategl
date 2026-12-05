@@ -15,9 +15,10 @@ Native Flutter companion client for **PrivateGL** (Android & iOS), designed to s
 - **Web-Aligned Search**: Discovery landing (`Quick Filters`, `Places`, `People`, `Cameras`), 6 interactive filter bottom-sheets (`Search Type` with ML status badge, cascading `Place`, multi-select `People`, `Date`, `Media`, cascading `More/Gear` & scope), *Save as Smart Album*, and bulk actions.
 - **Lightbox & Media Info**: Swipe viewer with pinch/double-tap zoom lock, video playback, 360° equirectangular panorama mode, slideshow, *Find Visually Similar* (`SearchPage`), menu actions (*Add to Album*, *Move to Folder*, *Unarchive*, *Restore / Delete Forever*, *Share*), *Save Original* (public `Pictures/PrivateGL` / `Movies/PrivateGL` on Android via `MediaStore`), and Info sheet (Title/Description edit, EXIF exposure grid, OCR & disk path copy, OSM mini-map, interactive People & Tags editing).
 - **Settings, Web Appearance Sync & Sessions**: 3-tab Settings (`Profile & Security`, `Appearance`, `Workspace`) supporting profile/password updates, active device session management, and two-way sync (`PATCH /auth/profile`) of `Dark` / `Light` / `System`, 9 Web accents + Custom Hex, and UI density (`Comfortable` / `Compact`).
+- **Version & Update Compatibility**: Displays connected server & app version in `WorkspaceTab`, checks two-way compatibility via `GET /api/v1/health` (`minMobileVersion` / `recommendedMobileVersion`), and checks GitHub `mobile-v*` releases with snooze/ignore banners in `HomeShellScreen`.
 - **Local Upload Queue**: Manual upload picker backed by SQLite (`sqflite`) with SHA-256 tracking and live progress monitoring.
 
-See [plan.md](./plan.md) for the remaining implementation phases (AI Assistant, Lightbox Media Editor, Camera Auto-Backup, and optional Mobile CI workflow).
+See [plan.md](./plan.md) for the remaining implementation phases (AI Assistant, Lightbox Media Editor, and Camera Auto-Backup).
 
 ---
 

@@ -34,6 +34,6 @@
 - [ ] **Camera Folder Auto-Backup**:
   - Local album/folder picker on mobile devices for automatic synchronization to a Library with a configurable target path.
   - Scheduled background worker with configurable constraints (`Wi-Fi only`, `While charging`), leveraging SHA-256 deduplication in `local_database.dart`.
-- [ ] **Production Release Pipeline**
+- [x] **Production Release Pipeline**
   - [x] Set up Android release keystore (`android/key.properties`, Git-ignored) and R8 configuration (`isMinifyEnabled = true`, `isShrinkResources = true`).
-  - [ ] Optionally add a dedicated GitHub Actions workflow for `apps/mobile` (`flutter analyze`, `flutter test`, APK/AAB builds) when ready for CI integration.
+  - [x] Dedicated GitHub Actions workflows for `apps/mobile` ([`ci-mobile.yml`](../../.github/workflows/ci-mobile.yml) for `flutter analyze` + `flutter test`, and [`publish-mobile.yml`](../../.github/workflows/publish-mobile.yml) for signed split/universal APKs + AAB & GitHub Release via `mobile-v*.*.*` or `workflow_dispatch`).

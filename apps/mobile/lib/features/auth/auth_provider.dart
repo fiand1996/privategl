@@ -16,6 +16,7 @@ class AuthState {
     required this.phase,
     this.serverUrl,
     this.serverVersion,
+    this.serverHealth,
     this.user,
     this.deviceId = '',
     this.usingApiKey = false,
@@ -24,6 +25,7 @@ class AuthState {
   final AuthPhase phase;
   final String? serverUrl;
   final String? serverVersion;
+  final HealthCheckStatus? serverHealth;
   final AuthUser? user;
   final String deviceId;
   final bool usingApiKey;
@@ -32,6 +34,7 @@ class AuthState {
     AuthPhase? phase,
     String? serverUrl,
     String? serverVersion,
+    HealthCheckStatus? serverHealth,
     AuthUser? user,
     bool clearUser = false,
     String? deviceId,
@@ -41,6 +44,7 @@ class AuthState {
       phase: phase ?? this.phase,
       serverUrl: serverUrl ?? this.serverUrl,
       serverVersion: serverVersion ?? this.serverVersion,
+      serverHealth: serverHealth ?? this.serverHealth,
       user: clearUser ? null : (user ?? this.user),
       deviceId: deviceId ?? this.deviceId,
       usingApiKey: usingApiKey ?? this.usingApiKey,
@@ -107,6 +111,7 @@ class AuthNotifier extends Notifier<AuthState> {
         deviceId: creds.deviceId,
         usingApiKey: creds.apiKey != null && creds.apiKey!.isNotEmpty,
       );
+      Future.microtask(refreshServerHealth);
     } on ApiException catch (e) {
       if (e.statusCode == 401 || e.statusCode == 403) {
         await storage.clearAuth();
@@ -138,9 +143,26 @@ class AuthNotifier extends Notifier<AuthState> {
       phase: AuthPhase.unauthenticated,
       serverUrl: normalized,
       serverVersion: health.version,
+      serverHealth: health,
       clearUser: true,
     );
     return health;
+  }
+
+  Future<void> refreshServerHealth() async {
+    final url = state.serverUrl;
+    if (url == null || url.isEmpty) return;
+    final api = ref.read(apiClientProvider);
+    try {
+      final health = await api.checkHealth(url);
+      if (state.serverUrl != url) return;
+      state = state.copyWith(
+        serverVersion: health.version,
+        serverHealth: health,
+      );
+    } catch (_) {
+      // Preserve session and existing health metadata when server is unreachable.
+    }
   }
 
   Future<LoginOutcome> loginWithPassword({
@@ -231,6 +253,13 @@ class AuthNotifier extends Notifier<AuthState> {
 
   void updateCurrentUser(AuthUser user) {
     state = state.copyWith(user: user);
+  }
+
+  void setServerHealth(HealthCheckStatus health) {
+    state = state.copyWith(
+      serverVersion: health.version,
+      serverHealth: health,
+    );
   }
 
   Future<void> logout() async {

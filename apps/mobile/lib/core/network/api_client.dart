@@ -15,6 +15,7 @@ import '../models/map_models.dart';
 import '../models/media_models.dart';
 import '../models/search_models.dart';
 import '../models/space_models.dart';
+import '../config/app_version.dart';
 import '../storage/secure_store.dart';
 import '../../common/widgets/paginated_directory_view.dart';
 import 'api_exception.dart';
@@ -1407,5 +1408,69 @@ class PrivateGlApiClient {
     } on DioException catch (e) {
       throw _mapDioError(e);
     }
+  }
+
+  Future<MobileReleaseInfo?> fetchLatestMobileRelease() async {
+    final githubDio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 6),
+        headers: {
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'PrivateGL-Mobile/$kMobileAppVersion',
+        },
+      ),
+    );
+    try {
+      final res = await githubDio.get<List<dynamic>>(
+        'https://api.github.com/repos/$kGithubRepo/releases',
+        queryParameters: {'per_page': 20},
+      );
+      final list = res.data;
+      if (list == null) return null;
+      for (final raw in list) {
+        if (raw is! Map<String, dynamic>) continue;
+        if (raw['draft'] == true || raw['prerelease'] == true) continue;
+        final tag = (raw['tag_name'] as String?)?.trim() ?? '';
+        if (!tag.toLowerCase().startsWith('mobile-v')) continue;
+        final version = normalizeSemverString(tag);
+        if (!isComparableVersion(version)) continue;
+
+        String? preferredApkUrl;
+        String? fallbackApkUrl;
+        final assets = raw['assets'];
+        if (assets is List) {
+          for (final asset in assets) {
+            if (asset is! Map<String, dynamic>) continue;
+            final name = (asset['name'] as String?)?.toLowerCase() ?? '';
+            final url = asset['browser_download_url'] as String?;
+            if (!name.endsWith('.apk') || url == null || url.isEmpty) continue;
+            if (name.contains('arm64-v8a')) {
+              preferredApkUrl = url;
+              break;
+            }
+            if (name.contains('universal')) {
+              preferredApkUrl ??= url;
+            } else {
+              fallbackApkUrl ??= url;
+            }
+          }
+        }
+
+        return MobileReleaseInfo(
+          tagName: tag,
+          version: version,
+          releaseUrl: (raw['html_url'] as String?) ??
+              'https://github.com/$kGithubRepo/releases/tag/$tag',
+          apkDownloadUrl: preferredApkUrl ?? fallbackApkUrl,
+          releaseName: raw['name'] as String?,
+          publishedAt: raw['published_at'] as String?,
+        );
+      }
+    } catch (_) {
+      // Silent degradation when offline or GitHub rate-limited.
+    }
+    return null;
   }
 }

@@ -243,19 +243,74 @@ class OidcPublicConfig {
   }
 }
 
+enum CompatibilityLevel {
+  compatible,
+  mobileUpdateRecommended,
+  mobileUpdateRequired,
+  serverTooOld,
+  unknown,
+}
+
+class MobileReleaseInfo {
+  const MobileReleaseInfo({
+    required this.tagName,
+    required this.version,
+    required this.releaseUrl,
+    this.apkDownloadUrl,
+    this.releaseName,
+    this.publishedAt,
+  });
+
+  final String tagName;
+  final String version;
+  final String releaseUrl;
+  final String? apkDownloadUrl;
+  final String? releaseName;
+  final String? publishedAt;
+
+  Map<String, dynamic> toJson() => {
+        'tagName': tagName,
+        'version': version,
+        'releaseUrl': releaseUrl,
+        'apkDownloadUrl': apkDownloadUrl,
+        'releaseName': releaseName,
+        'publishedAt': publishedAt,
+      };
+
+  factory MobileReleaseInfo.fromJson(Map<String, dynamic> json) {
+    return MobileReleaseInfo(
+      tagName: json['tagName'] as String? ?? '',
+      version: json['version'] as String? ?? '0.0.0',
+      releaseUrl: json['releaseUrl'] as String? ?? '',
+      apkDownloadUrl: json['apkDownloadUrl'] as String?,
+      releaseName: json['releaseName'] as String?,
+      publishedAt: json['publishedAt'] as String?,
+    );
+  }
+}
+
 class HealthCheckStatus {
   const HealthCheckStatus({
     required this.status,
     required this.version,
+    this.apiVersion = 1,
+    this.minMobileVersion,
+    this.recommendedMobileVersion,
   });
 
   final String status;
   final String version;
+  final int apiVersion;
+  final String? minMobileVersion;
+  final String? recommendedMobileVersion;
 
   factory HealthCheckStatus.fromJson(Map<String, dynamic> json) {
     return HealthCheckStatus(
       status: json['status'] as String? ?? 'unknown',
       version: json['version'] as String? ?? '0.0.0',
+      apiVersion: (json['apiVersion'] as num?)?.toInt() ?? 1,
+      minMobileVersion: json['minMobileVersion'] as String?,
+      recommendedMobileVersion: json['recommendedMobileVersion'] as String?,
     );
   }
 }
