@@ -135,8 +135,15 @@ pnpm lint && pnpm --filter web build && pnpm --filter api build
 - Rebuild `@repo/contracts` (`pnpm --filter @repo/contracts build`) after editing shared types.
 - Check modified `.tsx` files for banned palette/hex color classes and cite edited paths cleanly.
 
-For **Mobile (`apps/mobile`)** changes:
+For **Mobile (`apps/mobile`)** changes (from root or `apps/mobile`):
 
 ```bash
-cd apps/mobile && flutter analyze && flutter test
+pnpm mobile:analyze && pnpm mobile:test
+# or: cd apps/mobile && flutter analyze && flutter test
+```
+
+For **ML (`apps/ml`)** changes (auto-resolves `apps/ml/.venv` across Windows/macOS/Linux):
+
+```bash
+pnpm ml:check
 ```

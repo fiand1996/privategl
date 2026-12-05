@@ -88,10 +88,25 @@ pnpm --filter @repo/contracts build
 pnpm --filter api db:generate --name <migration_name>
 pnpm --filter api db:migrate
 
-# Lint & production builds
+# Lint & production builds (Web, API, Contracts)
 pnpm lint
 pnpm --filter web build
 pnpm --filter api build
+
+# Optional ML Service (auto-detects or creates apps/ml/.venv across macOS/Linux/Windows)
+pnpm ml:install
+pnpm ml:pip -- install <package>
+pnpm ml:check
+pnpm ml:dev
+pnpm ml:dev -- --host 0.0.0.0
+
+# Mobile Client (runs Flutter in apps/mobile from repo root)
+pnpm mobile:get
+pnpm mobile:pub -- add <package>
+pnpm mobile:analyze
+pnpm mobile:test
+pnpm mobile:run
+pnpm mobile:build:apk
 ```
 
 ---
