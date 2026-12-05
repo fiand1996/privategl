@@ -6,7 +6,18 @@
     "dev": "turbo run dev",
     "start": "turbo run start",
     "lint": "turbo run lint",
-    "format": "prettier --write \"**/*.{ts,tsx,md}\""
+    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
+    "ml:install": "node scripts/polyglot-task.mjs ml install",
+    "ml:pip": "node scripts/polyglot-task.mjs ml pip",
+    "ml:dev": "node scripts/polyglot-task.mjs ml dev",
+    "ml:check": "node scripts/polyglot-task.mjs ml check",
+    "ml:test": "node scripts/polyglot-task.mjs ml test",
+    "mobile:get": "node scripts/polyglot-task.mjs mobile pub get",
+    "mobile:pub": "node scripts/polyglot-task.mjs mobile pub",
+    "mobile:analyze": "node scripts/polyglot-task.mjs mobile analyze",
+    "mobile:test": "node scripts/polyglot-task.mjs mobile test",
+    "mobile:run": "node scripts/polyglot-task.mjs mobile run",
+    "mobile:build:apk": "node scripts/polyglot-task.mjs mobile build apk --release --split-per-abi"
   },
   "devDependencies": {
     "eslint": "10.9.1",
