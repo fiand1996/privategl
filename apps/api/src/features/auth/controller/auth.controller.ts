@@ -5,15 +5,20 @@ import { UnauthorizedError } from "../../../common/errors/index.js";
 import { AuthService } from "../service/auth.service.js";
 import { SessionService } from "../service/session.service.js";
 import { TwoFactorService } from "../service/two-factor.service.js";
-import { OidcService } from "../service/oidc.service.js";
+import { OidcCallbackError, OidcService } from "../service/oidc.service.js";
 import { users } from "../schema/auth.schema.js";
 import {
   clearRefreshCookie,
-  extractClientIp,
   parseCookies,
   REFRESH_COOKIE_NAME,
   setRefreshCookie,
 } from "../helper/auth-crypto.helper.js";
+import {
+  getClientMeta,
+  isMobileTokenClient,
+  resolveMobileOidcUserAgent,
+  sendMobileOidcResult,
+} from "../helper/auth-http.helper.js";
 import {
   LoginSchema,
   RefreshTokenBodySchema,
@@ -26,17 +31,6 @@ import {
   UpdateProfileSchema,
 } from "../dto/auth.dto.js";
 import type { AuthenticatedRequest } from "../../../common/middleware/auth.middleware.js";
-
-function getClientMeta(req: Request) {
-  return {
-    userAgent: req.header("user-agent") ?? null,
-    ipAddress: extractClientIp(req),
-  };
-}
-
-function isMobileTokenClient(req: Request): boolean {
-  return req.header("x-client-type")?.trim().toLowerCase() === "mobile";
-}
 
 export class AuthController {
   static async setupStatus(_req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -346,11 +340,19 @@ export class AuthController {
 
   static async oidcLogin(req: Request, res: Response): Promise<void> {
     const origin = OidcService.resolvePublicOrigin(req);
+    const isMobile = req.query.client === "mobile";
     try {
-      const url = await OidcService.beginAuthorization(req, "login");
+      const url = await OidcService.beginAuthorization(
+        req,
+        isMobile ? "mobile_login" : "login"
+      );
       res.redirect(url);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to initiate OIDC login";
+      if (isMobile) {
+        sendMobileOidcResult(res, { success: false, error: msg });
+        return;
+      }
       res.redirect(`${origin}/login?oidc_error=${encodeURIComponent(msg)}`);
     }
   }
@@ -385,11 +387,33 @@ export class AuthController {
         .where(eq(users.id, result.user.id))
         .run();
 
-      const session = SessionService.createSession(result.user, getClientMeta(req));
+      const meta = getClientMeta(req);
+      if (result.mode === "mobile_login") {
+        meta.userAgent = resolveMobileOidcUserAgent(meta.userAgent);
+      }
+
+      const session = SessionService.createSession(result.user, meta);
+
+      if (result.mode === "mobile_login") {
+        const serializedUser = SessionService.formatAuthUser(result.user);
+        sendMobileOidcResult(res, {
+          success: true,
+          requiresTwoFactor: false,
+          token: session.accessToken,
+          refreshToken: session.refreshToken,
+          user: serializedUser,
+        });
+        return;
+      }
+
       setRefreshCookie(req, res, session.refreshToken, session.expiresAt);
       res.redirect(`${result.redirectOrigin}/login?oidc=success`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "OIDC authentication failed";
+      if (err instanceof OidcCallbackError && err.mode === "mobile_login") {
+        sendMobileOidcResult(res, { success: false, error: msg });
+        return;
+      }
       res.redirect(`${fallbackOrigin}/login?oidc_error=${encodeURIComponent(msg)}`);
     }
   }
