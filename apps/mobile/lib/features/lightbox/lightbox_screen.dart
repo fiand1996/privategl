@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
+import '../../common/widgets/bulk_action_sheets.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/media_models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
-import '../collections/media_collection_screen.dart';
+import '../search/search_filter_state.dart';
+import '../search/search_screen.dart';
 import '../spaces/space_provider.dart';
 import 'panorama_360_view.dart';
 import 'widgets/lightbox_info_sheet.dart';
@@ -38,11 +40,15 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
   late int _currentIndex;
   bool _showOverlay = true;
   bool? _view360Override;
+  bool _isZoomed = false;
+  bool _isMultiTouch = false;
   bool _busy = false;
   bool _transferring = false;
   bool _slideshowPlaying = false;
   int _slideshowIntervalSec = 5;
   Timer? _slideshowTimer;
+  final Set<String> _fetchedDetailIds = {};
+  final Set<String> _precachedIds = {};
 
   @override
   void initState() {
@@ -52,6 +58,44 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
         widget.initialIndex.clamp(0, (_items.length - 1).clamp(0, 100000));
     _pageCtrl = PageController(initialPage: _currentIndex);
     _fetchDetails(_items[_currentIndex].id);
+    _schedulePrecacheAdjacent(_currentIndex);
+  }
+
+  void _schedulePrecacheAdjacent(int centerIndex) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final api = ref.read(apiClientProvider);
+      if (!api.hasAuth || api.serverUrl == null) return;
+
+      for (final offset in const [-1, 1]) {
+        final idx = centerIndex + offset;
+        if (idx < 0 || idx >= _items.length) continue;
+        final neighbor = _items[idx];
+        if (neighbor.isVideo || _precachedIds.contains(neighbor.id)) continue;
+        _precachedIds.add(neighbor.id);
+
+        final provider = ResizeImage.resizeIfNeeded(
+          2048,
+          null,
+          CachedNetworkImageProvider(
+            api.buildFileUrl(
+              neighbor.id,
+              cacheKey: neighbor.visualCacheKey,
+              maxWidth: 2048,
+            ),
+            cacheKey: api.buildFileCacheKey(
+              neighbor.id,
+              cacheKey: neighbor.visualCacheKey,
+              maxWidth: 2048,
+            ),
+            headers: api.authHeaders,
+          ),
+        );
+        precacheImage(provider, context, onError: (_, _) {
+          _precachedIds.remove(neighbor.id);
+        });
+      }
+    });
   }
 
   @override
@@ -73,8 +117,12 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
       !_current.isVideo && (_view360Override ?? _current.isSphere360);
 
   Future<void> _fetchDetails(String id) async {
+    if (_fetchedDetailIds.contains(id)) return;
+    _fetchedDetailIds.add(id);
     try {
-      final full = await ref.read(apiClientProvider).getMediaById(id);
+      final api = ref.read(apiClientProvider);
+      await api.ensureFreshSession();
+      final full = await api.getMediaById(id);
       if (!mounted) return;
       final idx = _items.indexWhere((e) => e.id == id);
       if (idx >= 0) {
@@ -82,6 +130,7 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
         widget.onItemUpdated?.call(full);
       }
     } catch (_) {
+      _fetchedDetailIds.remove(id);
       // Keep list projection cleanly on transient failure
     }
   }
@@ -349,14 +398,15 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
     if (_transferring) return;
     setState(() => _transferring = true);
     try {
-      final file = await ref.read(apiClientProvider).downloadMediaFile(
-            _current.id,
-            filename: _current.filename,
-            saveToDownloads: true,
-          );
+      final savedLocation =
+          await ref.read(apiClientProvider).saveMediaToPublicFolder(
+                _current.id,
+                filename: _current.filename,
+                mimeType: _current.mimeType,
+              );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved: ${file.path}')),
+        SnackBar(content: Text('Saved to $savedLocation')),
       );
     } catch (e) {
       if (mounted) {
@@ -369,16 +419,50 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
   }
 
   void _openSimilar() {
-    final name = _current.title ?? _current.filename;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MediaCollectionScreen(
-          title: 'Similar to $name',
-          similarToId: _current.id,
-          emptyTitle: 'No visually similar items found',
+        builder: (_) => SearchPage(
+          initialFilters: SearchFilterState(
+            similarToId: _current.id,
+            similarToName: _current.title ?? _current.filename,
+          ),
         ),
       ),
     );
+  }
+
+  Future<void> _addToAlbum() async {
+    final added = await showAddToAlbumSheet(
+      context,
+      ref.read(apiClientProvider),
+      [_current.id],
+    );
+    if (added && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Added to album')),
+      );
+    }
+  }
+
+  Future<void> _moveToFolder() async {
+    final res = await showMoveToFolderSheet(
+      context,
+      ref.read(apiClientProvider),
+      mediaIds: [_current.id],
+      currentLibraryId: _current.libraryId,
+    );
+    if (res == null || !mounted) return;
+    if (res.movedCount > 0) {
+      _fetchedDetailIds.remove(_current.id);
+      await _fetchDetails(_current.id);
+    }
+    if (!mounted) return;
+    final msg = res.movedCount > 0
+        ? 'Moved ${res.movedCount} item(s)'
+        : (res.errors.isNotEmpty
+            ? res.errors.first
+            : 'Skipped ${res.skippedCount} item(s)');
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _showInfoSheet() async {
@@ -408,6 +492,9 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final api = ref.read(apiClientProvider);
+    final role = ref.watch(spaceProvider).activeSpace?.role;
+    final canEdit = role != null && role != SpaceRole.viewer;
+    final isOwner = role == SpaceRole.owner;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -415,7 +502,7 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
         children: [
           PageView.builder(
             controller: _pageCtrl,
-            physics: _is360Active
+            physics: (_is360Active || _isZoomed || _isMultiTouch)
                 ? const NeverScrollableScrollPhysics()
                 : const PageScrollPhysics(),
             itemCount: _items.length,
@@ -423,8 +510,11 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
               setState(() {
                 _currentIndex = index;
                 _view360Override = null;
+                _isZoomed = false;
+                _isMultiTouch = false;
               });
               _fetchDetails(_items[index].id);
+              _schedulePrecacheAdjacent(index);
             },
             itemBuilder: (ctx, index) {
               final item = _items[index];
@@ -454,42 +544,41 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                 );
               }
 
-              return GestureDetector(
+              return _ZoomablePhotoStage(
+                item: item,
+                imageUrl: api.buildFileUrl(
+                  item.id,
+                  cacheKey: item.visualCacheKey,
+                  maxWidth: 2048,
+                ),
+                cacheKey: api.buildFileCacheKey(
+                  item.id,
+                  cacheKey: item.visualCacheKey,
+                  maxWidth: 2048,
+                ),
+                thumbUrl: api.buildThumbnailUrl(
+                  item.id,
+                  size: 'small',
+                  cacheKey: item.visualCacheKey,
+                ),
+                thumbCacheKey: api.buildThumbnailCacheKey(
+                  item.id,
+                  size: 'small',
+                  cacheKey: item.visualCacheKey,
+                ),
+                authHeaders: api.authHeaders,
                 onTap: () => setState(() => _showOverlay = !_showOverlay),
-                onVerticalDragEnd: (details) {
-                  if ((details.primaryVelocity ?? 0) < -350) {
-                    _showInfoSheet();
+                onSwipeUp: _showInfoSheet,
+                onZoomChanged: (zoomed) {
+                  if (_isZoomed != zoomed) {
+                    setState(() => _isZoomed = zoomed);
                   }
                 },
-                child: InteractiveViewer(
-                  minScale: 1.0,
-                  maxScale: 4.5,
-                  child: Center(
-                    child: CachedNetworkImage(
-                      key: ValueKey('lightbox-img-${item.id}'),
-                      imageUrl: api.buildFileUrl(
-                        item.id,
-                        cacheKey: item.visualCacheKey,
-                        maxWidth: 4096,
-                      ),
-                      useOldImageOnUrlChange: true,
-                      fit: BoxFit.contain,
-                      placeholder: (ctx, url) => CachedNetworkImage(
-                        imageUrl: api.buildThumbnailUrl(
-                          item.id,
-                          size: 'medium',
-                          cacheKey: item.visualCacheKey,
-                        ),
-                        fit: BoxFit.contain,
-                      ),
-                      errorWidget: (ctx, url, err) => Icon(
-                        Icons.broken_image_outlined,
-                        color: p.contentMuted,
-                        size: 40,
-                      ),
-                    ),
-                  ),
-                ),
+                onMultiTouchChanged: (multi) {
+                  if (_isMultiTouch != multi) {
+                    setState(() => _isMultiTouch = multi);
+                  }
+                },
               );
             },
           ),
@@ -618,6 +707,10 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                       icon: const Icon(Icons.more_vert, color: Colors.white),
                       onSelected: (action) {
                         switch (action) {
+                          case 'album':
+                            _addToAlbum();
+                          case 'move':
+                            _moveToFolder();
                           case 'slideshow':
                             _toggleSlideshow();
                           case 'interval':
@@ -631,6 +724,26 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                         }
                       },
                       itemBuilder: (_) => [
+                        if (!_current.isTrashed && canEdit)
+                          const PopupMenuItem(
+                            value: 'album',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.collections_bookmark_outlined),
+                              title: Text('Add to Album'),
+                            ),
+                          ),
+                        if (!_current.isTrashed && isOwner)
+                          const PopupMenuItem(
+                            value: 'move',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.drive_file_move_outlined),
+                              title: Text('Move to Folder'),
+                            ),
+                          ),
                         if (_items.length > 1)
                           PopupMenuItem(
                             value: 'slideshow',
@@ -849,6 +962,200 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _ZoomablePhotoStage extends StatefulWidget {
+  const _ZoomablePhotoStage({
+    required this.item,
+    required this.imageUrl,
+    required this.cacheKey,
+    required this.thumbUrl,
+    required this.thumbCacheKey,
+    required this.authHeaders,
+    required this.onTap,
+    required this.onSwipeUp,
+    required this.onZoomChanged,
+    required this.onMultiTouchChanged,
+  });
+
+  final MediaItemRecord item;
+  final String imageUrl;
+  final String cacheKey;
+  final String thumbUrl;
+  final String thumbCacheKey;
+  final Map<String, String> authHeaders;
+  final VoidCallback onTap;
+  final VoidCallback onSwipeUp;
+  final ValueChanged<bool> onZoomChanged;
+  final ValueChanged<bool> onMultiTouchChanged;
+
+  @override
+  State<_ZoomablePhotoStage> createState() => _ZoomablePhotoStageState();
+}
+
+class _ZoomablePhotoStageState extends State<_ZoomablePhotoStage>
+    with SingleTickerProviderStateMixin {
+  final TransformationController _transformCtrl = TransformationController();
+  late final AnimationController _animCtrl;
+  Animation<Matrix4>? _matrixAnim;
+  TapDownDetails? _doubleTapDetails;
+  final Set<int> _activePointers = <int>{};
+  bool _zoomed = false;
+  bool _multiTouch = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _animCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+    )..addListener(_onAnimateTick);
+    _transformCtrl.addListener(_onTransformChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ZoomablePhotoStage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id != widget.item.id) {
+      _animCtrl.stop();
+      _transformCtrl.value = Matrix4.identity();
+      _activePointers.clear();
+      _zoomed = false;
+      _multiTouch = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _animCtrl.removeListener(_onAnimateTick);
+    _animCtrl.dispose();
+    _transformCtrl.removeListener(_onTransformChanged);
+    _transformCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onAnimateTick() {
+    if (_matrixAnim != null) {
+      _transformCtrl.value = _matrixAnim!.value;
+    }
+  }
+
+  void _onTransformChanged() {
+    final scale = _transformCtrl.value.getMaxScaleOnAxis();
+    final nextZoomed = scale > 1.05;
+    if (nextZoomed != _zoomed) {
+      setState(() => _zoomed = nextZoomed);
+      widget.onZoomChanged(nextZoomed);
+    }
+  }
+
+  void _syncMultiTouch() {
+    final nextMulti = _activePointers.length >= 2;
+    if (nextMulti != _multiTouch) {
+      _multiTouch = nextMulti;
+      widget.onMultiTouchChanged(nextMulti);
+    }
+  }
+
+  void _handleDoubleTap(BoxConstraints constraints) {
+    final currentScale = _transformCtrl.value.getMaxScaleOnAxis();
+    final Matrix4 target;
+    if (currentScale > 1.05) {
+      target = Matrix4.identity();
+    } else {
+      const double targetScale = 2.5;
+      final tapPos = _doubleTapDetails?.localPosition ??
+          Offset(constraints.maxWidth / 2, constraints.maxHeight / 2);
+      final maxDx = constraints.maxWidth * (targetScale - 1);
+      final maxDy = constraints.maxHeight * (targetScale - 1);
+      final dx = (tapPos.dx * (targetScale - 1)).clamp(0.0, maxDx);
+      final dy = (tapPos.dy * (targetScale - 1)).clamp(0.0, maxDy);
+      target = Matrix4.diagonal3Values(targetScale, targetScale, 1.0)
+        ..setTranslationRaw(-dx, -dy, 0.0);
+    }
+
+    _matrixAnim = Matrix4Tween(
+      begin: _transformCtrl.value,
+      end: target,
+    ).animate(
+      CurvedAnimation(parent: _animCtrl, curve: Curves.easeOutCubic),
+    );
+    _animCtrl.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return LayoutBuilder(
+      builder: (context, constraints) => Listener(
+        onPointerDown: (event) {
+          _activePointers.add(event.pointer);
+          _syncMultiTouch();
+        },
+        onPointerUp: (event) {
+          _activePointers.remove(event.pointer);
+          _syncMultiTouch();
+        },
+        onPointerCancel: (event) {
+          _activePointers.remove(event.pointer);
+          _syncMultiTouch();
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onDoubleTapDown: (details) => _doubleTapDetails = details,
+          onDoubleTap: () => _handleDoubleTap(constraints),
+          onVerticalDragEnd: _zoomed
+              ? null
+              : (details) {
+                  if ((details.primaryVelocity ?? 0) < -350) {
+                    widget.onSwipeUp();
+                  }
+                },
+          child: InteractiveViewer(
+            transformationController: _transformCtrl,
+            clipBehavior: Clip.none,
+            minScale: 1.0,
+            maxScale: 4.5,
+            child: SizedBox(
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+              child: Center(
+                child: CachedNetworkImage(
+                  key: ValueKey('lightbox-img-${widget.item.id}'),
+                  imageUrl: widget.imageUrl,
+                  cacheKey: widget.cacheKey,
+                  httpHeaders: widget.authHeaders,
+                  memCacheWidth: 2048,
+                  useOldImageOnUrlChange: true,
+                  fadeInDuration: Duration.zero,
+                  fadeOutDuration: Duration.zero,
+                  placeholderFadeInDuration: Duration.zero,
+                  fit: BoxFit.contain,
+                  placeholder: (ctx, url) => CachedNetworkImage(
+                    imageUrl: widget.thumbUrl,
+                    cacheKey: widget.thumbCacheKey,
+                    httpHeaders: widget.authHeaders,
+                    memCacheWidth: 360,
+                    fadeInDuration: Duration.zero,
+                    fadeOutDuration: Duration.zero,
+                    placeholderFadeInDuration: Duration.zero,
+                    fit: BoxFit.contain,
+                    placeholder: (ctx, url) => const SizedBox.shrink(),
+                  ),
+                  errorWidget: (ctx, url, err) => Icon(
+                    Icons.broken_image_outlined,
+                    color: p.contentMuted,
+                    size: 40,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

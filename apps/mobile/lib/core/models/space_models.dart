@@ -17,6 +17,87 @@ class SpaceMlConfig {
   final bool enableIllustrationTagger;
   final bool enableAutoTags;
 
+  factory SpaceMlConfig.forPreset(
+    SpaceMlPreset preset, {
+    SpaceMlConfig? prev,
+  }) {
+    switch (preset) {
+      case SpaceMlPreset.photography:
+        return SpaceMlConfig(
+          preset: preset,
+          enableSemanticSearch: true,
+          enableOcr: false,
+          enableFaceDetection: true,
+          enableIllustrationTagger: false,
+          enableAutoTags: true,
+        );
+      case SpaceMlPreset.documents:
+        return SpaceMlConfig(
+          preset: preset,
+          enableSemanticSearch: true,
+          enableOcr: true,
+          enableFaceDetection: false,
+          enableIllustrationTagger: false,
+          enableAutoTags: true,
+        );
+      case SpaceMlPreset.illustration:
+        return SpaceMlConfig(
+          preset: preset,
+          enableSemanticSearch: true,
+          enableOcr: false,
+          enableFaceDetection: false,
+          enableIllustrationTagger: true,
+          enableAutoTags: false,
+        );
+      case SpaceMlPreset.custom:
+        return SpaceMlConfig(
+          preset: preset,
+          enableSemanticSearch: prev?.enableSemanticSearch ?? true,
+          enableOcr: prev?.enableOcr ?? false,
+          enableFaceDetection: prev?.enableFaceDetection ?? false,
+          enableIllustrationTagger: prev?.enableIllustrationTagger ?? false,
+          enableAutoTags: prev?.enableAutoTags ?? false,
+        );
+      case SpaceMlPreset.off:
+        return const SpaceMlConfig(
+          preset: SpaceMlPreset.off,
+          enableSemanticSearch: false,
+          enableOcr: false,
+          enableFaceDetection: false,
+          enableIllustrationTagger: false,
+          enableAutoTags: false,
+        );
+    }
+  }
+
+  SpaceMlConfig copyWith({
+    SpaceMlPreset? preset,
+    bool? enableSemanticSearch,
+    bool? enableOcr,
+    bool? enableFaceDetection,
+    bool? enableIllustrationTagger,
+    bool? enableAutoTags,
+  }) {
+    return SpaceMlConfig(
+      preset: preset ?? this.preset,
+      enableSemanticSearch: enableSemanticSearch ?? this.enableSemanticSearch,
+      enableOcr: enableOcr ?? this.enableOcr,
+      enableFaceDetection: enableFaceDetection ?? this.enableFaceDetection,
+      enableIllustrationTagger:
+          enableIllustrationTagger ?? this.enableIllustrationTagger,
+      enableAutoTags: enableAutoTags ?? this.enableAutoTags,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'preset': preset.value,
+        'enableSemanticSearch': enableSemanticSearch,
+        'enableOcr': enableOcr,
+        'enableFaceDetection': enableFaceDetection,
+        'enableIllustrationTagger': enableIllustrationTagger,
+        'enableAutoTags': enableAutoTags,
+      };
+
   factory SpaceMlConfig.fromJson(Map<String, dynamic> json) {
     return SpaceMlConfig(
       preset: SpaceMlPreset.fromValue(json['preset'] as String?),

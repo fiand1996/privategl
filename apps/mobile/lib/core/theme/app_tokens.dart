@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../models/auth_models.dart';
 
 /// Semantic color tokens matching apps/web/src/common/styles/tokens.css
 class AppPalette {
@@ -79,6 +80,108 @@ class AppPalette {
     danger: Color(0xFFDC2626),
     info: Color(0xFF2563EB),
   );
+
+  static const Map<AccentPresetOption, ({Color dark, Color light})>
+      accentPresetPairs = {
+    AccentPresetOption.blue: (
+      dark: Color(0xFFADCBFA),
+      light: Color(0xFF4250AF),
+    ),
+    AccentPresetOption.cyan: (
+      dark: Color(0xFF7DD3FC),
+      light: Color(0xFF0284C7),
+    ),
+    AccentPresetOption.emerald: (
+      dark: Color(0xFF86EFAC),
+      light: Color(0xFF059669),
+    ),
+    AccentPresetOption.indigo: (
+      dark: Color(0xFFA5B4FC),
+      light: Color(0xFF4F46E5),
+    ),
+    AccentPresetOption.violet: (
+      dark: Color(0xFFC4B5FD),
+      light: Color(0xFF7C3AED),
+    ),
+    AccentPresetOption.amber: (
+      dark: Color(0xFFFCD34D),
+      light: Color(0xFFD97706),
+    ),
+    AccentPresetOption.rose: (
+      dark: Color(0xFFFDA4AF),
+      light: Color(0xFFE11D48),
+    ),
+    AccentPresetOption.sage: (
+      dark: Color(0xFFA7D7B8),
+      light: Color(0xFF3F7A58),
+    ),
+    AccentPresetOption.monochrome: (
+      dark: Color(0xFFE4E4E7),
+      light: Color(0xFF27272A),
+    ),
+  };
+
+  static Color presetAccentColor(
+    AccentPresetOption preset,
+    Brightness brightness,
+  ) {
+    final pair =
+        accentPresetPairs[preset] ?? accentPresetPairs[AccentPresetOption.blue]!;
+    return brightness == Brightness.dark ? pair.dark : pair.light;
+  }
+
+  static Color foregroundForAccent(Color accentColor) {
+    return accentColor.computeLuminance() > 0.5
+        ? const Color(0xFF0D1B36)
+        : const Color(0xFFFFFFFF);
+  }
+
+  static Color? parseHexColor(String hex) {
+    final normalized = hex.trim().replaceFirst('#', '');
+    if (!RegExp(r'^[\da-fA-F]{6}$').hasMatch(normalized)) return null;
+    final value = int.tryParse(normalized, radix: 16);
+    if (value == null) return null;
+    return Color(0xFF000000 | value);
+  }
+
+  static AppPalette fromAppearance(
+    Brightness brightness,
+    AppearanceSettingsModel appearance,
+  ) {
+    final base = brightness == Brightness.dark ? dark : light;
+    final resolvedAccent = appearance.accent == AccentPresetOption.custom
+        ? (parseHexColor(appearance.customAccent) ?? base.accent)
+        : presetAccentColor(appearance.accent, brightness);
+    return base.copyWith(
+      accent: resolvedAccent,
+      accentForeground: foregroundForAccent(resolvedAccent),
+    );
+  }
+
+  AppPalette copyWith({
+    Color? accent,
+    Color? accentForeground,
+  }) {
+    return AppPalette(
+      canvas: canvas,
+      surface: surface,
+      surfaceHover: surfaceHover,
+      elevated: elevated,
+      muted: muted,
+      contentPrimary: contentPrimary,
+      contentSecondary: contentSecondary,
+      contentMuted: contentMuted,
+      contentSubtle: contentSubtle,
+      borderSubtle: borderSubtle,
+      borderDefault: borderDefault,
+      accent: accent ?? this.accent,
+      accentForeground: accentForeground ?? this.accentForeground,
+      success: success,
+      warning: warning,
+      danger: danger,
+      info: info,
+    );
+  }
 }
 
 class AppColors extends ThemeExtension<AppColors> {

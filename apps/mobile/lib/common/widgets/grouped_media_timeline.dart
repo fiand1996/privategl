@@ -52,6 +52,7 @@ class GroupedMediaTimeline extends StatelessWidget {
       slivers: [
         for (final group in groups)
           SliverMainAxisGroup(
+            key: ValueKey('group-${group.dateKey}'),
             slivers: [
               SliverToBoxAdapter(
                 child: MediaDateGroupHeader(
@@ -74,6 +75,7 @@ class GroupedMediaTimeline extends StatelessWidget {
                       final isSelecting =
                           selectionMode || selectedIds.isNotEmpty;
                       return MediaGridTile(
+                        key: ValueKey('tile-${item.id}'),
                         item: item,
                         selectionMode: isSelecting,
                         isSelected: selectedIds.contains(item.id),

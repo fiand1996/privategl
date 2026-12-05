@@ -58,6 +58,13 @@ class MediaGridTile extends ConsumerWidget {
             children: [
               CachedNetworkImage(
                 imageUrl: thumbUrl,
+                cacheKey: api.buildThumbnailCacheKey(
+                  item.id,
+                  size: 'small',
+                  cacheKey: item.visualCacheKey,
+                ),
+                httpHeaders: api.authHeaders,
+                memCacheWidth: 360,
                 fit: BoxFit.cover,
                 fadeInDuration: const Duration(milliseconds: 120),
                 placeholder: (ctx, url) => Container(color: p.surface),

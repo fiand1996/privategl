@@ -1,8 +1,14 @@
 import 'package:material_ui/material_ui.dart';
+import '../models/auth_models.dart';
 import 'app_tokens.dart';
 
-ThemeData buildAppTheme(Brightness brightness) {
-  final p = brightness == Brightness.dark ? AppPalette.dark : AppPalette.light;
+ThemeData buildAppTheme(
+  Brightness brightness, {
+  AppearanceSettingsModel? appearance,
+}) {
+  final p = appearance != null
+      ? AppPalette.fromAppearance(brightness, appearance)
+      : (brightness == Brightness.dark ? AppPalette.dark : AppPalette.light);
   final base = ThemeData(
     useMaterial3: true,
     brightness: brightness,
@@ -125,5 +131,47 @@ ThemeData buildAppTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       dragHandleColor: p.borderDefault,
     ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: _UniformSlidePageTransitionsBuilder(),
+        TargetPlatform.iOS: _UniformSlidePageTransitionsBuilder(),
+        TargetPlatform.macOS: _UniformSlidePageTransitionsBuilder(),
+        TargetPlatform.linux: _UniformSlidePageTransitionsBuilder(),
+        TargetPlatform.windows: _UniformSlidePageTransitionsBuilder(),
+      },
+    ),
   );
+}
+
+class _UniformSlidePageTransitionsBuilder extends PageTransitionsBuilder {
+  const _UniformSlidePageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final primary = animation.drive(
+      Tween<Offset>(
+        begin: const Offset(1.0, 0.0),
+        end: Offset.zero,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+    );
+    final secondary = secondaryAnimation.drive(
+      Tween<Offset>(
+        begin: Offset.zero,
+        end: const Offset(-0.25, 0.0),
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+    );
+    return SlideTransition(
+      position: secondary,
+      child: SlideTransition(
+        position: primary,
+        child: child,
+      ),
+    );
+  }
 }

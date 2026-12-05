@@ -331,3 +331,184 @@ class MomentDetailResponse {
     );
   }
 }
+
+class DuplicateGroupRecord {
+  const DuplicateGroupRecord({
+    required this.hash,
+    required this.sizeBytes,
+    required this.reclaimableBytes,
+    required this.count,
+    required this.items,
+  });
+
+  final String hash;
+  final int sizeBytes;
+  final int reclaimableBytes;
+  final int count;
+  final List<MediaItemRecord> items;
+
+  factory DuplicateGroupRecord.fromJson(Map<String, dynamic> json) {
+    return DuplicateGroupRecord(
+      hash: json['hash'] as String? ?? '',
+      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      reclaimableBytes: (json['reclaimableBytes'] as num?)?.toInt() ?? 0,
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      items: (json['items'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(MediaItemRecord.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class DuplicatesResponse {
+  const DuplicatesResponse({
+    this.groups = const [],
+    this.totalGroups = 0,
+    this.totalDuplicateFiles = 0,
+    this.totalReclaimableBytes = 0,
+    this.unhashedCount = 0,
+  });
+
+  final List<DuplicateGroupRecord> groups;
+  final int totalGroups;
+  final int totalDuplicateFiles;
+  final int totalReclaimableBytes;
+  final int unhashedCount;
+
+  factory DuplicatesResponse.fromJson(Map<String, dynamic> json) {
+    return DuplicatesResponse(
+      groups: (json['groups'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(DuplicateGroupRecord.fromJson)
+          .toList(),
+      totalGroups: (json['totalGroups'] as num?)?.toInt() ?? 0,
+      totalDuplicateFiles: (json['totalDuplicateFiles'] as num?)?.toInt() ?? 0,
+      totalReclaimableBytes:
+          (json['totalReclaimableBytes'] as num?)?.toInt() ?? 0,
+      unhashedCount: (json['unhashedCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class NearDuplicateGroupRecord {
+  const NearDuplicateGroupRecord({
+    required this.id,
+    required this.kind,
+    this.similarity,
+    required this.reclaimableBytes,
+    required this.count,
+    required this.items,
+  });
+
+  final String id;
+  final String kind;
+  final double? similarity;
+  final int reclaimableBytes;
+  final int count;
+  final List<MediaItemRecord> items;
+
+  bool get isVisual => kind == 'visual';
+
+  factory NearDuplicateGroupRecord.fromJson(Map<String, dynamic> json) {
+    return NearDuplicateGroupRecord(
+      id: json['id'] as String? ?? '',
+      kind: json['kind'] as String? ?? 'burst',
+      similarity: (json['similarity'] as num?)?.toDouble(),
+      reclaimableBytes: (json['reclaimableBytes'] as num?)?.toInt() ?? 0,
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      items: (json['items'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(MediaItemRecord.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class NearDuplicatesResponse {
+  const NearDuplicatesResponse({
+    this.groups = const [],
+    this.totalGroups = 0,
+    this.totalExtraItems = 0,
+    this.totalReclaimableBytes = 0,
+    this.hasEmbeddings = false,
+  });
+
+  final List<NearDuplicateGroupRecord> groups;
+  final int totalGroups;
+  final int totalExtraItems;
+  final int totalReclaimableBytes;
+  final bool hasEmbeddings;
+
+  factory NearDuplicatesResponse.fromJson(Map<String, dynamic> json) {
+    return NearDuplicatesResponse(
+      groups: (json['groups'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(NearDuplicateGroupRecord.fromJson)
+          .toList(),
+      totalGroups: (json['totalGroups'] as num?)?.toInt() ?? 0,
+      totalExtraItems: (json['totalExtraItems'] as num?)?.toInt() ?? 0,
+      totalReclaimableBytes:
+          (json['totalReclaimableBytes'] as num?)?.toInt() ?? 0,
+      hasEmbeddings: json['hasEmbeddings'] as bool? ?? false,
+    );
+  }
+}
+
+class BackfillHashesResult {
+  const BackfillHashesResult({
+    this.scannedCount = 0,
+    this.updatedCount = 0,
+    this.errorsCount = 0,
+  });
+
+  final int scannedCount;
+  final int updatedCount;
+  final int errorsCount;
+
+  factory BackfillHashesResult.fromJson(Map<String, dynamic> json) {
+    return BackfillHashesResult(
+      scannedCount: (json['scannedCount'] as num?)?.toInt() ?? 0,
+      updatedCount: (json['updatedCount'] as num?)?.toInt() ?? 0,
+      errorsCount: (json['errorsCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class UnassignedFaceRecord {
+  const UnassignedFaceRecord({
+    required this.id,
+    required this.mediaId,
+    required this.filename,
+    this.confidence,
+    this.createdAt = '',
+  });
+
+  final String id;
+  final String mediaId;
+  final String filename;
+  final double? confidence;
+  final String createdAt;
+
+  factory UnassignedFaceRecord.fromJson(Map<String, dynamic> json) {
+    return UnassignedFaceRecord(
+      id: json['id'] as String,
+      mediaId: json['mediaId'] as String,
+      filename: json['filename'] as String? ?? '',
+      confidence: (json['confidence'] as num?)?.toDouble(),
+      createdAt: json['createdAt'] as String? ?? '',
+    );
+  }
+}
+
+class UnassignedFacesPage {
+  const UnassignedFacesPage({
+    this.items = const [],
+    this.total = 0,
+    this.hasNext = false,
+  });
+
+  final List<UnassignedFaceRecord> items;
+  final int total;
+  final bool hasNext;
+}

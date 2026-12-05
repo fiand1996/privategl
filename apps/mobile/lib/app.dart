@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/appearance_provider.dart';
 import 'features/auth/auth_provider.dart';
 import 'features/auth/login_screen.dart';
 import 'features/server_setup/server_setup_screen.dart';
@@ -63,12 +64,13 @@ class PrivateGlMobileApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(_routerProvider);
+    final appearance = ref.watch(appearanceProvider);
     return MaterialApp.router(
       title: 'PrivateGL',
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(Brightness.light),
-      darkTheme: buildAppTheme(Brightness.dark),
-      themeMode: ThemeMode.dark,
+      theme: buildAppTheme(Brightness.light, appearance: appearance),
+      darkTheme: buildAppTheme(Brightness.dark, appearance: appearance),
+      themeMode: appearance.theme.toFlutterThemeMode(),
       routerConfig: router,
     );
   }

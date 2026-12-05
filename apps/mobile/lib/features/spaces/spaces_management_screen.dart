@@ -19,59 +19,134 @@ class _SpacesManagementScreenState
   Future<void> _showSpaceEditor({SpaceRecord? existing}) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final descCtrl = TextEditingController(text: existing?.description ?? '');
-    var preset = existing?.mlConfig.preset ?? SpaceMlPreset.photography;
-    if (preset == SpaceMlPreset.custom) {
-      preset = SpaceMlPreset.photography;
-    }
+    var mlConfig = existing?.mlConfig ??
+        SpaceMlConfig.forPreset(SpaceMlPreset.photography);
 
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(existing == null ? 'Create Space' : 'Edit Space'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Space Name'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Description (optional)',
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Space Name'),
                   ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<SpaceMlPreset>(
-                  initialValue: preset,
-                  decoration: const InputDecoration(labelText: 'ML Profile'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: SpaceMlPreset.off,
-                      child: Text('Off'),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: descCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Description (optional)',
                     ),
-                    DropdownMenuItem(
-                      value: SpaceMlPreset.photography,
-                      child: Text('Photography'),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<SpaceMlPreset>(
+                    initialValue: mlConfig.preset,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'ML Profile'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: SpaceMlPreset.off,
+                        child: Text('Off'),
+                      ),
+                      DropdownMenuItem(
+                        value: SpaceMlPreset.photography,
+                        child: Text('Photography'),
+                      ),
+                      DropdownMenuItem(
+                        value: SpaceMlPreset.documents,
+                        child: Text('Documents'),
+                      ),
+                      DropdownMenuItem(
+                        value: SpaceMlPreset.illustration,
+                        child: Text('Illustration'),
+                      ),
+                      DropdownMenuItem(
+                        value: SpaceMlPreset.custom,
+                        child: Text('Custom'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setDialogState(
+                          () => mlConfig = SpaceMlConfig.forPreset(
+                            v,
+                            prev: mlConfig,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Semantic Search'),
+                    value: mlConfig.enableSemanticSearch,
+                    onChanged: (v) => setDialogState(
+                      () => mlConfig = mlConfig.copyWith(
+                        preset: SpaceMlPreset.custom,
+                        enableSemanticSearch: v,
+                      ),
                     ),
-                    DropdownMenuItem(
-                      value: SpaceMlPreset.documents,
-                      child: Text('Documents'),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('OCR Text'),
+                    value: mlConfig.enableOcr,
+                    onChanged: (v) => setDialogState(
+                      () => mlConfig = mlConfig.copyWith(
+                        preset: SpaceMlPreset.custom,
+                        enableOcr: v,
+                      ),
                     ),
-                    DropdownMenuItem(
-                      value: SpaceMlPreset.illustration,
-                      child: Text('Illustration'),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Face Recognition'),
+                    value: mlConfig.enableFaceDetection,
+                    onChanged: (v) => setDialogState(
+                      () => mlConfig = mlConfig.copyWith(
+                        preset: SpaceMlPreset.custom,
+                        enableFaceDetection: v,
+                      ),
                     ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => preset = v);
-                  },
-                ),
-              ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Illustration Tagger'),
+                    value: mlConfig.enableIllustrationTagger,
+                    onChanged: (v) => setDialogState(
+                      () => mlConfig = mlConfig.copyWith(
+                        preset: SpaceMlPreset.custom,
+                        enableIllustrationTagger: v,
+                      ),
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Auto Tags'),
+                    value: mlConfig.enableAutoTags,
+                    onChanged: (v) => setDialogState(
+                      () => mlConfig = mlConfig.copyWith(
+                        preset: SpaceMlPreset.custom,
+                        enableAutoTags: v,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -104,14 +179,16 @@ class _SpacesManagementScreenState
         await api.createSpace(
           name: name,
           description: desc.isEmpty ? null : desc,
-          mlPreset: preset,
+          mlPreset: mlConfig.preset,
+          mlConfig: mlConfig,
         );
       } else {
         await api.updateSpace(
           existing.id,
           name: name,
           description: desc,
-          mlPreset: preset,
+          mlPreset: mlConfig.preset,
+          mlConfig: mlConfig,
         );
       }
       await ref.read(spaceProvider.notifier).loadSpaces();

@@ -1,17 +1,33 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../../common/widgets/paginated_directory_view.dart';
 import '../../core/models/explore_models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
-import '../collections/media_collection_screen.dart';
+import 'person_detail_screen.dart';
+import 'unassigned_faces_screen.dart';
 
-class ExplorePeopleScreen extends ConsumerWidget {
+class ExplorePeopleScreen extends ConsumerStatefulWidget {
   const ExplorePeopleScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ExplorePeopleScreen> createState() =>
+      _ExplorePeopleScreenState();
+}
+
+class _ExplorePeopleScreenState extends ConsumerState<ExplorePeopleScreen> {
+  final _refreshTrigger = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _refreshTrigger.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final p = context.palette;
     final api = ref.read(apiClientProvider);
 
@@ -19,6 +35,21 @@ class ExplorePeopleScreen extends ConsumerWidget {
       title: 'People & Faces',
       searchHint: 'Search people by name...',
       emptyText: 'No people found',
+      refreshTrigger: _refreshTrigger,
+      actions: [
+        IconButton(
+          tooltip: 'Unassigned Faces',
+          icon: const Icon(Icons.person_search_outlined),
+          onPressed: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const UnassignedFacesScreen(),
+              ),
+            );
+            if (mounted) _refreshTrigger.value++;
+          },
+        ),
+      ],
       fetchPage: (page, search) =>
           api.listPeople(page: page, limit: 60, search: search),
       bodyBuilder: (ctx, items, loadingMore) => GridView.builder(
@@ -39,16 +70,13 @@ class ExplorePeopleScreen extends ConsumerWidget {
           final label = person.name ?? 'Unnamed';
           return InkWell(
             borderRadius: BorderRadius.circular(16),
-            onTap: () {
-              Navigator.of(context).push(
+            onTap: () async {
+              await Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => MediaCollectionScreen(
-                    title: label,
-                    personId: person.id,
-                    emptyTitle: 'No photos for $label',
-                  ),
+                  builder: (_) => PersonDetailScreen(person: person),
                 ),
               );
+              if (mounted) _refreshTrigger.value++;
             },
             child: Card(
               child: Padding(
@@ -66,6 +94,12 @@ class ExplorePeopleScreen extends ConsumerWidget {
                                 cacheKey:
                                     person.representativeFaceId ?? person.updatedAt,
                               ),
+                              cacheKey: api.buildPersonAvatarCacheKey(
+                                person.id,
+                                cacheKey:
+                                    person.representativeFaceId ?? person.updatedAt,
+                              ),
+                              headers: api.authHeaders,
                             )
                           : null,
                       child: person.thumbnailMediaId == null

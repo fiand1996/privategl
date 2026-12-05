@@ -698,6 +698,9 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
                             backgroundColor: p.muted,
                             backgroundImage: CachedNetworkImageProvider(
                               api.buildPersonAvatarUrl(face.personId!),
+                              cacheKey:
+                                  api.buildPersonAvatarCacheKey(face.personId!),
+                              headers: api.authHeaders,
                             ),
                           ),
                           label: label,

@@ -72,6 +72,12 @@ class FolderGridTileCard extends StatelessWidget {
                               folder.coverMediaId!,
                               size: 'small',
                             ),
+                            cacheKey: api.buildThumbnailCacheKey(
+                              folder.coverMediaId!,
+                              size: 'small',
+                            ),
+                            httpHeaders: api.authHeaders,
+                            memCacheWidth: 360,
                             fit: BoxFit.cover,
                           ),
                           DecoratedBox(
@@ -241,6 +247,13 @@ class FolderMediaGridCard extends StatelessWidget {
                         size: 'small',
                         cacheKey: item.visualCacheKey,
                       ),
+                      cacheKey: api.buildThumbnailCacheKey(
+                        item.id,
+                        size: 'small',
+                        cacheKey: item.visualCacheKey,
+                      ),
+                      httpHeaders: api.authHeaders,
+                      memCacheWidth: 360,
                       fit: BoxFit.cover,
                     ),
                     if (isSelected)
@@ -456,6 +469,13 @@ class FolderListRow extends StatelessWidget {
                         size: 'small',
                         cacheKey: cacheKey,
                       ),
+                      cacheKey: api.buildThumbnailCacheKey(
+                        coverMediaId!,
+                        size: 'small',
+                        cacheKey: cacheKey,
+                      ),
+                      httpHeaders: api.authHeaders,
+                      memCacheWidth: 160,
                       fit: BoxFit.cover,
                     ),
                     if (!isFolder && (selectionMode || isSelected))

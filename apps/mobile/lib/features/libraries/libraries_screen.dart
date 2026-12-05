@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../common/widgets/ml_status_card.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/library_models.dart';
+import '../../core/models/sse_models.dart';
+import '../../core/network/sse_service.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../folders/folders_browser_screen.dart';
@@ -19,11 +24,31 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
   bool _loading = true;
   String? _error;
   final Set<String> _busyIds = {};
+  StreamSubscription<SseEvent>? _sseSub;
 
   @override
   void initState() {
     super.initState();
     Future.microtask(_load);
+    _sseSub = ref.read(sseProvider.notifier).events.listen((evt) {
+      if (!mounted) return;
+      final activeSpaceId = ref.read(spaceProvider).activeSpace?.id;
+      if (evt.spaceId != null &&
+          activeSpaceId != null &&
+          evt.spaceId != activeSpaceId) {
+        return;
+      }
+      if (evt.event == SseEventType.scanCompleted ||
+          evt.event == SseEventType.scanFailed) {
+        _load(silent: true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _sseSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -104,6 +129,7 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
     final p = context.palette;
     final activeSpace = ref.watch(spaceProvider).activeSpace;
     final isOwner = activeSpace?.role == SpaceRole.owner;
+    final activeScans = ref.watch(sseProvider).activeScans;
 
     return Scaffold(
       appBar: AppBar(
@@ -145,13 +171,25 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
                       onRefresh: () => _load(silent: true),
                       child: ListView.builder(
                         padding: const EdgeInsets.all(16),
-                        itemCount: _libraries.length,
+                        itemCount: _libraries.length + 1,
                         itemBuilder: (ctx, idx) {
-                          final lib = _libraries[idx];
+                          if (idx == 0) {
+                            return const Padding(
+                              padding: EdgeInsets.only(bottom: 12),
+                              child: MlStatusCard(),
+                            );
+                          }
+                          final lib = _libraries[idx - 1];
+                          final liveScan = activeScans[lib.id];
                           final isBusy = _busyIds.contains(lib.id);
-                          final isScanning =
+                          final isScanning = (liveScan != null &&
+                                  !liveScan.isFinished) ||
                               lib.scanStatus == ScanStatus.scanning;
-                          final statusColor = switch (lib.scanStatus) {
+                          final effectiveStatus =
+                              (liveScan != null && !liveScan.isFinished)
+                                  ? ScanStatus.scanning
+                                  : lib.scanStatus;
+                          final statusColor = switch (effectiveStatus) {
                             ScanStatus.scanning => p.accent,
                             ScanStatus.completed => p.success,
                             ScanStatus.failed => p.danger,
@@ -196,7 +234,10 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
                                               BorderRadius.circular(999),
                                         ),
                                         child: Text(
-                                          lib.scanStatus.value.toUpperCase(),
+                                          liveScan != null && !liveScan.isFinished
+                                              ? 'SCANNING · ${liveScan.filesScanned}'
+                                              : effectiveStatus.value
+                                                  .toUpperCase(),
                                           style: TextStyle(
                                             fontSize: 10,
                                             fontWeight: FontWeight.w700,

@@ -77,6 +77,12 @@ class ExplorePlacesScreen extends ConsumerWidget {
                                   place.coverMediaId!,
                                   size: 'small',
                                 ),
+                                cacheKey: api.buildThumbnailCacheKey(
+                                  place.coverMediaId!,
+                                  size: 'small',
+                                ),
+                                httpHeaders: api.authHeaders,
+                                memCacheWidth: 360,
                                 fit: BoxFit.cover,
                               )
                             : Container(

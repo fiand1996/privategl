@@ -36,6 +36,7 @@ class SecureTokenStorage {
   static const _kApiKey = 'privategl_api_key';
   static const _kActiveSpaceId = 'privategl_active_space_id';
   static const _kDeviceId = 'privategl_device_id';
+  static const _kAppearance = 'privategl_appearance';
 
   Future<String> getOrCreateDeviceId() async {
     final existing = await _storage.read(key: _kDeviceId);
@@ -90,6 +91,14 @@ class SecureTokenStorage {
     } else {
       await _storage.write(key: _kActiveSpaceId, value: spaceId);
     }
+  }
+
+  Future<String?> readAppearanceJson() async {
+    return _storage.read(key: _kAppearance);
+  }
+
+  Future<void> saveAppearanceJson(String json) async {
+    await _storage.write(key: _kAppearance, value: json);
   }
 
   Future<void> clearAuth() async {

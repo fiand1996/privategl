@@ -8,11 +8,14 @@ import '../../core/theme/app_tokens.dart';
 import '../collections/media_collection_screen.dart';
 import '../map/map_screen.dart';
 import '../spaces/space_provider.dart';
+import 'duplicates_screen.dart';
 import 'explore_people_screen.dart';
 import 'explore_places_screen.dart';
 import 'explore_tags_screen.dart';
 import 'explore_topic_screen.dart';
 import 'moment_detail_screen.dart';
+import 'person_detail_screen.dart';
+import 'unassigned_faces_screen.dart';
 
 class ExploreScreen extends ConsumerStatefulWidget {
   const ExploreScreen({super.key});
@@ -27,14 +30,26 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   bool _loading = true;
   String? _error;
   String? _lastSpaceId;
+  bool _initialLoadDispatched = false;
+  int _loadSeq = 0;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(_load);
+    final spaceState = ref.read(spaceProvider);
+    final initialSpaceId = spaceState.activeSpace?.id;
+    if (initialSpaceId != null) {
+      _lastSpaceId = initialSpaceId;
+      _initialLoadDispatched = true;
+      Future.microtask(_load);
+    } else if (!spaceState.loading) {
+      _initialLoadDispatched = true;
+      Future.microtask(_load);
+    }
   }
 
   Future<void> _load({bool silent = false}) async {
+    final seq = ++_loadSeq;
     if (!silent || _summary == null) {
       setState(() {
         _loading = true;
@@ -43,6 +58,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     }
     try {
       final api = ref.read(apiClientProvider);
+      await api.ensureFreshSession();
       final summaryFuture = api.getExploreSummary();
       final momentsFuture = api.listMoments().then<MomentsListResponse?>(
         (v) => v,
@@ -50,7 +66,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       );
       final summary = await summaryFuture;
       final momentsRes = await momentsFuture;
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _summary = summary;
         _moments = momentsRes?.moments ?? const [];
@@ -58,7 +74,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       if (_summary != null && silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(e.toString())),
@@ -133,9 +149,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final api = ref.read(apiClientProvider);
-    final activeSpaceId = ref.watch(spaceProvider).activeSpace?.id;
+    final spaceState = ref.watch(spaceProvider);
+    final activeSpaceId = spaceState.activeSpace?.id;
     if (activeSpaceId != null && activeSpaceId != _lastSpaceId) {
       _lastSpaceId = activeSpaceId;
+      _initialLoadDispatched = true;
+      _summary = null;
+      _moments = const [];
+      _error = null;
+      _loading = true;
+      Future.microtask(_load);
+    } else if (!_initialLoadDispatched && !spaceState.loading) {
+      _initialLoadDispatched = true;
       Future.microtask(_load);
     }
 
@@ -177,6 +202,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             coverUrl: summary.favoriteCoverId != null
                 ? api.buildThumbnailUrl(summary.favoriteCoverId!, size: 'medium')
                 : null,
+            coverCacheKey: summary.favoriteCoverId != null
+                ? api.buildThumbnailCacheKey(
+                    summary.favoriteCoverId!,
+                    size: 'medium',
+                  )
+                : null,
+            httpHeaders: api.authHeaders,
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -199,6 +231,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             coverUrl: summary.topRatedCoverId != null
                 ? api.buildThumbnailUrl(summary.topRatedCoverId!, size: 'medium')
                 : null,
+            coverCacheKey: summary.topRatedCoverId != null
+                ? api.buildThumbnailCacheKey(
+                    summary.topRatedCoverId!,
+                    size: 'medium',
+                  )
+                : null,
+            httpHeaders: api.authHeaders,
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -221,6 +260,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             coverUrl: summary.videoCoverId != null
                 ? api.buildThumbnailUrl(summary.videoCoverId!, size: 'medium')
                 : null,
+            coverCacheKey: summary.videoCoverId != null
+                ? api.buildThumbnailCacheKey(
+                    summary.videoCoverId!,
+                    size: 'medium',
+                  )
+                : null,
+            httpHeaders: api.authHeaders,
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -272,6 +318,12 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                                 m.coverMediaId,
                                 size: 'medium',
                               ),
+                              cacheKey: api.buildThumbnailCacheKey(
+                                m.coverMediaId,
+                                size: 'medium',
+                              ),
+                              httpHeaders: api.authHeaders,
+                              memCacheWidth: 640,
                               fit: BoxFit.cover,
                             ),
                             Container(
@@ -363,95 +415,194 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             ),
           ],
 
-          // Zone 3: People & Faces
-          if (summary.topPeople.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            _SectionHeader(
-              icon: Icons.person_outline,
-              title:
-                  'People & Faces (${summary.totalPeopleCount ?? summary.topPeople.length})',
-              trailing: TextButton(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ExplorePeopleScreen(),
+          // Duplicate Finder & Storage Cleanup Banner
+          const SizedBox(height: 20),
+          Card(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DuplicatesScreen(),
+                  ),
+                );
+                if (mounted) _load(silent: true);
+              },
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: p.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.copy_all_outlined,
+                        color: p.accent,
+                        size: 20,
+                      ),
                     ),
-                  );
-                },
-                child: const Text('View all'),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 106,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: summary.topPeople.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (ctx, idx) {
-                  final person = summary.topPeople[idx];
-                  final label = person.name ?? 'Unnamed';
-                  return SizedBox(
-                    width: 76,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => MediaCollectionScreen(
-                              title: label,
-                              personId: person.id,
-                              emptyTitle: 'No photos for $label',
-                            ),
-                          ),
-                        );
-                      },
+                    const SizedBox(width: 12),
+                    Expanded(
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          CircleAvatar(
-                            radius: 30,
-                            backgroundColor: p.muted,
-                            backgroundImage: person.thumbnailMediaId != null
-                                ? CachedNetworkImageProvider(
-                                    api.buildPersonAvatarUrl(
-                                      person.id,
-                                      cacheKey: person.representativeFaceId ??
-                                          person.updatedAt,
-                                    ),
-                                  )
-                                : null,
-                            child: person.thumbnailMediaId == null
-                                ? Icon(
-                                    Icons.person_outline,
-                                    color: p.contentSubtle,
-                                  )
-                                : null,
-                          ),
-                          const SizedBox(height: 6),
                           Text(
-                            label,
+                            'Duplicate Finder & Cleanup',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
                               color: p.contentPrimary,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
-                            '${person.mediaCount}',
+                            summary.duplicateGroupsCount > 0
+                                ? '${summary.duplicateGroupsCount} group(s) · reclaim ${formatDuplicateBytes(summary.duplicateReclaimableBytes)}'
+                                : 'Review exact duplicates and burst shots',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 11.5,
                               color: p.contentMuted,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  );
-                },
+                    Icon(Icons.chevron_right, color: p.contentSubtle),
+                  ],
+                ),
               ),
             ),
+          ),
+
+          // Zone 3: People & Faces
+          if (summary.topPeople.isNotEmpty ||
+              summary.unassignedFacesCount > 0) ...[
+            const SizedBox(height: 24),
+            _SectionHeader(
+              icon: Icons.person_outline,
+              title:
+                  'People & Faces (${summary.totalPeopleCount ?? summary.topPeople.length})',
+              trailing: TextButton(
+                onPressed: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ExplorePeopleScreen(),
+                    ),
+                  );
+                  if (mounted) _load(silent: true);
+                },
+                child: const Text('View all'),
+              ),
+            ),
+            if (summary.unassignedFacesCount > 0) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  avatar: Icon(
+                    Icons.person_search_outlined,
+                    size: 16,
+                    color: p.accent,
+                  ),
+                  label: Text(
+                    'Review ${summary.unassignedFacesCount} unassigned face(s)',
+                  ),
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const UnassignedFacesScreen(),
+                      ),
+                    );
+                    if (mounted) _load(silent: true);
+                  },
+                ),
+              ),
+            ],
+            if (summary.topPeople.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 106,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: summary.topPeople.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (ctx, idx) {
+                    final person = summary.topPeople[idx];
+                    final label = person.name ?? 'Unnamed';
+                    return SizedBox(
+                      width: 76,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  PersonDetailScreen(person: person),
+                            ),
+                          );
+                          if (mounted) _load(silent: true);
+                        },
+                        child: Column(
+                          children: [
+                            CircleAvatar(
+                              radius: 30,
+                              backgroundColor: p.muted,
+                              backgroundImage: person.thumbnailMediaId != null
+                                  ? CachedNetworkImageProvider(
+                                      api.buildPersonAvatarUrl(
+                                        person.id,
+                                        cacheKey: person.representativeFaceId ??
+                                            person.updatedAt,
+                                      ),
+                                      cacheKey: api.buildPersonAvatarCacheKey(
+                                        person.id,
+                                        cacheKey: person.representativeFaceId ??
+                                            person.updatedAt,
+                                      ),
+                                      headers: api.authHeaders,
+                                    )
+                                  : null,
+                              child: person.thumbnailMediaId == null
+                                  ? Icon(
+                                      Icons.person_outline,
+                                      color: p.contentSubtle,
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: p.contentPrimary,
+                              ),
+                            ),
+                            Text(
+                              '${person.mediaCount}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: p.contentMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ],
 
           // Zone 4: Formats & Metadata Topics
@@ -644,6 +795,12 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                                             place.coverMediaId!,
                                             size: 'small',
                                           ),
+                                          cacheKey: api.buildThumbnailCacheKey(
+                                            place.coverMediaId!,
+                                            size: 'small',
+                                          ),
+                                          httpHeaders: api.authHeaders,
+                                          memCacheWidth: 360,
                                           fit: BoxFit.cover,
                                         )
                                       : Container(
@@ -1035,6 +1192,8 @@ class _HighlightCoverCard extends StatelessWidget {
     required this.icon,
     required this.accentColor,
     required this.coverUrl,
+    this.coverCacheKey,
+    this.httpHeaders,
     required this.onTap,
   });
 
@@ -1043,6 +1202,8 @@ class _HighlightCoverCard extends StatelessWidget {
   final IconData icon;
   final Color accentColor;
   final String? coverUrl;
+  final String? coverCacheKey;
+  final Map<String, String>? httpHeaders;
   final VoidCallback onTap;
 
   @override
@@ -1076,6 +1237,9 @@ class _HighlightCoverCard extends StatelessWidget {
                     blendMode: BlendMode.dstIn,
                     child: CachedNetworkImage(
                       imageUrl: coverUrl!,
+                      cacheKey: coverCacheKey,
+                      httpHeaders: httpHeaders,
+                      memCacheWidth: 640,
                       fit: BoxFit.cover,
                     ),
                   ),

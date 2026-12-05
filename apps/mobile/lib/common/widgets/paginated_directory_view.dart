@@ -23,6 +23,7 @@ class PaginatedDirectoryScreen<T> extends StatefulWidget {
     required this.fetchPage,
     required this.bodyBuilder,
     this.actions,
+    this.refreshTrigger,
   });
 
   final String title;
@@ -36,6 +37,7 @@ class PaginatedDirectoryScreen<T> extends StatefulWidget {
     bool loadingMore,
   ) bodyBuilder;
   final List<Widget>? actions;
+  final Listenable? refreshTrigger;
 
   @override
   State<PaginatedDirectoryScreen<T>> createState() =>
@@ -56,11 +58,26 @@ class _PaginatedDirectoryScreenState<T>
   @override
   void initState() {
     super.initState();
+    widget.refreshTrigger?.addListener(_onRefreshSignal);
     Future.microtask(() => _load(append: false));
   }
 
   @override
+  void didUpdateWidget(covariant PaginatedDirectoryScreen<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTrigger != widget.refreshTrigger) {
+      oldWidget.refreshTrigger?.removeListener(_onRefreshSignal);
+      widget.refreshTrigger?.addListener(_onRefreshSignal);
+    }
+  }
+
+  void _onRefreshSignal() {
+    if (mounted) _load(append: false);
+  }
+
+  @override
   void dispose() {
+    widget.refreshTrigger?.removeListener(_onRefreshSignal);
     _debounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();

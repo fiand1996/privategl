@@ -9,6 +9,8 @@ import '../../core/models/enums.dart';
 import '../../core/models/folder_models.dart';
 import '../../core/models/library_models.dart';
 import '../../core/models/media_models.dart';
+import '../../core/models/sse_models.dart';
+import '../../core/network/sse_service.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../lightbox/lightbox_screen.dart';
@@ -33,7 +35,9 @@ class FoldersBrowserScreen extends ConsumerStatefulWidget {
 
 class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
   Timer? _searchDebounce;
+  bool _searchExpanded = false;
 
   List<LibraryRecord> _libraries = const [];
   String? _selectedLibraryId;
@@ -47,34 +51,74 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   bool _loadingMore = false;
   String? _error;
   String? _lastSpaceId;
+  bool _initialLoadDispatched = false;
+  int _loadSeq = 0;
 
   FolderSortOption _sortOption = FolderSortOption.nameAsc;
   bool _gridView = true;
   bool _selectionMode = false;
   bool _bulkBusy = false;
   final Set<String> _selectedIds = {};
+  StreamSubscription<SseEvent>? _sseSub;
+  Timer? _sseReloadTimer;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(_bootstrap);
+    _sseSub = ref.read(sseProvider.notifier).events.listen((evt) {
+      if (!mounted) return;
+      final activeSpaceId = ref.read(spaceProvider).activeSpace?.id;
+      if (evt.spaceId != null &&
+          activeSpaceId != null &&
+          evt.spaceId != activeSpaceId) {
+        return;
+      }
+      if (evt.event == SseEventType.mediaUpdated ||
+          evt.event == SseEventType.mediaDeleted ||
+          evt.event == SseEventType.scanCompleted ||
+          evt.event == SseEventType.mediaScanned) {
+        _sseReloadTimer?.cancel();
+        _sseReloadTimer = Timer(
+          const Duration(milliseconds: 350),
+          () {
+            if (mounted) _loadFolder(silent: true);
+          },
+        );
+      }
+    });
+    final spaceState = ref.read(spaceProvider);
+    final initialSpaceId = spaceState.activeSpace?.id;
+    if (initialSpaceId != null) {
+      _lastSpaceId = initialSpaceId;
+      _initialLoadDispatched = true;
+      Future.microtask(_bootstrap);
+    } else if (!spaceState.loading) {
+      _initialLoadDispatched = true;
+      Future.microtask(_bootstrap);
+    }
   }
 
   @override
   void dispose() {
+    _sseSub?.cancel();
+    _sseReloadTimer?.cancel();
     _searchDebounce?.cancel();
+    _searchFocus.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _bootstrap() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final libs = await ref.read(apiClientProvider).listLibraries();
-      if (!mounted) return;
+      final api = ref.read(apiClientProvider);
+      await api.ensureFreshSession();
+      final libs = await api.listLibraries();
+      if (!mounted || seq != _loadSeq) return;
       final selected = widget.initialLibraryId ?? libs.firstOrNull?.id;
       setState(() {
         _libraries = libs;
@@ -87,7 +131,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         setState(() => _loading = false);
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -104,28 +148,41 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     if (libraryId == null) return;
 
     final nextPath = path ?? _currentPath;
+    final int seq;
     if (append) {
       if (_loadingMore || !_hasMore || _cursor == null) return;
+      seq = _loadSeq;
       setState(() => _loadingMore = true);
-    } else if (!silent || nextPath != _currentPath) {
-      setState(() {
-        _currentPath = nextPath;
-        _selectedIds.clear();
-        _selectionMode = false;
-        _loading = true;
-        _error = null;
-      });
+    } else {
+      seq = ++_loadSeq;
+      final pathChanged = nextPath != _currentPath;
+      if (pathChanged) {
+        _searchDebounce?.cancel();
+        _searchCtrl.clear();
+      }
+      if (!silent || pathChanged) {
+        setState(() {
+          _currentPath = nextPath;
+          if (pathChanged) _searchExpanded = false;
+          _selectedIds.clear();
+          _selectionMode = false;
+          _loading = true;
+          _error = null;
+        });
+      }
     }
 
     try {
-      final res = await ref.read(apiClientProvider).browseFolders(
+      final api = ref.read(apiClientProvider);
+      await api.ensureFreshSession();
+      final res = await api.browseFolders(
             libraryId: libraryId,
             path: nextPath,
             cursor: append ? _cursor : null,
             sort: _sortOption,
             search: _searchCtrl.text.trim(),
           );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _breadcrumbs = res.breadcrumbs;
         _folders = res.folders;
@@ -150,8 +207,9 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       if (silent && (_folders.isNotEmpty || _media.isNotEmpty)) {
+        setState(() => _loadingMore = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(e.toString())),
         );
@@ -177,6 +235,24 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     _searchDebounce?.cancel();
     _searchDebounce =
         Timer(const Duration(milliseconds: 280), () => _loadFolder());
+  }
+
+  void _openSearch() {
+    setState(() => _searchExpanded = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _searchDebounce?.cancel();
+    final hadQuery = _searchCtrl.text.trim().isNotEmpty;
+    _searchCtrl.clear();
+    _searchFocus.unfocus();
+    setState(() => _searchExpanded = false);
+    if (hadQuery) {
+      _loadFolder();
+    }
   }
 
   Future<void> _showCreateFolderDialog() async {
@@ -720,9 +796,29 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final api = ref.read(apiClientProvider);
-    final activeSpace = ref.watch(spaceProvider).activeSpace;
+    final spaceState = ref.watch(spaceProvider);
+    final activeSpace = spaceState.activeSpace;
     if (activeSpace != null && activeSpace.id != _lastSpaceId) {
       _lastSpaceId = activeSpace.id;
+      _initialLoadDispatched = true;
+      _libraries = const [];
+      _selectedLibraryId = null;
+      _currentPath = '';
+      _breadcrumbs = const [];
+      _folders = const [];
+      _media = const [];
+      _cursor = null;
+      _hasMore = false;
+      _error = null;
+      _loading = true;
+      _selectionMode = false;
+      _selectedIds.clear();
+      _searchDebounce?.cancel();
+      _searchExpanded = false;
+      _searchCtrl.clear();
+      Future.microtask(_bootstrap);
+    } else if (!_initialLoadDispatched && !spaceState.loading) {
+      _initialLoadDispatched = true;
       Future.microtask(_bootstrap);
     }
     final role = activeSpace?.role;
@@ -747,7 +843,12 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                   label: Text(lib.name),
                   selected: lib.id == _selectedLibraryId,
                   onSelected: (_) {
-                    setState(() => _selectedLibraryId = lib.id);
+                    _searchDebounce?.cancel();
+                    _searchCtrl.clear();
+                    setState(() {
+                      _selectedLibraryId = lib.id;
+                      _searchExpanded = false;
+                    });
                     _loadFolder(path: '');
                   },
                 );
@@ -803,79 +904,89 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    onChanged: _onSearchChanged,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _loadFolder(),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'Filter in folder...',
-                      prefixIcon: const Icon(Icons.search, size: 18),
-                      suffixIcon: _searchCtrl.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close, size: 16),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                _loadFolder();
-                              },
-                            )
-                          : null,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                PopupMenuButton<FolderSortOption>(
-                  tooltip: 'Sort',
-                  icon: Icon(Icons.sort, color: p.contentSecondary),
-                  onSelected: (next) {
-                    if (next == _sortOption) return;
-                    setState(() => _sortOption = next);
-                    _loadFolder();
-                  },
-                  itemBuilder: (_) => FolderSortOption.values
-                      .map(
-                        (opt) => CheckedPopupMenuItem(
-                          value: opt,
-                          checked: _sortOption == opt,
-                          child: Text(opt.label),
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 160),
+              child: _searchExpanded
+                  ? Padding(
+                      key: const ValueKey('folder-search-open'),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: TextField(
+                        controller: _searchCtrl,
+                        focusNode: _searchFocus,
+                        onChanged: _onSearchChanged,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _loadFolder(),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Filter in folder...',
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          suffixIcon: IconButton(
+                            tooltip: 'Close search',
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: _closeSearch,
+                          ),
                         ),
-                      )
-                      .toList(),
-                ),
-                IconButton(
-                  tooltip: _gridView ? 'List View' : 'Grid View',
-                  icon: Icon(
-                    _gridView
-                        ? Icons.view_list_outlined
-                        : Icons.grid_view_outlined,
-                    color: p.contentSecondary,
-                  ),
-                  onPressed: () => setState(() => _gridView = !_gridView),
-                ),
-                if (isOwner)
-                  IconButton(
-                    tooltip: 'New Folder',
-                    icon: Icon(
-                      Icons.create_new_folder_outlined,
-                      color: p.contentSecondary,
+                      ),
+                    )
+                  : Row(
+                      key: const ValueKey('folder-toolbar-icons'),
+                      children: [
+                        IconButton(
+                          tooltip: 'Filter in folder',
+                          icon: Icon(Icons.search, color: p.contentSecondary),
+                          onPressed: _openSearch,
+                        ),
+                        const Spacer(),
+                        PopupMenuButton<FolderSortOption>(
+                          tooltip: 'Sort',
+                          icon: Icon(Icons.sort, color: p.contentSecondary),
+                          onSelected: (next) {
+                            if (next == _sortOption) return;
+                            setState(() => _sortOption = next);
+                            _loadFolder();
+                          },
+                          itemBuilder: (_) => FolderSortOption.values
+                              .map(
+                                (opt) => CheckedPopupMenuItem(
+                                  value: opt,
+                                  checked: _sortOption == opt,
+                                  child: Text(opt.label),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                        IconButton(
+                          tooltip: _gridView ? 'List View' : 'Grid View',
+                          icon: Icon(
+                            _gridView
+                                ? Icons.view_list_outlined
+                                : Icons.grid_view_outlined,
+                            color: p.contentSecondary,
+                          ),
+                          onPressed: () =>
+                              setState(() => _gridView = !_gridView),
+                        ),
+                        if (isOwner)
+                          IconButton(
+                            tooltip: 'New Folder',
+                            icon: Icon(
+                              Icons.create_new_folder_outlined,
+                              color: p.contentSecondary,
+                            ),
+                            onPressed: _showCreateFolderDialog,
+                          ),
+                        if (canEdit)
+                          IconButton(
+                            tooltip: 'Upload to Folder',
+                            icon: Icon(
+                              Icons.upload_outlined,
+                              color: p.accent,
+                            ),
+                            onPressed: _uploadToCurrentFolder,
+                          ),
+                      ],
                     ),
-                    onPressed: _showCreateFolderDialog,
-                  ),
-                if (canEdit)
-                  IconButton(
-                    tooltip: 'Upload to Folder',
-                    icon: Icon(
-                      Icons.upload_outlined,
-                      color: p.accent,
-                    ),
-                    onPressed: _uploadToCurrentFolder,
-                  ),
-              ],
             ),
           ),
           if (_media.isNotEmpty || _folders.isNotEmpty)

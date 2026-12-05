@@ -1,39 +1,58 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:privategl_mobile/common/widgets/media_selection_bar.dart';
-import 'package:privategl_mobile/common/widgets/osm_mini_map.dart';
-import 'package:privategl_mobile/common/widgets/paginated_directory_view.dart';
-import 'package:privategl_mobile/features/folders/widgets/folder_explorer_items.dart';
-import 'package:privategl_mobile/core/models/search_models.dart';
-import 'package:privategl_mobile/features/search/search_screen.dart';
-import 'package:privategl_mobile/core/models/album_models.dart';
-import 'package:privategl_mobile/core/models/auth_models.dart';
-import 'package:privategl_mobile/core/models/enums.dart';
-import 'package:privategl_mobile/core/models/explore_models.dart';
-import 'package:privategl_mobile/core/models/folder_models.dart';
-import 'package:privategl_mobile/core/models/library_models.dart';
-import 'package:privategl_mobile/core/models/map_models.dart';
-import 'package:privategl_mobile/core/models/media_models.dart';
-import 'package:privategl_mobile/core/models/space_models.dart';
-import 'package:privategl_mobile/core/network/api_client.dart';
-import 'package:privategl_mobile/core/providers.dart';
-import 'package:privategl_mobile/core/storage/secure_store.dart';
-import 'package:privategl_mobile/core/theme/app_theme.dart';
-import 'package:privategl_mobile/core/upload/upload_queue_service.dart';
-import 'package:privategl_mobile/core/utils/timeline_group_utils.dart';
-import 'package:privategl_mobile/features/auth/auth_provider.dart';
-import 'package:privategl_mobile/features/map/geo_math.dart';
-import 'package:privategl_mobile/features/server_setup/server_setup_screen.dart';
-import 'package:privategl_mobile/features/shell/home_shell_screen.dart';
-import 'package:privategl_mobile/features/timeline/timeline_provider.dart';
+import 'package:privategl/common/widgets/media_selection_bar.dart';
+import 'package:privategl/common/widgets/osm_mini_map.dart';
+import 'package:privategl/common/widgets/paginated_directory_view.dart';
+import 'package:privategl/features/folders/widgets/folder_explorer_items.dart';
+import 'package:privategl/core/models/search_models.dart';
+import 'package:privategl/features/search/search_screen.dart';
+import 'package:privategl/core/models/album_models.dart';
+import 'package:privategl/core/models/auth_models.dart';
+import 'package:privategl/core/models/enums.dart';
+import 'package:privategl/core/models/explore_models.dart';
+import 'package:privategl/core/models/folder_models.dart';
+import 'package:privategl/core/models/library_models.dart';
+import 'package:privategl/core/models/map_models.dart';
+import 'package:privategl/core/models/media_models.dart';
+import 'package:privategl/core/models/space_models.dart';
+import 'package:privategl/core/models/sse_models.dart';
+import 'package:privategl/core/network/api_client.dart';
+import 'package:privategl/core/network/sse_service.dart';
+import 'package:privategl/core/providers.dart';
+import 'package:privategl/core/storage/secure_store.dart';
+import 'package:privategl/core/theme/app_theme.dart';
+import 'package:privategl/core/theme/app_tokens.dart';
+import 'package:privategl/features/auth/login_screen.dart';
+import 'package:privategl/features/explore/duplicates_screen.dart';
+import 'package:privategl/features/explore/person_detail_screen.dart';
+import 'package:privategl/features/explore/unassigned_faces_screen.dart';
+import 'package:privategl/features/lightbox/lightbox_screen.dart';
+import 'package:privategl/features/settings/settings_screen.dart';
+import 'package:privategl/features/spaces/spaces_management_screen.dart';
+import 'package:privategl/core/upload/upload_queue_service.dart';
+import 'package:privategl/core/utils/timeline_group_utils.dart';
+import 'package:privategl/features/auth/auth_provider.dart';
+import 'package:privategl/features/map/geo_math.dart';
+import 'package:privategl/features/server_setup/server_setup_screen.dart';
+import 'package:privategl/features/shell/home_shell_screen.dart';
+import 'package:privategl/features/timeline/timeline_provider.dart';
 
 class _MemoryTokenStorage extends SecureTokenStorage {
   String? savedSpaceId;
+  String? savedAppearanceJson;
 
   @override
   Future<void> saveActiveSpaceId(String? spaceId) async {
     savedSpaceId = spaceId;
+  }
+
+  @override
+  Future<String?> readAppearanceJson() async => savedAppearanceJson;
+
+  @override
+  Future<void> saveAppearanceJson(String json) async {
+    savedAppearanceJson = json;
   }
 }
 
@@ -44,12 +63,16 @@ class _FakeApiClient extends PrivateGlApiClient {
     this.dateLabel = 'Dec 1, 2026',
     this.locationLabel,
     this.includeItems = true,
+    this.oidcEnabled = false,
+    this.oidcDisplayName = 'SSO',
   });
 
   final String spaceName;
   final String dateLabel;
   final String? locationLabel;
   final bool includeItems;
+  final bool oidcEnabled;
+  final String oidcDisplayName;
 
   int listSpacesCalls = 0;
   int getTimelineCalls = 0;
@@ -62,9 +85,16 @@ class _FakeApiClient extends PrivateGlApiClient {
   bool? lastFavoriteOnly;
   MediaType? lastMediaType;
   int? lastMinRating;
+  String? lastSimilarToId;
 
   @override
   bool get hasAuth => true;
+
+  @override
+  bool get supportsSse => false;
+
+  @override
+  String? get serverUrl => 'http://localhost:3312';
 
   @override
   String buildThumbnailUrl(
@@ -73,6 +103,14 @@ class _FakeApiClient extends PrivateGlApiClient {
     String? cacheKey,
   }) =>
       'http://localhost:3312/api/v1/photos/$mediaId/thumbnail?size=$size';
+
+  @override
+  String buildFileUrl(
+    String mediaId, {
+    String? cacheKey,
+    int? maxWidth,
+  }) =>
+      'http://localhost:3312/api/v1/photos/$mediaId/file';
 
   @override
   Future<List<SpaceRecord>> listSpaces() async {
@@ -236,6 +274,10 @@ class _FakeApiClient extends PrivateGlApiClient {
       'http://localhost:3312/api/v1/people/$personId/avatar';
 
   @override
+  String buildFaceCropUrl(String faceId) =>
+      'http://localhost:3312/api/v1/people/faces/$faceId/crop';
+
+  @override
   Future<PaginatedDirectoryPage<PersonSummaryRecord>> listPeople({
     int page = 1,
     int limit = 60,
@@ -283,8 +325,31 @@ class _FakeApiClient extends PrivateGlApiClient {
       );
 
   @override
-  Future<MlEngineStatusResponse> getMlStatus() async =>
-      const MlEngineStatusResponse(enabled: true, online: true);
+  Future<MlEngineStatusResponse> getMlStatus({bool refresh = false}) async =>
+      const MlEngineStatusResponse(
+        enabled: true,
+        online: true,
+        device: 'cuda',
+        gpuName: 'RTX 4070',
+        vramAllocatedMb: 1200,
+        vramTotalMb: 12288,
+        queueCounts: MlQueueCounts(waiting: 2, active: 1, failed: 0),
+      );
+
+  @override
+  Future<MediaItemRecord> getMediaById(String id) async {
+    return MediaItemRecord.fromJson({
+      'id': id,
+      'libraryId': 'lib_1',
+      'filename': 'sunset.jpg',
+      'mediaType': 'photo',
+      'mimeType': 'image/jpeg',
+      'sizeBytes': 2048,
+      'fileCreatedAt': '2026-12-01T10:00:00.000Z',
+      'hasThumbnail': true,
+      'updatedAt': '2026-12-01T10:00:00.000Z',
+    });
+  }
 
   @override
   Future<MediaTimelineResponse> getTimeline({
@@ -325,6 +390,7 @@ class _FakeApiClient extends PrivateGlApiClient {
     lastFavoriteOnly = favoriteOnly;
     lastMediaType = mediaType;
     lastMinRating = minRating;
+    lastSimilarToId = similarToId;
     return MediaTimelineResponse(
       groups: [
         MediaTimelineGroup(
@@ -352,6 +418,76 @@ class _FakeApiClient extends PrivateGlApiClient {
       totalItems: includeItems ? 1 : 0,
     );
   }
+
+  @override
+  Future<OidcPublicConfig> getOidcPublicConfig() async => OidcPublicConfig(
+        enabled: oidcEnabled,
+        displayName: oidcDisplayName,
+      );
+
+  @override
+  Future<DuplicatesResponse> getDuplicates() async => DuplicatesResponse(
+        groups: [
+          DuplicateGroupRecord(
+            hash: 'abc123',
+            sizeBytes: 2048,
+            reclaimableBytes: 2048,
+            count: 2,
+            items: [
+              MediaItemRecord.fromJson({
+                'id': 'dup_1',
+                'libraryId': 'lib_1',
+                'filename': 'IMG_001.jpg',
+                'mediaType': 'photo',
+                'mimeType': 'image/jpeg',
+                'sizeBytes': 2048,
+                'fileCreatedAt': '2026-12-01T10:00:00.000Z',
+                'hasThumbnail': true,
+                'updatedAt': '2026-12-01T10:00:00.000Z',
+              }),
+              MediaItemRecord.fromJson({
+                'id': 'dup_2',
+                'libraryId': 'lib_1',
+                'filename': 'IMG_001_copy.jpg',
+                'mediaType': 'photo',
+                'mimeType': 'image/jpeg',
+                'sizeBytes': 2048,
+                'fileCreatedAt': '2026-12-01T10:01:00.000Z',
+                'hasThumbnail': true,
+                'updatedAt': '2026-12-01T10:01:00.000Z',
+              }),
+            ],
+          ),
+        ],
+        totalGroups: 1,
+        totalDuplicateFiles: 1,
+        totalReclaimableBytes: 2048,
+      );
+
+  @override
+  Future<NearDuplicatesResponse> getNearDuplicates() async =>
+      const NearDuplicatesResponse(hasEmbeddings: true);
+
+  @override
+  Future<UnassignedFacesPage> listUnassignedFaces({
+    int page = 1,
+    int limit = 60,
+  }) async =>
+      const UnassignedFacesPage(
+        items: [
+          UnassignedFaceRecord(
+            id: 'face_1',
+            mediaId: 'm_1',
+            filename: 'portrait.jpg',
+            confidence: 0.98,
+          ),
+        ],
+        total: 1,
+        hasNext: false,
+      );
+
+  @override
+  Future<List<UserSessionRecord>> listSessions() async => const [];
 }
 
 class _IdleUploadQueueNotifier extends UploadQueueNotifier {
@@ -363,6 +499,21 @@ class _AuthenticatedAuthNotifier extends AuthNotifier {
   @override
   AuthState build() => const AuthState(
         phase: AuthPhase.authenticated,
+        serverUrl: 'http://localhost:3312',
+        user: AuthUser(
+          id: 'u1',
+          username: 'vian',
+          email: 'vian@example.com',
+          role: UserRole.admin,
+          status: UserStatus.active,
+        ),
+      );
+}
+
+class _UnauthenticatedAuthNotifier extends AuthNotifier {
+  @override
+  AuthState build() => const AuthState(
+        phase: AuthPhase.unauthenticated,
         serverUrl: 'http://localhost:3312',
       );
 }
@@ -573,10 +724,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
+    expect(find.byTooltip('Account menu'), findsOneWidget);
+
+    // Open Avatar dropdown and check Space Switcher / Settings / Sign out without overflow.
+    await tester.tap(find.byTooltip('Account menu'));
+    await tester.pumpAndSettle();
     expect(
       find.text('Very Long Space Name Photography Archive Collection 2026'),
       findsOneWidget,
     );
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Sign out'), findsOneWidget);
+
+    // Dismiss avatar dropdown before interacting with timeline filters.
+    await tester.tapAt(const Offset(20, 300));
+    await tester.pumpAndSettle();
+
     expect(
       find.text('Kecamatan Kebayoran Baru, Jakarta Selatan, Indonesia'),
       findsOneWidget,
@@ -1003,6 +1166,498 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(find.text('Top Rated (5 Stars)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SettingsScreen renders 3 horizontal tabs and switches cleanly',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(storage: storage);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('Workspace'), findsOneWidget);
+    expect(find.text('Account Identity'), findsOneWidget);
+
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    expect(find.text('COLOR THEME'), findsOneWidget);
+    expect(find.text('ACCENT COLOR'), findsOneWidget);
+
+    await tester.tap(find.text('Workspace'));
+    await tester.pumpAndSettle();
+    expect(find.text('Libraries & Scanning'), findsOneWidget);
+    expect(find.text('ML Engine & Indexing'), findsOneWidget);
+    expect(find.text('Online'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('AppPalette.fromAppearance maps Web accent presets per brightness', () {
+    final emeraldDark = AppPalette.fromAppearance(
+      Brightness.dark,
+      const AppearanceSettingsModel(
+        theme: AppThemePreference.dark,
+        accent: AccentPresetOption.emerald,
+      ),
+    );
+    expect(emeraldDark.accent, AppPalette.accentPresetPairs[AccentPresetOption.emerald]!.dark);
+
+    final emeraldLight = AppPalette.fromAppearance(
+      Brightness.light,
+      const AppearanceSettingsModel(
+        theme: AppThemePreference.light,
+        accent: AccentPresetOption.emerald,
+      ),
+    );
+    expect(emeraldLight.accent, AppPalette.accentPresetPairs[AccentPresetOption.emerald]!.light);
+  });
+
+  testWidgets(
+      'Folders toolbar starts with search icon and hides actions when expanded',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      spaceName: 'Family Space',
+      dateLabel: 'Dec 4, 2026',
+      includeItems: true,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const HomeShellScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Folders'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Filter in folder'), findsOneWidget);
+    expect(find.byTooltip('Sort'), findsOneWidget);
+    expect(find.byTooltip('New Folder'), findsOneWidget);
+    expect(find.byTooltip('Upload to Folder'), findsOneWidget);
+    expect(find.text('Filter in folder...'), findsNothing);
+
+    await tester.tap(find.byTooltip('Filter in folder'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Filter in folder...'), findsOneWidget);
+    expect(find.byTooltip('Sort'), findsNothing);
+    expect(find.byTooltip('New Folder'), findsNothing);
+    expect(find.byTooltip('Upload to Folder'), findsNothing);
+
+    await tester.tap(find.byTooltip('Close search'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Filter in folder...'), findsNothing);
+    expect(find.byTooltip('Sort'), findsOneWidget);
+    expect(find.byTooltip('New Folder'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Lightbox more menu shows Add to Album, Move to Folder, and SearchPage Similar',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(storage: storage);
+    final item = MediaItemRecord.fromJson({
+      'id': 'm_lb_1',
+      'libraryId': 'lib_1',
+      'filename': 'sunset.jpg',
+      'mediaType': 'photo',
+      'mimeType': 'image/jpeg',
+      'sizeBytes': 2048,
+      'fileCreatedAt': '2026-12-01T10:00:00.000Z',
+      'hasThumbnail': true,
+      'updatedAt': '2026-12-01T10:00:00.000Z',
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: LightboxScreen(items: [item], initialIndex: 0),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add to Album'), findsOneWidget);
+    expect(find.text('Move to Folder'), findsOneWidget);
+    expect(find.text('Find Visually Similar'), findsOneWidget);
+
+    await tester.tap(find.text('Find Visually Similar'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SearchPage), findsOneWidget);
+    expect(api.lastSimilarToId, 'm_lb_1');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('LoginScreen displays OIDC SSO button when enabled on server',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      oidcEnabled: true,
+      oidcDisplayName: 'Authentik',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_UnauthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const LoginScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Continue with Authentik'), findsOneWidget);
+    expect(find.text('Sign In to Gallery'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('SseFrameParser parses multi-line SSE frames and ignores comments', () {
+    final parser = SseFrameParser();
+    expect(parser.addLine(': keepalive'), isNull);
+    expect(parser.addLine('id: 100-1'), isNull);
+    expect(parser.addLine('event: media_updated'), isNull);
+    expect(
+      parser.addLine(
+        'data: {"id":"100-1","event":"media_updated","data":{"spaceId":"sp_1","mediaIds":["m1","m2"],"reasons":["favorite"]},"timestamp":"2026-12-05T00:00:00Z"}',
+      ),
+      isNull,
+    );
+    final evt = parser.addLine('');
+    expect(evt, isNotNull);
+    expect(evt!.event, SseEventType.mediaUpdated);
+    expect(evt.spaceId, 'sp_1');
+    expect(evt.mediaIds, ['m1', 'm2']);
+    expect(evt.reasons, ['favorite']);
+
+    final scanSnap = ScanProgressSnapshot.fromJson({
+      'libraryId': 'lib_1',
+      'libraryName': 'Main Library',
+      'spaceId': 'sp_1',
+      'status': 'scanning',
+      'filesScanned': 42,
+      'isFinished': false,
+    });
+    final sseState = SseState(
+      connected: true,
+      activeScans: {'lib_1': scanSnap},
+    );
+    expect(sseState.activeScanForSpace('sp_1')?.filesScanned, 42);
+    expect(sseState.activeScanForSpace('sp_other'), isNull);
+  });
+
+  test('SpaceMlConfig.forPreset and MlEngineStatusResponse.fromJson parse details',
+      () {
+    final docs = SpaceMlConfig.forPreset(SpaceMlPreset.documents);
+    expect(docs.enableSemanticSearch, isTrue);
+    expect(docs.enableOcr, isTrue);
+    expect(docs.enableFaceDetection, isFalse);
+    expect(docs.enableAutoTags, isTrue);
+
+    final status = MlEngineStatusResponse.fromJson({
+      'enabled': true,
+      'autoProcess': true,
+      'online': true,
+      'device': 'cuda',
+      'gpuName': 'RTX 4070',
+      'vramAllocatedMb': 2048,
+      'vramTotalMb': 12288,
+      'model': 'siglip-base',
+      'queuePaused': false,
+      'queueCounts': {'waiting': 5, 'active': 1, 'failed': 0},
+      'spaceStats': {
+        'semanticEnabledInSpace': true,
+        'totalActiveMedia': 100,
+        'embeddedCount': 80,
+        'pendingCount': 20,
+      },
+    });
+    expect(status.gpuName, 'RTX 4070');
+    expect(status.queueCounts.waiting, 5);
+    expect(status.spaceStats.embeddedCount, 80);
+    expect(status.spaceStats.totalPending, 20);
+  });
+
+  testWidgets('SpacesManagementScreen supports Custom ML profile and switches',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(storage: storage);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const SpacesManagementScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Edit Space'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Semantic Search'), findsOneWidget);
+    expect(find.text('OCR Text'), findsOneWidget);
+    expect(find.text('Face Recognition'), findsOneWidget);
+    expect(find.text('Illustration Tagger'), findsOneWidget);
+    expect(find.text('Auto Tags'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Duplicates and UnassignedFace models parse cleanly', () {
+    final dups = DuplicatesResponse.fromJson({
+      'totalGroups': 2,
+      'totalDuplicateFiles': 3,
+      'totalReclaimableBytes': 5242880,
+      'unhashedCount': 1,
+      'groups': [
+        {
+          'hash': 'h1',
+          'sizeBytes': 1048576,
+          'reclaimableBytes': 2097152,
+          'count': 3,
+          'items': const [],
+        },
+      ],
+    });
+    expect(dups.totalGroups, 2);
+    expect(dups.unhashedCount, 1);
+    expect(dups.groups.first.reclaimableBytes, 2097152);
+    expect(formatDuplicateBytes(5242880), '5.0 MB');
+
+    final face = UnassignedFaceRecord.fromJson({
+      'id': 'f1',
+      'mediaId': 'm1',
+      'filename': 'trip.jpg',
+      'confidence': 0.95,
+    });
+    expect(face.id, 'f1');
+    expect(face.filename, 'trip.jpg');
+  });
+
+  testWidgets(
+      'DuplicatesScreen renders group, Keep badge, and Select Extras action bar',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(storage: storage);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const DuplicatesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Keep'), findsOneWidget);
+    expect(find.text('Select Extras'), findsOneWidget);
+
+    await tester.tap(find.text('Select Extras'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.text('Trash'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'PersonDetailScreen shows Rename/Merge menu and UnassignedFacesScreen renders queue',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(storage: storage);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const PersonDetailScreen(
+            person: PersonSummaryRecord(
+              id: 'p1',
+              name: 'Vian',
+              mediaCount: 5,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Vian'), findsOneWidget);
+    await tester.tap(find.byTooltip('Person actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.text('Merge into...'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 300));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const UnassignedFacesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 awaiting review'), findsOneWidget);
+    expect(find.text('portrait.jpg'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Lightbox double-tap zoom locks PageView swiping until unzoomed',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(storage: storage);
+    final first = MediaItemRecord.fromJson({
+      'id': 'm_lb_z1',
+      'libraryId': 'lib_1',
+      'filename': 'first.jpg',
+      'mediaType': 'photo',
+      'mimeType': 'image/jpeg',
+      'sizeBytes': 2048,
+      'fileCreatedAt': '2026-12-01T10:00:00.000Z',
+      'hasThumbnail': true,
+      'updatedAt': '2026-12-01T10:00:00.000Z',
+    });
+    final second = MediaItemRecord.fromJson({
+      'id': 'm_lb_z2',
+      'libraryId': 'lib_1',
+      'filename': 'second.jpg',
+      'mediaType': 'photo',
+      'mimeType': 'image/jpeg',
+      'sizeBytes': 2048,
+      'fileCreatedAt': '2026-12-01T10:05:00.000Z',
+      'hasThumbnail': true,
+      'updatedAt': '2026-12-01T10:05:00.000Z',
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: LightboxScreen(items: [first, second], initialIndex: 0),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).physics,
+      isA<PageScrollPhysics>(),
+    );
+
+    final center = tester.getCenter(find.byType(InteractiveViewer));
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).physics,
+      isA<NeverScrollableScrollPhysics>(),
+    );
+
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).physics,
+      isA<PageScrollPhysics>(),
+    );
     expect(tester.takeException(), isNull);
   });
 }

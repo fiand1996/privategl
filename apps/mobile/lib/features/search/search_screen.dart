@@ -49,6 +49,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   late SearchFilterState _filters;
   String? _lastSpaceId;
+  bool _initialLoadDispatched = false;
+  int _metaSeq = 0;
 
   // Metadata for discovery & cascading filters
   ExploreSummaryResponse? _summary;
@@ -78,12 +80,23 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     super.initState();
     _filters = widget.initialFilters ?? const SearchFilterState();
     _queryCtrl.text = _filters.query;
-    Future.microtask(() async {
-      await _loadMetadata();
-      if (_filters.hasAnyCriteria && mounted) {
-        await _runSearch();
-      }
-    });
+    final spaceState = ref.read(spaceProvider);
+    final initialSpaceId = spaceState.activeSpace?.id;
+    if (initialSpaceId != null) {
+      _lastSpaceId = initialSpaceId;
+      _initialLoadDispatched = true;
+      Future.microtask(_loadInitialForSpace);
+    } else if (!spaceState.loading) {
+      _initialLoadDispatched = true;
+      Future.microtask(_loadInitialForSpace);
+    }
+  }
+
+  Future<void> _loadInitialForSpace() async {
+    await _loadMetadata();
+    if (_filters.hasAnyCriteria && mounted) {
+      await _runSearch();
+    }
   }
 
   @override
@@ -94,7 +107,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Future<void> _loadMetadata() async {
+    final seq = ++_metaSeq;
     final api = ref.read(apiClientProvider);
+    await api.ensureFreshSession();
     final results = await Future.wait([
       api.getExploreSummary().catchError((_) => const ExploreSummaryResponse(
             totalPhotos: 0,
@@ -116,7 +131,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           .catchError((_) => const MediaLocationFilterOptionsResponse()),
       api.getMlStatus().then<MlEngineStatusResponse?>((s) => s).catchError((_) => null),
     ]);
-    if (!mounted) return;
+    if (!mounted || seq != _metaSeq) return;
     setState(() {
       _summary = results[0] as ExploreSummaryResponse;
       _people = results[1] as List<PersonSummaryRecord>;
@@ -469,13 +484,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final api = ref.read(apiClientProvider);
-    final activeSpace = ref.watch(spaceProvider).activeSpace;
+    final spaceState = ref.watch(spaceProvider);
+    final activeSpace = spaceState.activeSpace;
     if (activeSpace != null && activeSpace.id != _lastSpaceId) {
       _lastSpaceId = activeSpace.id;
-      Future.microtask(() async {
-        await _loadMetadata();
-        if (_filters.hasAnyCriteria && mounted) await _runSearch();
-      });
+      _initialLoadDispatched = true;
+      Future.microtask(_loadInitialForSpace);
+    } else if (!_initialLoadDispatched && !spaceState.loading) {
+      _initialLoadDispatched = true;
+      Future.microtask(_loadInitialForSpace);
     }
     final role = activeSpace?.role;
     final isOwner = role == SpaceRole.owner;
@@ -1106,6 +1123,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                       place.coverMediaId!,
                                       size: 'small',
                                     ),
+                                    cacheKey: api.buildThumbnailCacheKey(
+                                      place.coverMediaId!,
+                                      size: 'small',
+                                    ),
+                                    httpHeaders: api.authHeaders,
+                                    memCacheWidth: 360,
                                     fit: BoxFit.cover,
                                   )
                                 else
@@ -1232,6 +1255,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                       cacheKey: person.representativeFaceId ??
                                           person.updatedAt,
                                     ),
+                                    cacheKey: api.buildPersonAvatarCacheKey(
+                                      person.id,
+                                      cacheKey: person.representativeFaceId ??
+                                          person.updatedAt,
+                                    ),
+                                    headers: api.authHeaders,
                                   )
                                 : null,
                             child: person.thumbnailMediaId == null

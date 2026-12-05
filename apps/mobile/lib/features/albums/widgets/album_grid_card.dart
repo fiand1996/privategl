@@ -58,6 +58,13 @@ class AlbumGridCard extends StatelessWidget {
                           size: 'medium',
                           cacheKey: album.updatedAt,
                         ),
+                        cacheKey: api.buildThumbnailCacheKey(
+                          coverId,
+                          size: 'medium',
+                          cacheKey: album.updatedAt,
+                        ),
+                        httpHeaders: api.authHeaders,
+                        memCacheWidth: 640,
                         fit: BoxFit.cover,
                       )
                     else

@@ -1,5 +1,161 @@
 import 'enums.dart';
 
+enum AppThemePreference {
+  dark('dark', 'Dark'),
+  light('light', 'Light'),
+  system('system', 'System');
+
+  const AppThemePreference(this.value, this.label);
+  final String value;
+  final String label;
+
+  static AppThemePreference fromValue(String? raw) {
+    return AppThemePreference.values.firstWhere(
+      (e) => e.value == raw,
+      orElse: () => AppThemePreference.dark,
+    );
+  }
+}
+
+enum AccentPresetOption {
+  blue('blue', 'Blue'),
+  cyan('cyan', 'Cyan'),
+  emerald('emerald', 'Emerald'),
+  indigo('indigo', 'Indigo'),
+  violet('violet', 'Violet'),
+  amber('amber', 'Amber'),
+  rose('rose', 'Rose'),
+  sage('sage', 'Sage'),
+  monochrome('monochrome', 'Mono'),
+  custom('custom', 'Custom');
+
+  const AccentPresetOption(this.value, this.label);
+  final String value;
+  final String label;
+
+  static AccentPresetOption fromValue(String? raw) {
+    return AccentPresetOption.values.firstWhere(
+      (e) => e.value == raw,
+      orElse: () => AccentPresetOption.blue,
+    );
+  }
+}
+
+enum UiDensityOption {
+  comfortable('comfortable', 'Comfortable'),
+  compact('compact', 'Compact');
+
+  const UiDensityOption(this.value, this.label);
+  final String value;
+  final String label;
+
+  static UiDensityOption fromValue(String? raw) {
+    return UiDensityOption.values.firstWhere(
+      (e) => e.value == raw,
+      orElse: () => UiDensityOption.comfortable,
+    );
+  }
+}
+
+class AppearanceSettingsModel {
+  const AppearanceSettingsModel({
+    this.theme = AppThemePreference.dark,
+    this.accent = AccentPresetOption.blue,
+    this.customAccent = '#4250af',
+    this.density = UiDensityOption.comfortable,
+  });
+
+  static const defaults = AppearanceSettingsModel();
+
+  final AppThemePreference theme;
+  final AccentPresetOption accent;
+  final String customAccent;
+  final UiDensityOption density;
+
+  factory AppearanceSettingsModel.fromJson(Map<String, dynamic> json) {
+    final rawHex = json['customAccent'] as String?;
+    final validHex = rawHex != null && RegExp(r'^#[\da-fA-F]{6}$').hasMatch(rawHex)
+        ? rawHex
+        : defaults.customAccent;
+    return AppearanceSettingsModel(
+      theme: AppThemePreference.fromValue(json['theme'] as String?),
+      accent: AccentPresetOption.fromValue(json['accent'] as String?),
+      customAccent: validHex,
+      density: UiDensityOption.fromValue(json['density'] as String?),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'theme': theme.value,
+        'accent': accent.value,
+        'customAccent': customAccent,
+        'density': density.value,
+      };
+
+  AppearanceSettingsModel copyWith({
+    AppThemePreference? theme,
+    AccentPresetOption? accent,
+    String? customAccent,
+    UiDensityOption? density,
+  }) {
+    return AppearanceSettingsModel(
+      theme: theme ?? this.theme,
+      accent: accent ?? this.accent,
+      customAccent: customAccent ?? this.customAccent,
+      density: density ?? this.density,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is AppearanceSettingsModel &&
+            other.theme == theme &&
+            other.accent == accent &&
+            other.customAccent.toLowerCase() == customAccent.toLowerCase() &&
+            other.density == density;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(theme, accent, customAccent.toLowerCase(), density);
+}
+
+class UserSessionRecord {
+  const UserSessionRecord({
+    required this.id,
+    required this.deviceLabel,
+    this.userAgent,
+    this.ipAddress,
+    required this.isCurrent,
+    required this.lastActiveAt,
+    required this.createdAt,
+    required this.expiresAt,
+  });
+
+  final String id;
+  final String deviceLabel;
+  final String? userAgent;
+  final String? ipAddress;
+  final bool isCurrent;
+  final DateTime? lastActiveAt;
+  final DateTime? createdAt;
+  final DateTime? expiresAt;
+
+  factory UserSessionRecord.fromJson(Map<String, dynamic> json) {
+    return UserSessionRecord(
+      id: json['id'] as String,
+      deviceLabel: json['deviceLabel'] as String? ?? 'Unknown device',
+      userAgent: json['userAgent'] as String?,
+      ipAddress: json['ipAddress'] as String?,
+      isCurrent: json['isCurrent'] as bool? ?? false,
+      lastActiveAt: DateTime.tryParse(json['lastActiveAt'] as String? ?? ''),
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
+      expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? ''),
+    );
+  }
+}
+
 class AuthUser {
   const AuthUser({
     required this.id,
@@ -8,6 +164,7 @@ class AuthUser {
     required this.role,
     required this.status,
     this.twoFactorEnabled = false,
+    this.appearance,
   });
 
   final String id;
@@ -16,8 +173,10 @@ class AuthUser {
   final UserRole role;
   final UserStatus status;
   final bool twoFactorEnabled;
+  final AppearanceSettingsModel? appearance;
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
+    final rawAppearance = json['appearance'];
     return AuthUser(
       id: json['id'] as String,
       username: json['username'] as String,
@@ -25,6 +184,9 @@ class AuthUser {
       role: UserRole.fromValue(json['role'] as String?),
       status: UserStatus.fromValue(json['status'] as String?),
       twoFactorEnabled: json['twoFactorEnabled'] as bool? ?? false,
+      appearance: rawAppearance is Map<String, dynamic>
+          ? AppearanceSettingsModel.fromJson(rawAppearance)
+          : null,
     );
   }
 }
@@ -59,6 +221,24 @@ class LoginOutcome {
       user: json['user'] is Map<String, dynamic>
           ? AuthUser.fromJson(json['user'] as Map<String, dynamic>)
           : null,
+    );
+  }
+}
+
+class OidcPublicConfig {
+  const OidcPublicConfig({
+    this.enabled = false,
+    this.displayName = 'SSO',
+  });
+
+  final bool enabled;
+  final String displayName;
+
+  factory OidcPublicConfig.fromJson(Map<String, dynamic> json) {
+    final name = (json['displayName'] as String?)?.trim();
+    return OidcPublicConfig(
+      enabled: json['enabled'] as bool? ?? false,
+      displayName: (name != null && name.isNotEmpty) ? name : 'SSO',
     );
   }
 }

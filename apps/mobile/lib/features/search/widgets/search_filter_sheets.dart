@@ -405,6 +405,13 @@ Future<List<String>?> showSearchPeopleSheet(
                                             person.representativeFaceId ??
                                                 person.updatedAt,
                                       ),
+                                      cacheKey: api.buildPersonAvatarCacheKey(
+                                        person.id,
+                                        cacheKey:
+                                            person.representativeFaceId ??
+                                                person.updatedAt,
+                                      ),
+                                      headers: api.authHeaders,
                                     )
                                   : null,
                               child: person.thumbnailMediaId == null

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../common/widgets/web_underline_tab_bar.dart';
 import '../../core/models/album_models.dart';
 import '../../core/models/enums.dart';
+import '../../core/models/sse_models.dart';
+import '../../core/network/sse_service.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../spaces/space_provider.dart';
@@ -32,29 +34,69 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
   bool _loadingMore = false;
   String? _error;
   String? _lastSpaceId;
+  bool _initialLoadDispatched = false;
+  int _loadSeq = 0;
+  StreamSubscription<SseEvent>? _sseSub;
+  Timer? _sseReloadTimer;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => _load());
+    _sseSub = ref.read(sseProvider.notifier).events.listen((evt) {
+      if (!mounted) return;
+      final activeSpaceId = ref.read(spaceProvider).activeSpace?.id;
+      if (evt.spaceId != null &&
+          activeSpaceId != null &&
+          evt.spaceId != activeSpaceId) {
+        return;
+      }
+      if (evt.event == SseEventType.albumUpdated ||
+          evt.event == SseEventType.mediaDeleted ||
+          evt.event == SseEventType.scanCompleted) {
+        _sseReloadTimer?.cancel();
+        _sseReloadTimer = Timer(
+          const Duration(milliseconds: 350),
+          () {
+            if (mounted) _load(silent: true);
+          },
+        );
+      }
+    });
+    final spaceState = ref.read(spaceProvider);
+    final initialSpaceId = spaceState.activeSpace?.id;
+    if (initialSpaceId != null) {
+      _lastSpaceId = initialSpaceId;
+      _initialLoadDispatched = true;
+      Future.microtask(() => _load());
+    } else if (!spaceState.loading) {
+      _initialLoadDispatched = true;
+      Future.microtask(() => _load());
+    }
   }
 
   @override
   void dispose() {
+    _sseSub?.cancel();
+    _sseReloadTimer?.cancel();
     _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _load({bool append = false}) async {
+  Future<void> _load({bool append = false, bool silent = false}) async {
+    final int seq;
     if (append) {
       if (_loadingMore || !_hasNext) return;
+      seq = _loadSeq;
       setState(() => _loadingMore = true);
     } else {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
+      seq = ++_loadSeq;
+      if (!silent || _albums.isEmpty) {
+        setState(() {
+          _loading = true;
+          _error = null;
+        });
+      }
     }
 
     final nextPage = append ? _page + 1 : 1;
@@ -62,7 +104,9 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
         _sortBy == AlbumSortBy.name ? SortOrder.asc : SortOrder.desc;
 
     try {
-      final res = await ref.read(apiClientProvider).listAlbums(
+      final api = ref.read(apiClientProvider);
+      await api.ensureFreshSession();
+      final res = await api.listAlbums(
             type: _selectedType,
             page: nextPage,
             limit: 48,
@@ -70,7 +114,7 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
             sortBy: _sortBy,
             sortOrder: sortOrder,
           );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         if (append) {
           final seen = _albums.map((a) => a.id).toSet();
@@ -88,7 +132,7 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _loading = false;
         _loadingMore = false;
@@ -165,9 +209,21 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final api = ref.read(apiClientProvider);
-    final activeSpace = ref.watch(spaceProvider).activeSpace;
+    final spaceState = ref.watch(spaceProvider);
+    final activeSpace = spaceState.activeSpace;
     if (activeSpace != null && activeSpace.id != _lastSpaceId) {
       _lastSpaceId = activeSpace.id;
+      _initialLoadDispatched = true;
+      _albums = const [];
+      _counts = const AlbumTabCounts();
+      _page = 1;
+      _hasNext = false;
+      _error = null;
+      _loading = true;
+      _searchCtrl.clear();
+      Future.microtask(() => _load());
+    } else if (!_initialLoadDispatched && !spaceState.loading) {
+      _initialLoadDispatched = true;
       Future.microtask(() => _load());
     }
     final canMutate =

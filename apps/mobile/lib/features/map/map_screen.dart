@@ -346,6 +346,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                           cluster.coverMediaId,
                                           size: 'small',
                                         ),
+                                        cacheKey: api.buildThumbnailCacheKey(
+                                          cluster.coverMediaId,
+                                          size: 'small',
+                                        ),
+                                        httpHeaders: api.authHeaders,
+                                        memCacheWidth: 160,
                                         fit: BoxFit.cover,
                                       ),
                                     ),

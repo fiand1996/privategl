@@ -170,6 +170,12 @@ class AuthNotifier extends Notifier<AuthState> {
     await _finishTokenLogin(storage, api, outcome);
   }
 
+  Future<void> completeOidcLogin(LoginOutcome outcome) async {
+    final storage = ref.read(secureStorageProvider);
+    final api = ref.read(apiClientProvider);
+    await _finishTokenLogin(storage, api, outcome);
+  }
+
   Future<void> _finishTokenLogin(
     dynamic storage,
     PrivateGlApiClient api,
@@ -221,6 +227,10 @@ class AuthNotifier extends Notifier<AuthState> {
       phase: AuthPhase.needsServer,
       deviceId: state.deviceId,
     );
+  }
+
+  void updateCurrentUser(AuthUser user) {
+    state = state.copyWith(user: user);
   }
 
   Future<void> logout() async {

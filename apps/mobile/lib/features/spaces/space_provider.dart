@@ -82,10 +82,11 @@ class SpaceNotifier extends Notifier<SpaceState> {
   }
 
   Future<void> selectSpace(SpaceRecord space) async {
+    if (state.activeSpace?.id == space.id) return;
     final api = ref.read(apiClientProvider);
     final storage = ref.read(secureStorageProvider);
     api.setActiveSpaceId(space.id);
-    await storage.saveActiveSpaceId(space.id);
     state = state.copyWith(activeSpace: space);
+    await storage.saveActiveSpaceId(space.id);
   }
 }

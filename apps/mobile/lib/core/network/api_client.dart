@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../models/album_models.dart';
@@ -24,12 +26,13 @@ class PrivateGlApiClient {
   }) {
     _dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 45),
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 60),
         sendTimeout: const Duration(minutes: 5),
         headers: {
           'Content-Type': 'application/json',
           'X-Client-Type': 'mobile',
+          'User-Agent': _buildUserAgent(),
         },
       ),
     );
@@ -57,6 +60,8 @@ class PrivateGlApiClient {
   bool get hasAuth =>
       (_accessToken != null && _accessToken!.isNotEmpty) ||
       (_apiKey != null && _apiKey!.isNotEmpty);
+  bool get supportsSse =>
+      _serverUrl != null && _serverUrl!.isNotEmpty && hasAuth;
 
   void configure({
     String? serverUrl,
@@ -76,6 +81,12 @@ class PrivateGlApiClient {
     _activeSpaceId = spaceId;
   }
 
+  static String _buildUserAgent() {
+    if (Platform.isAndroid) return 'PrivateGL-Mobile/1.0 (Android)';
+    if (Platform.isIOS) return 'PrivateGL-Mobile/1.0 (iOS)';
+    return 'PrivateGL-Mobile/1.0 (${Platform.operatingSystem})';
+  }
+
   static String normalizeServerUrl(String raw) {
     var trimmed = raw.trim();
     while (trimmed.endsWith('/')) {
@@ -88,7 +99,7 @@ class PrivateGlApiClient {
   }
 
   String get _apiBase {
-    final base = _serverUrl;
+    final base = serverUrl;
     if (base == null || base.isEmpty) {
       throw const ApiException(
         code: 'NO_SERVER',
@@ -152,7 +163,68 @@ class PrivateGlApiClient {
         .toString();
   }
 
-  String buildPersonAvatarUrl(String personId, {String? cacheKey}) {
+  String buildThumbnailCacheKey(
+    String mediaId, {
+    String size = 'medium',
+    String? cacheKey,
+  }) =>
+      'thumb:${_activeSpaceId ?? ''}:$mediaId:$size:${cacheKey ?? ''}';
+
+  String buildFileCacheKey(
+    String mediaId, {
+    String? cacheKey,
+    int? maxWidth,
+  }) =>
+      'file:${_activeSpaceId ?? ''}:$mediaId:${maxWidth ?? 'orig'}:${cacheKey ?? ''}';
+
+  String buildPersonAvatarCacheKey(String personId, {String? cacheKey}) =>
+      'avatar:${_activeSpaceId ?? ''}:$personId:${cacheKey ?? ''}';
+
+  String buildFaceCropCacheKey(String faceId) =>
+      'face_crop:${_activeSpaceId ?? ''}:$faceId';
+
+  static bool _isAuthBypassPath(String path) =>
+      path.contains('/auth/login') ||
+      path.contains('/auth/2fa/verify') ||
+      path.contains('/auth/refresh') ||
+      path.contains('/auth/logout') ||
+      path.contains('/health');
+
+  static bool _isTokenExpiredOrExpiring(
+    String? token, {
+    Duration leeway = const Duration(seconds: 60),
+  }) {
+    if (token == null || token.isEmpty) return false;
+    final parts = token.split('.');
+    if (parts.length != 3) return false;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final payloadJson = utf8.decode(base64Url.decode(normalized));
+      final payload = jsonDecode(payloadJson);
+      if (payload is! Map<String, dynamic>) return false;
+      final exp = payload['exp'];
+      if (exp is! num) return false;
+      final expiryMs = (exp * 1000).round();
+      final cutoffMs = DateTime.now().add(leeway).millisecondsSinceEpoch;
+      return expiryMs <= cutoffMs;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Proactively refreshes an expired or soon-to-expire JWT so image loaders
+  /// (CachedNetworkImage, VideoPlayer, WebView) receive a valid token without 401s.
+  Future<void> ensureFreshSession() async {
+    if (_serverUrl == null || _serverUrl!.isEmpty) return;
+    if ((_apiKey == null || _apiKey!.isEmpty) &&
+        _refreshToken != null &&
+        _refreshToken!.isNotEmpty &&
+        _isTokenExpiredOrExpiring(_accessToken)) {
+      await _refreshAccessToken();
+    }
+  }
+
+  String _buildSpaceAuthAssetUrl(String endpointPath, {String? cacheKey}) {
     final params = <String, String>{};
     if (cacheKey != null && cacheKey.isNotEmpty) params['v'] = cacheKey;
     if (_activeSpaceId != null && _activeSpaceId!.isNotEmpty) {
@@ -163,15 +235,24 @@ class PrivateGlApiClient {
     } else if (_accessToken != null && _accessToken!.isNotEmpty) {
       params['token'] = _accessToken!;
     }
-    return Uri.parse('$_apiBase/people/$personId/avatar')
+    return Uri.parse('$_apiBase$endpointPath')
         .replace(queryParameters: params)
         .toString();
   }
+
+  String buildPersonAvatarUrl(String personId, {String? cacheKey}) =>
+      _buildSpaceAuthAssetUrl('/people/$personId/avatar', cacheKey: cacheKey);
+
+  String buildFaceCropUrl(String faceId) =>
+      _buildSpaceAuthAssetUrl('/people/faces/$faceId/crop');
 
   Future<void> _handleRequest(
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
+    if (!_isAuthBypassPath(options.path)) {
+      await ensureFreshSession();
+    }
     options.headers['X-Client-Type'] = 'mobile';
     if (!options.uri.isAbsolute && _serverUrl != null) {
       options.baseUrl = _apiBase;
@@ -194,11 +275,7 @@ class PrivateGlApiClient {
     final status = err.response?.statusCode;
     final path = err.requestOptions.path;
     final alreadyRetried = err.requestOptions.extra['_retried'] == true;
-    final skipRefresh = path.contains('/auth/login') ||
-        path.contains('/auth/2fa/verify') ||
-        path.contains('/auth/refresh') ||
-        path.contains('/auth/logout') ||
-        path.contains('/health');
+    final skipRefresh = _isAuthBypassPath(path);
 
     if (status == 401 &&
         !alreadyRetried &&
@@ -391,12 +468,42 @@ class PrivateGlApiClient {
 
   // ---- Endpoints ----
 
+  Future<Stream<String>> openSseLines(CancelToken cancelToken) async {
+    await ensureFreshSession();
+    final query = <String, dynamic>{};
+    if (_accessToken != null && _accessToken!.isNotEmpty) {
+      query['token'] = _accessToken!;
+    } else if (_apiKey != null && _apiKey!.isNotEmpty) {
+      query['api_key'] = _apiKey!;
+    }
+
+    final res = await _dio.get<ResponseBody>(
+      '$_apiBase/events',
+      queryParameters: query.isEmpty ? null : query,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.stream,
+        receiveTimeout: Duration.zero,
+        headers: const {
+          'Accept': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+        },
+      ),
+    );
+    final body = res.data;
+    if (body == null) return const Stream<String>.empty();
+    return body.stream
+        .cast<List<int>>()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+  }
+
   Future<HealthCheckStatus> checkHealth(String rawServerUrl) async {
     final normalized = normalizeServerUrl(rawServerUrl);
     final probeDio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 8),
-        receiveTimeout: const Duration(seconds: 8),
+        connectTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 12),
       ),
     );
     try {
@@ -431,9 +538,53 @@ class PrivateGlApiClient {
     return LoginOutcome.fromJson(data);
   }
 
+  Future<OidcPublicConfig> getOidcPublicConfig() async {
+    final data = await _get<Map<String, dynamic>>('/auth/oidc/config');
+    return OidcPublicConfig.fromJson(data);
+  }
+
+  String buildOidcMobileLoginUrl() {
+    final base = _serverUrl ?? '';
+    return '$base/api/v1/auth/oidc/login?client=mobile';
+  }
+
   Future<AuthUser> getMe() async {
     final data = await _get<Map<String, dynamic>>('/auth/me');
     return AuthUser.fromJson(data);
+  }
+
+  Future<AuthUser> updateProfile({
+    String? username,
+    String? email,
+    String? currentPassword,
+    String? newPassword,
+    AppearanceSettingsModel? appearance,
+  }) async {
+    final body = <String, dynamic>{};
+    if (username != null) body['username'] = username;
+    if (email != null) body['email'] = email;
+    if (currentPassword != null) body['currentPassword'] = currentPassword;
+    if (newPassword != null) body['newPassword'] = newPassword;
+    if (appearance != null) body['appearance'] = appearance.toJson();
+
+    final data = await _patch<Map<String, dynamic>>('/auth/profile', data: body);
+    return AuthUser.fromJson(data);
+  }
+
+  Future<List<UserSessionRecord>> listSessions() async {
+    final data = await _get<List<dynamic>>('/auth/sessions');
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(UserSessionRecord.fromJson)
+        .toList();
+  }
+
+  Future<void> revokeSession(String sessionId) async {
+    await _delete<Map<String, dynamic>>('/auth/sessions/$sessionId');
+  }
+
+  Future<void> revokeOtherSessions() async {
+    await _delete<Map<String, dynamic>>('/auth/sessions');
   }
 
   Future<void> logout() async {
@@ -456,6 +607,7 @@ class PrivateGlApiClient {
     required String name,
     String? description,
     SpaceMlPreset mlPreset = SpaceMlPreset.photography,
+    SpaceMlConfig? mlConfig,
   }) async {
     final data = await _post<Map<String, dynamic>>(
       '/spaces',
@@ -464,6 +616,7 @@ class PrivateGlApiClient {
         if (description != null && description.trim().isNotEmpty)
           'description': description.trim(),
         'mlPreset': mlPreset.value,
+        if (mlConfig != null) 'mlConfig': mlConfig.toJson(),
       },
     );
     return SpaceRecord.fromJson(data);
@@ -475,12 +628,14 @@ class PrivateGlApiClient {
     String? description,
     bool? isDefault,
     SpaceMlPreset? mlPreset,
+    SpaceMlConfig? mlConfig,
   }) async {
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name;
     if (description != null) body['description'] = description;
     if (isDefault != null) body['isDefault'] = isDefault;
     if (mlPreset != null) body['mlPreset'] = mlPreset.value;
+    if (mlConfig != null) body['mlConfig'] = mlConfig.toJson();
     final data = await _patch<Map<String, dynamic>>('/spaces/$id', data: body);
     return SpaceRecord.fromJson(data);
   }
@@ -629,9 +784,17 @@ class PrivateGlApiClient {
     return MediaLocationFilterOptionsResponse.fromJson(data);
   }
 
-  Future<MlEngineStatusResponse> getMlStatus() async {
-    final data = await _get<Map<String, dynamic>>('/ml/status');
+  Future<MlEngineStatusResponse> getMlStatus({bool refresh = false}) async {
+    final data = await _get<Map<String, dynamic>>(
+      '/ml/status',
+      query: refresh ? const {'refresh': '1'} : null,
+    );
     return MlEngineStatusResponse.fromJson(data);
+  }
+
+  Future<int> triggerMlIndex() async {
+    final data = await _post<Map<String, dynamic>>('/ml/index');
+    return (data['queuedCount'] as num?)?.toInt() ?? 0;
   }
 
   Future<MapClustersResponse> getMapClusters({
@@ -825,6 +988,132 @@ class PrivateGlApiClient {
     return PersonSummaryRecord.fromJson(data);
   }
 
+  Future<PersonSummaryRecord> updatePerson(
+    String id, {
+    String? name,
+  }) async {
+    final data = await _patch<Map<String, dynamic>>(
+      '/people/$id',
+      data: {
+        if (name != null) 'name': name.trim(),
+      },
+    );
+    return PersonSummaryRecord.fromJson(data);
+  }
+
+  Future<PersonSummaryRecord> mergePeople({
+    required List<String> sourcePersonIds,
+    required String targetPersonId,
+  }) async {
+    final data = await _post<Map<String, dynamic>>(
+      '/people/merge',
+      data: {
+        'sourcePersonIds': sourcePersonIds,
+        'targetPersonId': targetPersonId,
+      },
+    );
+    return PersonSummaryRecord.fromJson(data);
+  }
+
+  Future<UnassignedFacesPage> listUnassignedFaces({
+    int page = 1,
+    int limit = 60,
+  }) async {
+    final data = await _get<Map<String, dynamic>>(
+      '/people/unassigned',
+      query: {'page': page, 'limit': limit},
+    );
+    final pagination = data['pagination'] as Map<String, dynamic>? ?? const {};
+    final items = (data['items'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(UnassignedFaceRecord.fromJson)
+        .toList();
+    return UnassignedFacesPage(
+      items: items,
+      total: (pagination['total'] as num?)?.toInt() ?? items.length,
+      hasNext: pagination['hasNext'] as bool? ?? false,
+    );
+  }
+
+  Future<void> assignExistingFace(
+    String faceId, {
+    String? personId,
+    String? newPersonName,
+  }) async {
+    await _post<dynamic>(
+      '/people/faces/$faceId/assign',
+      data: {
+        'personId': ?personId,
+        if (newPersonName != null && newPersonName.trim().isNotEmpty)
+          'newPersonName': newPersonName.trim(),
+      },
+    );
+  }
+
+  Future<DuplicatesResponse> getDuplicates() async {
+    final data = await _get<Map<String, dynamic>>('/explore/duplicates');
+    return DuplicatesResponse.fromJson(data);
+  }
+
+  Future<NearDuplicatesResponse> getNearDuplicates() async {
+    final data = await _get<Map<String, dynamic>>('/explore/near-duplicates');
+    return NearDuplicatesResponse.fromJson(data);
+  }
+
+  Future<BackfillHashesResult> backfillDuplicateHashes() async {
+    final data =
+        await _post<Map<String, dynamic>>('/explore/duplicates/backfill-hashes');
+    return BackfillHashesResult.fromJson(data);
+  }
+
+  static const _mediaSaveChannel =
+      MethodChannel('dev.privategl.mobile/media_save');
+
+  Future<String> saveMediaToPublicFolder(
+    String mediaId, {
+    required String filename,
+    required String mimeType,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final safeName = p.basename(filename).replaceAll(RegExp(r'[^\w.\-()]'), '_');
+    if (Platform.isAndroid) {
+      final tempFile = await downloadMediaFile(
+        mediaId,
+        filename: safeName,
+        saveToDownloads: false,
+        onProgress: onProgress,
+      );
+      try {
+        final savedLocation =
+            await _mediaSaveChannel.invokeMethod<String>(
+          'saveToPublicGallery',
+          {
+            'filePath': tempFile.path,
+            'fileName': safeName,
+            'mimeType': mimeType,
+          },
+        );
+        return savedLocation ?? 'Pictures/PrivateGL/$safeName';
+      } finally {
+        try {
+          if (await tempFile.exists()) {
+            await tempFile.delete();
+          }
+        } catch (_) {
+          // Best-effort temp cleanup
+        }
+      }
+    }
+
+    final saved = await downloadMediaFile(
+      mediaId,
+      filename: safeName,
+      saveToDownloads: true,
+      onProgress: onProgress,
+    );
+    return saved.path;
+  }
+
   Future<File> downloadMediaFile(
     String mediaId, {
     required String filename,
@@ -866,14 +1155,15 @@ class PrivateGlApiClient {
     final targetPath = p.join(baseDir.path, finalName);
 
     try {
-      final res = await _dio.post<List<int>>(
+      final res = await _dio.post<ResponseBody>(
         '$_apiBase/photos/download-zip',
         data: {
           'ids': ids,
           'filename': finalName,
         },
         options: Options(
-          responseType: ResponseType.bytes,
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(minutes: 10),
           headers: {
             ...authHeaders,
             'X-Client-Type': 'mobile',
@@ -881,15 +1171,32 @@ class PrivateGlApiClient {
         ),
         onReceiveProgress: onProgress,
       );
-      final bytes = res.data;
-      if (bytes == null || bytes.isEmpty) {
+      final stream = res.data?.stream;
+      if (stream == null) {
         throw const ApiException(
           code: 'EMPTY_ZIP',
           message: 'Downloaded ZIP archive is empty',
         );
       }
       final file = File(targetPath);
-      await file.writeAsBytes(bytes, flush: true);
+      final sink = file.openWrite();
+      var totalBytes = 0;
+      try {
+        await for (final chunk in stream) {
+          totalBytes += chunk.length;
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      if (totalBytes == 0) {
+        await file.delete().catchError((_) => file);
+        throw const ApiException(
+          code: 'EMPTY_ZIP',
+          message: 'Downloaded ZIP archive is empty',
+        );
+      }
       return file;
     } on DioException catch (e) {
       throw _mapDioError(e);

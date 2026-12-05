@@ -78,7 +78,7 @@ class LocalDatabase {
   Future<Database> get database async {
     if (_db != null) return _db!;
     final dir = await getApplicationSupportDirectory();
-    final dbPath = p.join(dir.path, 'privategl_mobile.db');
+    final dbPath = p.join(dir.path, 'privategl.db');
     _db = await openDatabase(
       dbPath,
       version: 1,
