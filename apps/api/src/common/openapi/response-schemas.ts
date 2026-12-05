@@ -33,7 +33,6 @@ export const HealthCheckResultSchema = z.object({
   version: z.string(),
   apiVersion: z.number().optional(),
   minMobileVersion: z.string().optional(),
-  recommendedMobileVersion: z.string().optional(),
   uptime: z.object({
     seconds: z.number(),
     formatted: z.string(),

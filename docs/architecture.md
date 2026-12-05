@@ -51,7 +51,7 @@ PrivateGL separates the React SPA (`apps/web`), the Express 5 API & BullMQ worke
 ### 1. Multi-Space Isolation & Auth (`spaces`, `auth`, `api-keys`)
 
 - Every user belongs to one or more isolated **Spaces** with `VIEWER`, `EDITOR`, or `OWNER` roles enforced via `requireSpaceRole(...)` (`X-Space-Id` header or `?space_id`).
-- Protected `/api/v1/*` endpoints accept JWT (`Authorization: Bearer`), SHA-256 hashed API keys (`X-API-Key` / `?api_key=`), or `?token=` query tokens for media `<img>`/`<video>`/`EventSource` streams. Native mobile clients send `X-Client-Type: mobile` on auth endpoints to exchange `refreshToken` in JSON instead of cookies, authenticate OIDC SSO via `/api/v1/auth/oidc/login?client=mobile` (returning credentials to the embedded WebView via `auth-http.helper.ts` + `mobile-oidc-result.html`), and evaluate two-way client compatibility via `GET /api/v1/health` (`apiVersion`, `minMobileVersion`, `recommendedMobileVersion`).
+- Protected `/api/v1/*` endpoints accept JWT (`Authorization: Bearer`), SHA-256 hashed API keys (`X-API-Key` / `?api_key=`), or `?token=` query tokens for media `<img>`/`<video>`/`EventSource` streams. Native mobile clients send `X-Client-Type: mobile` on auth endpoints to exchange `refreshToken` in JSON instead of cookies, authenticate OIDC SSO via `/api/v1/auth/oidc/login?client=mobile` (returning credentials to the embedded WebView via `auth-http.helper.ts` + `mobile-oidc-result.html`), and evaluate two-way client compatibility via `GET /api/v1/health` (`apiVersion`, `minMobileVersion`).
 
 ### 2. Database, Cursor Pagination & FTS5 (`common/db`, `photo.service.ts`, `search-index.service.ts`)
 

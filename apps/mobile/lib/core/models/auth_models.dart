@@ -245,7 +245,6 @@ class OidcPublicConfig {
 
 enum CompatibilityLevel {
   compatible,
-  mobileUpdateRecommended,
   mobileUpdateRequired,
   serverTooOld,
   unknown,
@@ -295,14 +294,12 @@ class HealthCheckStatus {
     required this.version,
     this.apiVersion = 1,
     this.minMobileVersion,
-    this.recommendedMobileVersion,
   });
 
   final String status;
   final String version;
   final int apiVersion;
   final String? minMobileVersion;
-  final String? recommendedMobileVersion;
 
   factory HealthCheckStatus.fromJson(Map<String, dynamic> json) {
     return HealthCheckStatus(
@@ -310,7 +307,6 @@ class HealthCheckStatus {
       version: json['version'] as String? ?? '0.0.0',
       apiVersion: (json['apiVersion'] as num?)?.toInt() ?? 1,
       minMobileVersion: json['minMobileVersion'] as String?,
-      recommendedMobileVersion: json['recommendedMobileVersion'] as String?,
     );
   }
 }

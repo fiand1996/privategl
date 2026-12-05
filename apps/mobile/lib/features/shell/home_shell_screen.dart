@@ -612,16 +612,6 @@ class _VersionNoticeBanner extends StatelessWidget {
             'Server v${normalizeSemverString(serverVer ?? '0.0.0')} is older than v$kMinSupportedServerVersion+. Some features may be limited.';
         canDismiss = true;
         showUpdateAction = false;
-      case CompatibilityLevel.mobileUpdateRecommended:
-        tone = p.info;
-        icon = Icons.upgrade_rounded;
-        title = latestVer != null
-            ? 'Mobile update available (v$latestVer)'
-            : 'Mobile update recommended';
-        detail =
-            'Server recommends v${normalizeSemverString(serverHealth?.recommendedMobileVersion ?? latestVer ?? '')}+.';
-        canDismiss = true;
-        showUpdateAction = true;
       case CompatibilityLevel.compatible:
       case CompatibilityLevel.unknown:
         tone = p.info;

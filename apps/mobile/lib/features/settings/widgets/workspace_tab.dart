@@ -32,10 +32,6 @@ class WorkspaceTab extends ConsumerWidget {
           label: 'Compatible',
           color: p.success,
         ),
-      CompatibilityLevel.mobileUpdateRecommended => (
-          label: 'Update advised',
-          color: p.info,
-        ),
       CompatibilityLevel.mobileUpdateRequired => (
           label: 'Update required',
           color: p.danger,

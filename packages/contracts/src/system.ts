@@ -20,7 +20,6 @@ export interface HealthCheckResult {
   version: string;
   apiVersion?: number;
   minMobileVersion?: string;
-  recommendedMobileVersion?: string;
   uptime: {
     seconds: number;
     formatted: string;
