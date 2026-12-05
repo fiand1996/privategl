@@ -120,7 +120,7 @@ Every backend feature in `apps/api/src/features/<feature>/` follows:
 
 - Import `package:material_ui/material_ui.dart` (avoid deprecated `package:flutter/material.dart`) and use semantic tokens via `context.palette` (`AppPalette` in `lib/core/theme/app_tokens.dart`, using `AppPalette.foregroundForAccent(...)` for text/icons on accent/status fills) instead of raw ad-hoc hex colors (except genuine dark scrims on media/lightbox overlays).
 - Match Web pagination/Space rules (`totalItems >= 0` cursor guard, Space-scoped headers, role-gated destructive/mutation UI) and guard against horizontal overflow (ellipsis on titles, `isExpanded: true` on `DropdownButtonFormField`). Save original media to public Android `Pictures/PrivateGL` / `Movies/PrivateGL` via the `MediaStore` method channel in `MainActivity.kt` instead of app-private storage.
-- Keep `apps/mobile` excluded from `.dockerignore` and `.github/workflows/ci.yml` unless explicitly adding a mobile CI pipeline, and never commit keystores, `.jks`, `key.properties`, or local `.env` files.
+- Keep `apps/mobile` excluded from `.dockerignore` and `ci-app.yml` (mobile uses dedicated `ci-mobile.yml` / `publish-mobile.yml` workflows), and never commit keystores, `.jks`, `key.properties`, or local `.env` files.
 
 ---
 

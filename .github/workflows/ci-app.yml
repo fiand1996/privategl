@@ -1,32 +1,34 @@
-name: CI
+name: CI (App — Web, API & Contracts)
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-app-${{ github.ref }}
   cancel-in-progress: true
 
 on:
   push:
-    branches: ["dev", "main"]
+    branches: ["dev"]
     paths:
-      - "apps/**"
-      - "!apps/mobile/**"
+      - "apps/api/**"
+      - "apps/web/**"
       - "packages/**"
       - "turbo.json"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
-      - ".github/workflows/ci.yml"
+      - "Dockerfile"
+      - ".github/workflows/ci-app.yml"
   pull_request:
     branches: ["main"]
     paths:
-      - "apps/**"
-      - "!apps/mobile/**"
+      - "apps/api/**"
+      - "apps/web/**"
       - "packages/**"
       - "turbo.json"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
-      - ".github/workflows/ci.yml"
+      - "Dockerfile"
+      - ".github/workflows/ci-app.yml"
   workflow_dispatch:
 
 jobs:
@@ -35,7 +37,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
@@ -59,18 +61,3 @@ jobs:
 
       - name: Run build (types & bundle)
         run: pnpm build
-
-  ml-service-check:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-
-      - name: Syntax check ML service modules
-        run: python -m py_compile apps/ml/app/*.py
