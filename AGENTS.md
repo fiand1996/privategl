@@ -16,7 +16,7 @@ Source of truth for AI agents and contributors working on **PrivateGL**.
   - `src/context/`: `AuthContext.tsx` (JWT + cached-user resilience), `SpaceContext.tsx` (active Space selection), `AssistantDrawerContext.tsx` (global Assistant drawer + Ask AI handoff).
   - `src/features/`: `auth`, `photos`, `explore`, `map`, `search`, `albums`, `folders`, `spaces`, `libraries`, `assistant`, `admin`, `dashboard`, `users`, `api-keys`, `settings`.
 - **Optional ML Service (`apps/ml`)**: Python `FastAPI` + PyTorch SigLIP (`google/siglip-base-patch16-256-multilingual`) + ONNX Runtime GPU (`InsightFace buffalo_l`, `RapidOCR` PP-OCRv4, `SmilingWolf/wd-vit-tagger-v3`). Designed to run locally or on a dedicated Windows/Linux GPU host over HTTP.
-- **Mobile Client (`apps/mobile`)**: Standalone Flutter Android/iOS client (isolated from `pnpm` workspaces, Docker app/ML contexts, and Node CI). Uses `material_ui`, `flutter_riverpod`, `go_router`, `dio`, `flutter_secure_storage`, and `sqflite` (`privategl_mobile.db` upload queue), organized into `lib/core/`, `lib/common/widgets/`, and `lib/features/` (`server_setup`, `auth`, `spaces`, `timeline`, `explore`, `map`, `albums`, `folders`, `search`, `lightbox`, `collections`, `libraries`, `settings`, `upload`). See `apps/mobile/plan.md`.
+- **Mobile Client (`apps/mobile`)**: Standalone Flutter Android/iOS client (isolated from `pnpm` workspaces, Docker app/ML contexts, and Node CI). Uses `material_ui`, `flutter_riverpod`, `go_router`, `dio`, `flutter_secure_storage`, and `sqflite` (`privategl_mobile.db` upload queue), organized into `lib/core/`, `lib/common/widgets/`, and `lib/features/` (`server_setup`, `auth`, `shell`, `spaces`, `timeline`, `explore`, `map`, `albums`, `folders`, `search`, `lightbox`, `collections`, `libraries`, `settings`, `upload`). See `apps/mobile/plan.md`.
 - **Shared Contracts (`packages/contracts`)**: Zod types, TypeScript enums/tuples, and DTOs shared between API and Web. Rebuild contracts (`pnpm --filter @repo/contracts build`) whenever modifying shared types.
 
 ---
@@ -27,7 +27,7 @@ Source of truth for AI agents and contributors working on **PrivateGL**.
 
 Every backend feature in `apps/api/src/features/<feature>/` follows:
 
-- `*.dto.ts` (Zod validation + types), `*.schema.ts` (Drizzle tables), `*.service.ts` (business logic & DB queries), `*.controller.ts` (pure HTTP req/res handlers), `*.router.ts` (Express routes), `*.openapi.ts` (OpenAPI 3.1 route metadata), and optional `workers/*.worker.ts` (BullMQ processors).
+- `*.dto.ts` (Zod validation + types), `*.schema.ts` (Drizzle tables), `*.service.ts` (business logic & DB queries), `*.controller.ts` (pure HTTP req/res handlers — keep helper functions and `.html` templates in `helper/` rather than inline in controllers), `*.router.ts` (Express routes), `*.openapi.ts` (OpenAPI 3.1 route metadata), and optional `workers/*.worker.ts` (BullMQ processors).
 - Export every new Drizzle table file from `apps/api/src/common/db/schema.ts`, register routers under `apiRouter` in `apps/api/src/app.ts`, and include `*.openapi.ts` routes in `apps/api/src/common/openapi/spec.ts` (served offline at `/api/docs` and `/api/openapi.json` when `ENABLE_SWAGGER` is enabled — `true` in dev, `false` by default in `production`).
 
 ### 2. Multi-Space Isolation & Role Enforcement
@@ -77,7 +77,7 @@ Every backend feature in `apps/api/src/features/<feature>/` follows:
 ### 7. Dual Auth & Frontend Session Persistence
 
 - Protected `/api/v1/*` routes use `requireAuthOrApiKey` (`Authorization: Bearer <jwt>`, `X-API-Key` / `?api_key=`, or `?token=` for `<img>`/`<video>`/`EventSource`). API keys store only SHA-256 hashes (`keyHash`).
-- **Mobile Refresh Tokens (`X-Client-Type: mobile`)**: Native clients send `X-Client-Type: mobile` on `/auth/login`, `/auth/2fa/verify-login`, `/auth/register`, and `/auth/refresh` to receive/send `refreshToken` in JSON instead of HttpOnly cookies (also accepted on `/auth/logout`).
+- **Mobile Refresh Tokens & OIDC Bridge (`X-Client-Type: mobile`)**: Native clients send `X-Client-Type: mobile` on `/auth/login`, `/auth/2fa/verify-login`, `/auth/register`, and `/auth/refresh` to receive/send `refreshToken` in JSON instead of HttpOnly cookies (also accepted on `/auth/logout`), and start mobile OIDC SSO via `/auth/oidc/login?client=mobile` (returning credentials to WebView via `auth-http.helper.ts` + `mobile-oidc-result.html`).
 - **Session Preservation**: `AuthContext` caches `app_auth_user` in `localStorage` and retries transient `auth.me()` errors. Only log out on explicit `401`/`403` or expired JWT.
 
 ### 8. SSE & Logging
@@ -118,8 +118,8 @@ Every backend feature in `apps/api/src/features/<feature>/` follows:
 
 ### 3. Mobile Client (`apps/mobile`) Rules
 
-- Import `package:material_ui/material_ui.dart` (avoid deprecated `package:flutter/material.dart`) and use semantic tokens via `context.palette` (`AppPalette` in `lib/core/theme/app_tokens.dart`) instead of raw ad-hoc hex colors (except genuine dark scrims on media/lightbox overlays).
-- Match Web pagination/Space rules (`totalItems >= 0` cursor guard, Space-scoped headers, role-gated destructive/mutation UI) and guard against horizontal overflow (ellipsis on titles, `isExpanded: true` on `DropdownButtonFormField`).
+- Import `package:material_ui/material_ui.dart` (avoid deprecated `package:flutter/material.dart`) and use semantic tokens via `context.palette` (`AppPalette` in `lib/core/theme/app_tokens.dart`, using `AppPalette.foregroundForAccent(...)` for text/icons on accent/status fills) instead of raw ad-hoc hex colors (except genuine dark scrims on media/lightbox overlays).
+- Match Web pagination/Space rules (`totalItems >= 0` cursor guard, Space-scoped headers, role-gated destructive/mutation UI) and guard against horizontal overflow (ellipsis on titles, `isExpanded: true` on `DropdownButtonFormField`). Save original media to public Android `Pictures/PrivateGL` / `Movies/PrivateGL` via the `MediaStore` method channel in `MainActivity.kt` instead of app-private storage.
 - Keep `apps/mobile` excluded from `.dockerignore` and `.github/workflows/ci.yml` unless explicitly adding a mobile CI pipeline, and never commit keystores, `.jks`, `key.properties`, or local `.env` files.
 
 ---
