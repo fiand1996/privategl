@@ -62,8 +62,6 @@ class AppVersionState {
         return true;
       case CompatibilityLevel.serverTooOld:
         return !bannerDismissed;
-      case CompatibilityLevel.mobileUpdateRecommended:
-        return !bannerDismissed && !isReleaseDismissed;
       case CompatibilityLevel.compatible:
       case CompatibilityLevel.unknown:
         return hasMobileUpdate && !bannerDismissed && !isReleaseDismissed;

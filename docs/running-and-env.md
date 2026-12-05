@@ -26,8 +26,6 @@ This guide covers environment variables, local development setup, Docker deploym
 | `ML_WORKER_CONCURRENCY` | `2`                           | BullMQ ML worker concurrency (`1`–`8`).                                                                                    |
 | `ML_BATCH_DELAY_MS`        | `0`                           | Optional cooldown delay (`0`–`10000` ms) between ML batches.                                                               |
 | `ML_BATCH_SCALE`           | `1`                           | Multiplier (`0.25`–`2`) for ML job batch sizes.                                                                            |
-| `MIN_MOBILE_VERSION`         | `1.0.0`                       | Minimum required Mobile client SemVer reported by `GET /api/v1/health`.                                                    |
-| `RECOMMENDED_MOBILE_VERSION` | `1.0.0`                       | Recommended Mobile client SemVer reported by `GET /api/v1/health`.                                                         |
 
 > **Note (AI Image Edit & AI Assistant Providers):** External AI photo editing keys (`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`, `FAL_KEY`, `FAL_IMAGE_MODEL`) are no longer configured via `.env`. Configure both **AI Assistant** and **Image Edit AI** providers (Gemini, fal.ai, OpenAI Images, OpenRouter) directly in the Web UI under **Administration → AI Assistant** and **Administration → Image Edit AI** (stored encrypted in SQLite).
 

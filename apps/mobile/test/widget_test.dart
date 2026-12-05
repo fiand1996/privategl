@@ -530,8 +530,7 @@ class _FakeApiClient extends PrivateGlApiClient {
         status: 'ok',
         version: '0.6.0',
         apiVersion: 1,
-        minMobileVersion: '1.0.0',
-        recommendedMobileVersion: '1.0.0',
+        minMobileVersion: '0.0.0',
       );
 
   @override
@@ -1724,7 +1723,6 @@ void main() {
           status: 'ok',
           version: '0.6.0',
           minMobileVersion: '1.0.0',
-          recommendedMobileVersion: '1.0.0',
         ),
       ),
       CompatibilityLevel.compatible,
@@ -1737,23 +1735,9 @@ void main() {
           status: 'ok',
           version: '0.8.0',
           minMobileVersion: '1.1.0',
-          recommendedMobileVersion: '1.1.0',
         ),
       ),
       CompatibilityLevel.mobileUpdateRequired,
-    );
-
-    expect(
-      evaluateVersionCompatibility(
-        appVersion: '1.0.0',
-        serverHealth: const HealthCheckStatus(
-          status: 'ok',
-          version: '0.7.0',
-          minMobileVersion: '1.0.0',
-          recommendedMobileVersion: '1.0.5',
-        ),
-      ),
-      CompatibilityLevel.mobileUpdateRecommended,
     );
 
     expect(
@@ -1889,7 +1873,6 @@ void main() {
         version: '0.9.0',
         apiVersion: 2,
         minMobileVersion: '2.0.0',
-        recommendedMobileVersion: '2.0.0',
       ),
     );
 

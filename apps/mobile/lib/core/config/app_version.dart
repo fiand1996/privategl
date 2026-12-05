@@ -7,11 +7,11 @@ import '../models/auth_models.dart';
 
 const String kMobileAppVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.0.0',
+  defaultValue: '0.1.0',
 );
 const String kMobileBuildNumber = String.fromEnvironment(
   'APP_BUILD_NUMBER',
-  defaultValue: '1',
+  defaultValue: '100',
 );
 const String kMinSupportedServerVersion = '0.6.0';
 const String kGithubRepo = 'fiand1996/privategl';
@@ -102,13 +102,6 @@ CompatibilityLevel evaluateVersionCompatibility({
   if (isComparableVersion(serverHealth.version) &&
       compareSemver(serverHealth.version, kMinSupportedServerVersion) < 0) {
     return CompatibilityLevel.serverTooOld;
-  }
-
-  final recMobile = serverHealth.recommendedMobileVersion;
-  if (isComparableVersion(recMobile) &&
-      isComparableVersion(appVersion) &&
-      compareSemver(appVersion, recMobile!) < 0) {
-    return CompatibilityLevel.mobileUpdateRecommended;
   }
 
   return CompatibilityLevel.compatible;
