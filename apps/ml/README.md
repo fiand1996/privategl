@@ -68,6 +68,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 Point `ML_SERVICE_URL=http://<host-ip>:8000` (and matching `ML_SHARED_SECRET`) in `apps/api/.env` or Docker environment variables.
 
+> **Monorepo Root Shortcuts** *(optional when running alongside Node/pnpm)*: From the repository root you can also run `pnpm ml:install`, `pnpm ml:pip -- install <pkg>`, `pnpm ml:check`, and `pnpm ml:dev -- --host 0.0.0.0` (automatically resolves `apps/ml/.venv` on Windows, macOS, and Linux).
+
 ---
 
 ## Key Environment Variables

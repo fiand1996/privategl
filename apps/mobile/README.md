@@ -31,6 +31,19 @@ See [plan.md](./plan.md) for the remaining implementation phases (AI Assistant, 
 
 ### Commands
 
+From the **repository root** (no `cd` needed):
+
+```bash
+pnpm mobile:get                  # flutter pub get
+pnpm mobile:pub -- add <package> # flutter pub add <package>
+pnpm mobile:analyze              # flutter analyze
+pnpm mobile:test                 # flutter test
+pnpm mobile:run                  # flutter run
+pnpm mobile:build:apk            # flutter build apk --release --split-per-abi
+```
+
+Or directly inside `apps/mobile`:
+
 ```bash
 cd apps/mobile
 
