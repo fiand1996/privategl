@@ -22,6 +22,7 @@ export function getRedisConnection(): Redis {
       enableReadyCheck: false,
       lazyConnect: true,
       family,
+      ...(CONFIG.NODE_ENV === "test" ? { retryStrategy: () => null } : {}),
     });
 
     redisClient.on("error", (err) => {

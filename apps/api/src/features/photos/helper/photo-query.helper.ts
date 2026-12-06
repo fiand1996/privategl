@@ -2,6 +2,7 @@ import {
   and,
   eq,
   gte,
+  inArray,
   isNotNull,
   isNull,
   lte,
@@ -295,11 +296,18 @@ export function buildFilterConditions(
   }
 
   if (query.folderPath) {
-    let decodedFolderPath = query.folderPath;
-    try {
-      decodedFolderPath = decodeURIComponent(decodedFolderPath);
-    } catch {}
-    conditions.push(eq(mediaItems.directoryPath, decodedFolderPath.normalize("NFC")));
+    const dirCandidates = Array.from(
+      new Set([
+        query.folderPath,
+        query.folderPath.normalize("NFC"),
+        query.folderPath.normalize("NFD"),
+      ])
+    );
+    conditions.push(
+      dirCandidates.length === 1
+        ? eq(mediaItems.directoryPath, dirCandidates[0]!)
+        : inArray(mediaItems.directoryPath, dirCandidates)
+    );
   }
 
   if (query.topic) {

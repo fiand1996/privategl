@@ -44,7 +44,7 @@ export function resolveEditedCopyPath(
   originalFilename: string,
   targetExt: string
 ): { destPath: string; finalFilename: string } {
-  const cleanName = basename(originalFilename).normalize("NFC");
+  const cleanName = basename(originalFilename);
   const origExt = extname(cleanName);
   const rawStem = basename(cleanName, origExt).replace(/_edited(?:_\d+)?$/i, "");
 

@@ -8,6 +8,7 @@
     "prebuild": "pnpm --filter @repo/contracts build",
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=.env dist/src/index.js",
+    "test": "node --import=tsx --test --test-force-exit tests/*.test.ts",
     "db:generate": "node --env-file-if-exists=.env ./node_modules/drizzle-kit/bin.cjs generate",
     "db:migrate": "node --env-file-if-exists=.env ./node_modules/drizzle-kit/bin.cjs migrate",
     "db:studio": "node --env-file-if-exists=.env ./node_modules/drizzle-kit/bin.cjs studio",

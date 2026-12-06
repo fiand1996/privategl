@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { extname, join, relative, basename, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../../common/db/index.js";
 import { libraries } from "../schema/library.schema.js";
 import { mediaItems, NewMediaItemDbRecord } from "../../photos/schema/photo.schema.js";
@@ -173,7 +173,7 @@ export class ScannerService {
 
     const settings = await SettingsService.getSettings();
     const directoriesWithMedia = new Set<string>();
-    const normalizedRootPath = resolve(library.path).normalize("NFC");
+    const rootPath = resolve(library.path);
     const runtime: ScanRuntimeState = {
       lastBroadcastAt: Date.now(),
       lastDbCountSync: 0,
@@ -188,7 +188,7 @@ export class ScannerService {
       log.info(
         {
           libraryId,
-          path: normalizedRootPath,
+          path: rootPath,
           scanType,
           scanConcurrency: runtime.scanConcurrency,
           scanYieldMs: runtime.scanYieldMs,
@@ -197,8 +197,8 @@ export class ScannerService {
       );
 
       await this.scanDirectory(
-        normalizedRootPath,
-        normalizedRootPath,
+        rootPath,
+        rootPath,
         library.spaceId,
         libraryId,
         scanType,
@@ -215,14 +215,14 @@ export class ScannerService {
       const prunedItems = await reconcileDeletedMedia(
         libraryId,
         library.spaceId,
-        normalizedRootPath,
+        rootPath,
         runtime
       );
 
       await syncLibraryDirectoryAlbums(
         libraryId,
         library.spaceId,
-        normalizedRootPath,
+        rootPath,
         directoriesWithMedia
       );
 
@@ -359,7 +359,7 @@ export class ScannerService {
         continue;
       }
 
-      const fullPath = join(dirPath, entry.name).normalize("NFC");
+      const fullPath = join(dirPath, entry.name);
 
       if (entry.isDirectory()) {
         subdirs.push(fullPath);
@@ -398,17 +398,24 @@ export class ScannerService {
           .run();
       }
 
-      // Load all existing items for THIS library + directory in ONE SQLite query
+      // Load all existing items for THIS library + directory (including legacy NFC paths) in ONE SQLite query
+      const dirNfc = dirPath.normalize("NFC");
+      const dirFilter =
+        dirNfc !== dirPath
+          ? inArray(mediaItems.directoryPath, [dirPath, dirNfc])
+          : eq(mediaItems.directoryPath, dirPath);
+
       const existingRows = db
         .select({
           id: mediaItems.id,
+          directoryPath: mediaItems.directoryPath,
           absolutePath: mediaItems.absolutePath,
           fileModifiedAt: mediaItems.fileModifiedAt,
           hasThumbnail: mediaItems.hasThumbnail,
           trashedAt: mediaItems.trashedAt,
         })
         .from(mediaItems)
-        .where(and(eq(mediaItems.libraryId, libraryId), eq(mediaItems.directoryPath, dirPath)))
+        .where(and(eq(mediaItems.libraryId, libraryId), dirFilter))
         .all();
 
       const existingMap = new Map(existingRows.map((row) => [row.id, row]));
@@ -432,10 +439,20 @@ export class ScannerService {
             progress.filesScanned++;
             const relPath = relative(rootPath, file.fullPath);
             const deterministicId = generateDeterministicId(libraryId, relPath);
+            // Fall back to legacy NFC-normalized keys if an older DB stored NFC paths for NFD disk entries
+            const legacyRelNfc = relPath.normalize("NFC");
+            const legacyFullNfc = file.fullPath.normalize("NFC");
+            const preExisting =
+              existingMap.get(deterministicId) ??
+              existingByAbsPath.get(file.fullPath) ??
+              (legacyRelNfc !== relPath
+                ? existingMap.get(generateDeterministicId(libraryId, legacyRelNfc))
+                : undefined) ??
+              (legacyFullNfc !== file.fullPath
+                ? existingByAbsPath.get(legacyFullNfc)
+                : undefined);
             // Mark any directory-listed entry as seen so transient stat errors never prune live files
             runtime.seenMediaIds.add(deterministicId);
-            const preExisting =
-              existingMap.get(deterministicId) ?? existingByAbsPath.get(file.fullPath);
             if (preExisting) {
               runtime.seenMediaIds.add(preExisting.id);
             }
@@ -451,10 +468,16 @@ export class ScannerService {
               // Match moved files cleanly by absolutePath before falling back to deterministic path hash
               const existing = preExisting;
               const mediaId = existing ? existing.id : deterministicId;
+              const hasPathDrift = Boolean(
+                existing &&
+                  (existing.directoryPath !== dirPath || existing.absolutePath !== file.fullPath)
+              );
               const hasModified =
-                !existing || existing.fileModifiedAt.getTime() !== fileStat.mtime.getTime();
+                !existing ||
+                hasPathDrift ||
+                existing.fileModifiedAt.getTime() !== fileStat.mtime.getTime();
 
-              if (hasModified && existing) {
+              if (hasModified && !hasPathDrift && existing) {
                 // Invalidate cached small/medium/large variants before queuing updated media
                 await ThumbnailService.deleteThumbnails(mediaId);
               }
