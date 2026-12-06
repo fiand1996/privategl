@@ -776,7 +776,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         navigateTo(currentIndex + 1);
       } else if (
         (e.key === " " || e.key.toLowerCase() === "s") &&
-        !(e.key === " " && tagName === "VIDEO") &&
+        !(e.key === " " && photo.mediaType === MediaType.VIDEO) &&
         allPhotos.length > 1
       ) {
         e.preventDefault();
@@ -1049,6 +1049,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             regionMode={regionMode}
             regionBox={regionBox}
             videoPreparing={videoPreparing}
+            disableVideoHotkeys={confirmPermanentDelete || shortcutsOpen}
             slideshowPlaying={slideshowPlaying}
             slideshowIntervalSec={slideshowIntervalSec}
             onPrev={() => navigateTo(currentIndex - 1)}
