@@ -391,7 +391,7 @@ export class PhotoEditService {
 
       const fileStat = await stat(destPath);
       const rootDir = resolve(library.path);
-      const relPath = relative(rootDir, destPath).normalize("NFC");
+      const relPath = relative(rootDir, destPath);
       const newId = generateDeterministicId(library.id, relPath);
 
       const record = await ScannerService.buildMediaRecord(

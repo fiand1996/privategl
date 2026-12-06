@@ -43,6 +43,7 @@ import { createScopedLogger } from "../../../common/logger/index.js";
 import {
   isReadOnlyFsError,
   moveFileSafely,
+  resolveDiskSubpath,
   resolveUniqueFilePath,
 } from "../helper/folder.helper.js";
 
@@ -101,28 +102,8 @@ export class FolderService {
       throw new NotFoundError(`Library with ID ${libraryId} not found in active Space`);
     }
 
-    const rootDir = resolve(library.path).normalize("NFC");
-
-    let sanitizedSubPath = targetSubPath ? targetSubPath.trim() : "";
-    if (sanitizedSubPath) {
-      try {
-        sanitizedSubPath = decodeURIComponent(sanitizedSubPath);
-      } catch {
-        // keep sanitizedSubPath as-is if already raw or malformed URI
-      }
-      sanitizedSubPath = sanitizedSubPath.normalize("NFC");
-    }
-
-    const resolvedPath = sanitizedSubPath ? resolve(rootDir, sanitizedSubPath) : rootDir;
-
-    // Strict security whitelist: prevent path traversal attacks (including sibling-prefix bypass)
-    if (resolvedPath !== rootDir && !resolvedPath.startsWith(rootDir + sep)) {
-      throw new ForbiddenError("Access Denied: Path traversal attempt outside library root");
-    }
-
-    if (!existsSync(resolvedPath)) {
-      throw new BadRequestError(`Path does not exist on disk: ${resolvedPath}`);
-    }
+    const rootDir = resolve(library.path);
+    const resolvedPath = resolveDiskSubpath(rootDir, targetSubPath);
 
     return { library, rootDir, resolvedPath };
   }
@@ -151,7 +132,7 @@ export class FolderService {
     const isFirstPage = !options.cursor;
 
     const relFromRoot = relative(rootDir, resolvedPath);
-    const segments = relFromRoot ? relFromRoot.split("/").filter(Boolean) : [];
+    const segments = relFromRoot ? relFromRoot.split(sep).filter(Boolean) : [];
     const breadcrumbs = [{ name: library.name, path: "" }];
 
     let currentAccum = "";
@@ -170,17 +151,20 @@ export class FolderService {
             (d) =>
               d.isDirectory() &&
               !d.name.startsWith(".") &&
-              (!searchQueryLower || d.name.toLowerCase().includes(searchQueryLower))
+              (!searchQueryLower ||
+                d.name.normalize("NFC").toLowerCase().includes(searchQueryLower.normalize("NFC")))
           )
           .map((d) => ({ name: d.name, fullPath: join(resolvedPath, d.name) }));
       } catch (err) {
         log.warn({ resolvedPath, err }, "Failed to read subdirectories");
       }
 
-      // Efficient single-query batch aggregation for all subfolders (replaces N+1 queries)
+      // Efficient single-query batch aggregation for all subfolders (including legacy NFC paths)
       const folderStats = new Map<string, { count: number; coverMediaId: string | null }>();
       if (folderEntries.length > 0) {
-        const subPaths = folderEntries.map((f) => f.fullPath);
+        const subPaths = Array.from(
+          new Set(folderEntries.flatMap((f) => [f.fullPath, f.fullPath.normalize("NFC")]))
+        );
         const batchStats = db
           .select({
             directoryPath: mediaItems.directoryPath,
@@ -200,16 +184,25 @@ export class FolderService {
           .all();
 
         for (const stat of batchStats) {
+          const existing = folderStats.get(stat.directoryPath);
           folderStats.set(stat.directoryPath, {
-            count: stat.count,
-            coverMediaId: stat.coverMediaId || null,
+            count: (existing?.count ?? 0) + stat.count,
+            coverMediaId: existing?.coverMediaId ?? (stat.coverMediaId || null),
           });
         }
       }
 
       subfolders = folderEntries.map((sub) => {
-        const subRel = relative(rootDir, sub.fullPath);
-        const stats = folderStats.get(sub.fullPath) || { count: 0, coverMediaId: null };
+        const subRel = relative(rootDir, sub.fullPath).split(sep).join("/");
+        const directStats = folderStats.get(sub.fullPath);
+        const legacyStats =
+          sub.fullPath.normalize("NFC") !== sub.fullPath
+            ? folderStats.get(sub.fullPath.normalize("NFC"))
+            : undefined;
+        const stats = {
+          count: (directStats?.count ?? 0) + (legacyStats?.count ?? 0),
+          coverMediaId: directStats?.coverMediaId ?? legacyStats?.coverMediaId ?? null,
+        };
 
         return {
           name: sub.name,
@@ -237,10 +230,18 @@ export class FolderService {
       });
     }
 
+    const dirCandidates = Array.from(
+      new Set([resolvedPath, resolvedPath.normalize("NFC"), resolvedPath.normalize("NFD")])
+    );
+    const directoryFilter =
+      dirCandidates.length === 1
+        ? eq(mediaItems.directoryPath, dirCandidates[0]!)
+        : inArray(mediaItems.directoryPath, dirCandidates);
+
     const baseConditions: (SQLWrapper | undefined)[] = [
       eq(mediaItems.libraryId, libraryId),
       eq(mediaItems.spaceId, spaceId),
-      eq(mediaItems.directoryPath, resolvedPath),
+      directoryFilter,
       activeMediaCondition(),
     ];
 
@@ -363,7 +364,7 @@ export class FolderService {
     spaceId: string,
     input: CreateFolderInput
   ): Promise<FolderSubdirectory> {
-    const cleanName = input.name.trim().normalize("NFC");
+    const cleanName = input.name.trim();
     if (
       !cleanName ||
       cleanName === "." ||
@@ -374,6 +375,9 @@ export class FolderService {
       cleanName.includes("\0")
     ) {
       throw new BadRequestError("Invalid folder name");
+    }
+    if (Buffer.byteLength(cleanName, "utf8") > 255) {
+      throw new BadRequestError("Folder name exceeds maximum 255-byte filesystem limit");
     }
 
     const { rootDir, resolvedPath: parentDir } = this.resolveLibrarySubpath(
@@ -509,7 +513,7 @@ export class FolderService {
       const cached = libRootCache.get(libId);
       if (cached) return cached;
       const lib = db.select().from(libraries).where(eq(libraries.id, libId)).get();
-      const root = lib ? resolve(lib.path).normalize("NFC") : "";
+      const root = lib ? resolve(lib.path) : "";
       libRootCache.set(libId, root);
       return root;
     };
@@ -623,7 +627,7 @@ export class FolderService {
     rawFilename: string,
     stream: Readable
   ): Promise<FolderUploadResult> {
-    const cleanFilename = basename(rawFilename.trim()).normalize("NFC");
+    const cleanFilename = basename(rawFilename.trim());
     if (
       !cleanFilename ||
       cleanFilename === "." ||
@@ -633,6 +637,10 @@ export class FolderService {
     ) {
       stream.resume();
       throw new BadRequestError("Invalid upload filename");
+    }
+    if (Buffer.byteLength(cleanFilename, "utf8") > 255) {
+      stream.resume();
+      throw new BadRequestError("Filename exceeds maximum 255-byte filesystem limit");
     }
 
     const ext = extname(cleanFilename).toLowerCase();

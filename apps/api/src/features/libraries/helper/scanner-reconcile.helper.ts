@@ -174,7 +174,11 @@ export async function reconcileDeletedMedia(
     if (runtime.failedDirectories.length === 0) return false;
     const normalizedDir = dirPath.normalize("NFC");
     for (const failed of runtime.failedDirectories) {
-      if (normalizedDir === failed || normalizedDir.startsWith(failed + sep)) {
+      if (dirPath === failed || dirPath.startsWith(failed + sep)) {
+        return true;
+      }
+      const normalizedFailed = failed.normalize("NFC");
+      if (normalizedDir === normalizedFailed || normalizedDir.startsWith(normalizedFailed + sep)) {
         return true;
       }
     }

@@ -18,6 +18,10 @@ const log = createScopedLogger("ScannerMediaHelper");
 /** Shared column update payload for full rescans and file-replacement uploads. */
 export function buildConflictUpdateSet(record: NewMediaItemDbRecord) {
   return {
+    directoryPath: record.directoryPath,
+    filename: record.filename,
+    relativePath: record.relativePath,
+    absolutePath: record.absolutePath,
     mimeType: record.mimeType,
     sizeBytes: record.sizeBytes,
     fileModifiedAt: record.fileModifiedAt,
