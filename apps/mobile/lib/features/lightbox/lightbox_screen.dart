@@ -15,6 +15,7 @@ import '../search/search_screen.dart';
 import '../spaces/space_provider.dart';
 import 'panorama_360_view.dart';
 import 'widgets/lightbox_info_sheet.dart';
+import 'widgets/video_seek_controls.dart';
 
 class LightboxScreen extends ConsumerStatefulWidget {
   const LightboxScreen({
@@ -42,6 +43,7 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
   bool? _view360Override;
   bool _isZoomed = false;
   bool _isMultiTouch = false;
+  bool _isVideoScrubbing = false;
   bool _busy = false;
   bool _transferring = false;
   bool _slideshowPlaying = false;
@@ -502,7 +504,7 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
         children: [
           PageView.builder(
             controller: _pageCtrl,
-            physics: (_is360Active || _isZoomed || _isMultiTouch)
+            physics: (_is360Active || _isZoomed || _isMultiTouch || _isVideoScrubbing)
                 ? const NeverScrollableScrollPhysics()
                 : const PageScrollPhysics(),
             itemCount: _items.length,
@@ -512,6 +514,7 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                 _view360Override = null;
                 _isZoomed = false;
                 _isMultiTouch = false;
+                _isVideoScrubbing = false;
               });
               _fetchDetails(_items[index].id);
               _schedulePrecacheAdjacent(index);
@@ -524,7 +527,14 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                   videoUrl:
                       api.buildFileUrl(item.id, cacheKey: item.visualCacheKey),
                   isActive: isCurrent,
+                  showOverlay: _showOverlay,
+                  bottomOverlayPadding: MediaQuery.of(context).padding.bottom + 64,
                   onTap: () => setState(() => _showOverlay = !_showOverlay),
+                  onScrubbingChanged: (scrubbing) {
+                    if (_isVideoScrubbing != scrubbing) {
+                      setState(() => _isVideoScrubbing = scrubbing);
+                    }
+                  },
                 );
               }
 
@@ -1165,12 +1175,18 @@ class _VideoStage extends StatefulWidget {
   const _VideoStage({
     required this.videoUrl,
     required this.isActive,
+    required this.showOverlay,
+    required this.bottomOverlayPadding,
     required this.onTap,
+    required this.onScrubbingChanged,
   });
 
   final String videoUrl;
   final bool isActive;
+  final bool showOverlay;
+  final double bottomOverlayPadding;
   final VoidCallback onTap;
+  final ValueChanged<bool> onScrubbingChanged;
 
   @override
   State<_VideoStage> createState() => _VideoStageState();
@@ -1180,6 +1196,10 @@ class _VideoStageState extends State<_VideoStage> {
   VideoPlayerController? _ctrl;
   bool _initialized = false;
   String? _error;
+  bool _isScrubbing = false;
+  double _scrubPositionMs = 0;
+  bool _wasPlayingBeforeScrub = false;
+  bool _muted = false;
 
   @override
   void initState() {
@@ -1194,6 +1214,9 @@ class _VideoStageState extends State<_VideoStage> {
       _initPlayer();
     } else if (!widget.isActive && _ctrl != null) {
       _ctrl!.pause();
+      if (_isScrubbing) {
+        _isScrubbing = false;
+      }
     }
   }
 
@@ -1211,6 +1234,44 @@ class _VideoStageState extends State<_VideoStage> {
       await controller.play();
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  Future<void> _togglePlayPause() async {
+    final ctrl = _ctrl;
+    if (ctrl == null) return;
+    final val = ctrl.value;
+    if (val.isPlaying) {
+      await ctrl.pause();
+    } else {
+      if (val.duration > Duration.zero && val.position >= val.duration) {
+        await ctrl.seekTo(Duration.zero);
+      }
+      await ctrl.play();
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    final ctrl = _ctrl;
+    if (ctrl == null) return;
+    final nextMuted = !_muted;
+    await ctrl.setVolume(nextMuted ? 0.0 : 1.0);
+    if (mounted) {
+      setState(() => _muted = nextMuted);
+    }
+  }
+
+  Future<void> _finishScrub(Duration target) async {
+    final ctrl = _ctrl;
+    if (ctrl != null) {
+      await ctrl.seekTo(target);
+      if (mounted && _wasPlayingBeforeScrub) {
+        await ctrl.play();
+      }
+    }
+    if (mounted) {
+      setState(() => _isScrubbing = false);
+      widget.onScrubbingChanged(false);
     }
   }
 
@@ -1234,43 +1295,102 @@ class _VideoStageState extends State<_VideoStage> {
     if (!_initialized || _ctrl == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return GestureDetector(
-      onTap: () {
-        widget.onTap();
-        setState(() {
-          if (_ctrl!.value.isPlaying) {
-            _ctrl!.pause();
-          } else {
-            _ctrl!.play();
-          }
-        });
-      },
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: _ctrl!.value.aspectRatio > 0
-              ? _ctrl!.value.aspectRatio
-              : 16 / 9,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              VideoPlayer(_ctrl!),
-              if (!_ctrl!.value.isPlaying)
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.play_arrow,
-                    size: 40,
-                    color: Colors.white,
-                  ),
-                ),
-            ],
+    return Stack(
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: _ctrl!.value.aspectRatio > 0
+                  ? _ctrl!.value.aspectRatio
+                  : 16 / 9,
+              child: VideoPlayer(_ctrl!),
+            ),
           ),
         ),
-      ),
+        ValueListenableBuilder<VideoPlayerValue>(
+          valueListenable: _ctrl!,
+          builder: (context, value, _) {
+            final displayedPosition = _isScrubbing
+                ? Duration(milliseconds: _scrubPositionMs.round())
+                : value.position;
+            final showCenterPlay = !value.isPlaying;
+            return Stack(
+              children: [
+                if (showCenterPlay)
+                  Center(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _togglePlayPause,
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow,
+                            size: 40,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: widget.bottomOverlayPadding + 8,
+                  child: IgnorePointer(
+                    ignoring: !widget.showOverlay,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 180),
+                      opacity: widget.showOverlay ? 1.0 : 0.0,
+                      child: Listener(
+                        onPointerDown: (_) => widget.onScrubbingChanged(true),
+                        onPointerUp: (_) {
+                          if (!_isScrubbing) widget.onScrubbingChanged(false);
+                        },
+                        onPointerCancel: (_) {
+                          if (!_isScrubbing) widget.onScrubbingChanged(false);
+                        },
+                        child: VideoSeekControls(
+                          position: displayedPosition,
+                          duration: value.duration,
+                          isPlaying: value.isPlaying,
+                          isMuted: _muted,
+                          onPlayPause: _togglePlayPause,
+                          onToggleMute: _toggleMute,
+                          onSeekStart: (ms) {
+                            _wasPlayingBeforeScrub = value.isPlaying;
+                            if (value.isPlaying) {
+                              _ctrl?.pause();
+                            }
+                            setState(() {
+                              _isScrubbing = true;
+                              _scrubPositionMs = ms;
+                            });
+                            widget.onScrubbingChanged(true);
+                          },
+                          onSeekChanged: (ms) {
+                            setState(() => _scrubPositionMs = ms);
+                          },
+                          onSeekEnd: (ms) {
+                            _finishScrub(Duration(milliseconds: ms.round()));
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }

@@ -2,6 +2,7 @@ import { MediaItemRecord } from "@repo/contracts";
 import { ChevronLeft, ChevronRight, Focus, Loader2 } from "lucide-react";
 import React, { Suspense, lazy, useRef, useState } from "react";
 import { RegionCropBox } from "../utils/lightboxFormatters";
+import { LightboxVideoPlayer } from "./LightboxVideoPlayer";
 
 const Panorama360Viewer = lazy(() =>
   import("./Panorama360Viewer").then((m) => ({ default: m.Panorama360Viewer })),
@@ -21,6 +22,7 @@ interface LightboxMediaStageProps {
   regionMode: boolean;
   regionBox: RegionCropBox | null;
   videoPreparing: boolean;
+  disableVideoHotkeys?: boolean;
   slideshowPlaying: boolean;
   slideshowIntervalSec: number;
   onPrev: () => void;
@@ -52,6 +54,7 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
   regionMode,
   regionBox,
   videoPreparing,
+  disableVideoHotkeys = false,
   slideshowPlaying,
   slideshowIntervalSec,
   onPrev,
@@ -215,24 +218,13 @@ export const LightboxMediaStage: React.FC<LightboxMediaStageProps> = ({
       )}
 
       {isVideo ? (
-        <div className="relative flex max-h-full max-w-full items-center justify-center">
-          <video
-            controls
-            autoPlay
-            src={fileUrl}
-            onLoadedData={onVideoReady}
-            onCanPlay={onVideoReady}
-            onError={onVideoReady}
-            onEnded={onVideoEnded}
-            className="max-h-full max-w-full rounded-xl shadow-2xl object-contain outline-none"
-          />
-          {videoPreparing && (
-            <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border border-border-default bg-elevated/92 px-3.5 py-1.5 text-[11px] font-medium text-content-primary shadow-lg backdrop-blur-md flex items-center gap-2 whitespace-nowrap">
-              <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
-              <span>Preparing web-compatible video stream...</span>
-            </div>
-          )}
-        </div>
+        <LightboxVideoPlayer
+          src={fileUrl}
+          videoPreparing={videoPreparing}
+          controlsDisabled={disableVideoHotkeys}
+          onVideoReady={onVideoReady}
+          onVideoEnded={onVideoEnded}
+        />
       ) : is360Active ? (
         <Suspense
           fallback={

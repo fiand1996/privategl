@@ -29,6 +29,7 @@ import 'package:privategl/features/explore/duplicates_screen.dart';
 import 'package:privategl/features/explore/person_detail_screen.dart';
 import 'package:privategl/features/explore/unassigned_faces_screen.dart';
 import 'package:privategl/features/lightbox/lightbox_screen.dart';
+import 'package:privategl/features/lightbox/widgets/video_seek_controls.dart';
 import 'package:privategl/features/settings/settings_screen.dart';
 import 'package:privategl/features/settings/widgets/workspace_tab.dart';
 import 'package:privategl/features/spaces/spaces_management_screen.dart';
@@ -1895,6 +1896,71 @@ void main() {
     expect(find.text('Mobile update required'), findsOneWidget);
     expect(find.text('Update'), findsOneWidget);
     expect(find.byTooltip('Dismiss notice'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'VideoSeekControls formats duration, seeks without overflow, and handles controls',
+      (WidgetTester tester) async {
+    expect(formatVideoDuration(Duration.zero), '0:00');
+    expect(formatVideoDuration(const Duration(seconds: 65)), '1:05');
+    expect(
+      formatVideoDuration(const Duration(hours: 1, minutes: 2, seconds: 3)),
+      '1:02:03',
+    );
+
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var playPauseCount = 0;
+    var muteCount = 0;
+    double? lastChangedMs;
+    double? lastSeekEndMs;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.dark),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: VideoSeekControls(
+                position: const Duration(seconds: 15),
+                duration: const Duration(minutes: 2),
+                isPlaying: true,
+                isMuted: false,
+                onPlayPause: () => playPauseCount++,
+                onToggleMute: () => muteCount++,
+                onSeekStart: (_) {},
+                onSeekChanged: (v) => lastChangedMs = v,
+                onSeekEnd: (v) => lastSeekEndMs = v,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('0:15'), findsOneWidget);
+    expect(find.text('2:00'), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pump();
+    expect(playPauseCount, 1);
+
+    await tester.tap(find.byTooltip('Mute'));
+    await tester.pump();
+    expect(muteCount, 1);
+
+    await tester.drag(find.byType(Slider), const Offset(40, 0));
+    await tester.pumpAndSettle();
+    expect(lastChangedMs, isNotNull);
+    expect(lastSeekEndMs, isNotNull);
     expect(tester.takeException(), isNull);
   });
 }
