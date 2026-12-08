@@ -102,6 +102,71 @@ export const FolderUploadQueuePanel: React.FC<FolderUploadQueuePanelProps> = ({
   );
 };
 
+interface FolderNameModalProps {
+  isOpen: boolean;
+  title: string;
+  description: string;
+  label: string;
+  placeholder: string;
+  submitLabel: string;
+  value: string;
+  busy: boolean;
+  onChange: (value: string) => void;
+  onClose: () => void;
+  onSubmit: (e: React.FormEvent) => void;
+}
+
+export const FolderNameModal: React.FC<FolderNameModalProps> = ({
+  isOpen,
+  title,
+  description,
+  label,
+  placeholder,
+  submitLabel,
+  value,
+  busy,
+  onChange,
+  onClose,
+  onSubmit,
+}) => (
+  <Modal
+    isOpen={isOpen}
+    onClose={onClose}
+    title={title}
+    description={description}
+    maxWidth="sm"
+  >
+    <form onSubmit={onSubmit} className="space-y-4">
+      <Input
+        label={label}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoFocus
+      />
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={onClose}
+          disabled={busy}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          size="sm"
+          isLoading={busy}
+          disabled={!value.trim()}
+        >
+          {submitLabel}
+        </Button>
+      </div>
+    </form>
+  </Modal>
+);
+
 interface CreateFolderModalProps {
   isOpen: boolean;
   parentFolderName: string;
@@ -121,40 +186,17 @@ export const CreateFolderModal: React.FC<CreateFolderModalProps> = ({
   onClose,
   onSubmit,
 }) => (
-  <Modal
+  <FolderNameModal
     isOpen={isOpen}
-    onClose={onClose}
     title="New Folder"
     description={`Create a subfolder inside ${parentFolderName}.`}
-    maxWidth="sm"
-  >
-    <form onSubmit={onSubmit} className="space-y-4">
-      <Input
-        label="Folder Name"
-        placeholder="e.g., Vacation 2026"
-        value={folderName}
-        onChange={(e) => onFolderNameChange(e.target.value)}
-        autoFocus
-      />
-      <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onClose}
-          disabled={busy}
-        >
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          size="sm"
-          isLoading={busy}
-          disabled={!folderName.trim()}
-        >
-          Create Folder
-        </Button>
-      </div>
-    </form>
-  </Modal>
+    label="Folder Name"
+    placeholder="e.g., Vacation 2026"
+    submitLabel="Create Folder"
+    value={folderName}
+    busy={busy}
+    onChange={onFolderNameChange}
+    onClose={onClose}
+    onSubmit={onSubmit}
+  />
 );

@@ -6,7 +6,17 @@ import {
   MediaItemRecord,
   SpaceRole,
 } from "@repo/contracts";
-import { Archive, FolderOpen, Search, Trash2 } from "lucide-react";
+import {
+  Copy,
+  Download,
+  Eye,
+  FolderInput,
+  FolderOpen,
+  FolderPen,
+  Pencil,
+  Search,
+  Trash2,
+} from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "../../common/components/ui/Button";
@@ -24,31 +34,28 @@ import {
   registerRestorationClearListener,
   registerRestorationDirtyListener,
 } from "../../common/hooks/useViewRestoration";
-import { api, getStoredSpaceId } from "../../common/lib/api-client";
-import { useMediaSseSync } from "../photos/hooks/useMediaSseSync";
+import { ApiError, api, getStoredSpaceId } from "../../common/lib/api-client";
 import { getErrorMessage } from "../../common/lib/errors";
 import { useSpace } from "../../context/SpaceContext";
-import { AddToVirtualAlbumModal } from "../albums/components/AddToVirtualAlbumModal";
-import { TagPersonModal } from "../explore/components/TagPersonModal";
-import {
-  BulkMetadataMode,
-  BulkTagsAndDateModal,
-} from "../photos/components/BulkTagsAndDateModal";
-import {
-  MediaSelectionBar,
-  triggerSelectedZipDownload,
-} from "../photos/components/MediaSelectionBar";
-import { useMediaBulkActions } from "../photos/hooks/useMediaBulkActions";
+import { useMediaSseSync } from "../photos/hooks/useMediaSseSync";
 import { LightboxModal } from "../photos/LightboxModal";
 import { FolderExplorerHeader } from "./components/FolderExplorerHeader";
 import { FolderGridTile, FolderMediaGridCard } from "./components/FolderGridCards";
-import { FolderListTable } from "./components/FolderListTable";
+import {
+  type FolderEntryKey,
+  FolderListTable,
+} from "./components/FolderListTable";
+import { FolderSelectionBar } from "./components/FolderSelectionBar";
 import {
   CreateFolderModal,
   FolderDropOverlay,
+  FolderNameModal,
   FolderUploadQueuePanel,
 } from "./components/FolderUploadPanel";
-import { MoveToFolderModal } from "./components/MoveToFolderModal";
+import {
+  type DestinationPickerMode,
+  MoveToFolderModal,
+} from "./components/MoveToFolderModal";
 import {
   FOLDER_VIEW_MODE_STORAGE_KEY,
   FolderUploadQueueItem,
@@ -90,10 +97,18 @@ export const FoldersView: React.FC = () => {
   const { activeSpace, activeSpaceId } = useSpace();
   const spaceScope = activeSpaceId || getStoredSpaceId() || "default";
   const isSpaceOwner = !activeSpace || activeSpace.role === SpaceRole.OWNER;
-  const canEditMedia =
+  const canUpload =
     !activeSpace ||
     activeSpace.role === SpaceRole.OWNER ||
     activeSpace.role === SpaceRole.EDITOR;
+
+  const markSpaceFoldersCacheDirty = useCallback(() => {
+    folderBrowseCache.updateAll((entry) =>
+      entry.queryKey.startsWith(`${spaceScope}:`)
+        ? { ...entry, dirty: true }
+        : entry,
+    );
+  }, [spaceScope]);
 
   const urlLibId = searchParams.get("libraryId") || "";
   const urlPath = searchParams.get("path") || "";
@@ -137,21 +152,36 @@ export const FoldersView: React.FC = () => {
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const requestSeqRef = useRef(0);
 
-  // Multi-select & bulk action state
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const lastSelectedIdRef = useRef<string | null>(null);
-  const [addToAlbumOpen, setAddToAlbumOpen] = useState(false);
-  const [tagPersonOpen, setTagPersonOpen] = useState(false);
-  const [bulkMetaModal, setBulkMetaModal] = useState<BulkMetadataMode | null>(null);
-  const [moveTargetIds, setMoveTargetIds] = useState<string[] | null>(null);
+  // Unified File Manager Selection & Operations State
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const lastSelectedKeyRef = useRef<FolderEntryKey | null>(null);
+  const [destinationModal, setDestinationModal] = useState<{
+    mode: DestinationPickerMode;
+    folderPaths: string[];
+    mediaIds: string[];
+  } | null>(null);
 
-  // Create & Delete Folder State
+  // Create, Rename & Batch Delete State
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [mkdirBusy, setMkdirBusy] = useState(false);
-  const [deleteFolderTarget, setDeleteFolderTarget] =
-    useState<FolderSubdirectory | null>(null);
-  const [deletingFolder, setDeletingFolder] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<
+    | { kind: "folder"; folder: FolderSubdirectory; value: string }
+    | { kind: "file"; item: MediaItemRecord; value: string }
+    | null
+  >(null);
+  const [renaming, setRenaming] = useState(false);
+  const [deleteEntriesTarget, setDeleteEntriesTarget] = useState<{
+    folderPaths: string[];
+    folderNames: string[];
+    mediaIds: string[];
+    containedItemsCount: number;
+  } | null>(null);
+  const [deleteNonMediaPrompt, setDeleteNonMediaPrompt] = useState<{
+    count: number;
+    sampleFiles: string[];
+  } | null>(null);
+  const [deletingEntries, setDeletingEntries] = useState(false);
 
   // Context Menu State
   const [contextMenu, setContextMenu] = useState<{
@@ -354,8 +384,8 @@ export const FoldersView: React.FC = () => {
     const navChanged = prevNavKeyRef.current !== navKey;
     if (navChanged) {
       prevNavKeyRef.current = navKey;
-      setSelectedIds(new Set());
-      lastSelectedIdRef.current = null;
+      setSelectedKeys(new Set());
+      lastSelectedKeyRef.current = null;
       setLightboxPhoto(null);
       setLoadMoreError(false);
     }
@@ -454,72 +484,104 @@ export const FoldersView: React.FC = () => {
   const visibleFolders = browseData?.folders ?? [];
   const visibleMedia = browseData?.media ?? [];
 
-  // Selection helpers (with Shift+Click range support)
-  const applyMediaSelection = (
-    id: string,
+  const visibleEntries = useMemo(
+    () => [
+      ...visibleFolders.map((folder) => ({
+        key: `folder:${folder.path}` as FolderEntryKey,
+        kind: "folder" as const,
+        folder,
+      })),
+      ...visibleMedia.map((item) => ({
+        key: `media:${item.id}` as FolderEntryKey,
+        kind: "media" as const,
+        item,
+      })),
+    ],
+    [visibleFolders, visibleMedia],
+  );
+
+  const selectedFolderPaths = useMemo(() => {
+    const out: string[] = [];
+    for (const key of selectedKeys) {
+      if (key.startsWith("folder:")) out.push(key.slice(7));
+    }
+    return out;
+  }, [selectedKeys]);
+
+  const selectedMediaIds = useMemo(() => {
+    const out: string[] = [];
+    for (const key of selectedKeys) {
+      if (key.startsWith("media:")) out.push(key.slice(6));
+    }
+    return out;
+  }, [selectedKeys]);
+
+  const clearSelection = useCallback(() => {
+    setSelectedKeys(new Set());
+    lastSelectedKeyRef.current = null;
+  }, []);
+
+  const allVisibleSelected =
+    visibleEntries.length > 0 &&
+    visibleEntries.every((entry) => selectedKeys.has(entry.key));
+
+  const toggleSelectAllEntries = useCallback(() => {
+    if (visibleEntries.length === 0) return;
+    if (allVisibleSelected) {
+      clearSelection();
+    } else {
+      setSelectedKeys(new Set(visibleEntries.map((entry) => entry.key)));
+      lastSelectedKeyRef.current =
+        visibleEntries[visibleEntries.length - 1]?.key ?? null;
+    }
+  }, [visibleEntries, allVisibleSelected, clearSelection]);
+
+  // Unified File Manager Selection (supports Shift+Click seamlessly across folders and files)
+  const applyEntrySelection = (
+    key: FolderEntryKey,
     shiftKey: boolean,
     explicitToggleOnly = false,
   ) => {
-    if (shiftKey && lastSelectedIdRef.current) {
-      const startIdx = visibleMedia.findIndex(
-        (m) => m.id === lastSelectedIdRef.current,
+    if (shiftKey && lastSelectedKeyRef.current) {
+      const startIdx = visibleEntries.findIndex(
+        (e) => e.key === lastSelectedKeyRef.current,
       );
-      const endIdx = visibleMedia.findIndex((m) => m.id === id);
+      const endIdx = visibleEntries.findIndex((e) => e.key === key);
       if (startIdx !== -1 && endIdx !== -1) {
         const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
-        setSelectedIds((prev) => {
+        setSelectedKeys((prev) => {
           const next = new Set(prev);
           for (let i = from; i <= to; i++) {
-            const item = visibleMedia[i];
-            if (item) next.add(item.id);
+            const entry = visibleEntries[i];
+            if (entry) next.add(entry.key);
           }
           return next;
         });
-        lastSelectedIdRef.current = id;
+        lastSelectedKeyRef.current = key;
         return;
       }
     }
 
-    if (explicitToggleOnly || selectedIds.size > 0) {
-      setSelectedIds((prev) => {
+    if (explicitToggleOnly || selectedKeys.size > 0) {
+      setSelectedKeys((prev) => {
         const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
         return next;
       });
-      lastSelectedIdRef.current = id;
+      lastSelectedKeyRef.current = key;
       return;
     }
 
-    const clicked = visibleMedia.find((m) => m.id === id);
+    if (key.startsWith("folder:")) {
+      handleNavigatePath(key.slice(7));
+      return;
+    }
+
+    const mediaId = key.slice(6);
+    const clicked = visibleMedia.find((m) => m.id === mediaId);
     if (clicked) {
       setLightboxPhoto(clicked);
-    }
-  };
-
-  const clearSelection = useCallback(() => {
-    setSelectedIds(new Set());
-    lastSelectedIdRef.current = null;
-  }, []);
-
-  const allVisibleMediaSelected =
-    visibleMedia.length > 0 &&
-    visibleMedia.every((m) => selectedIds.has(m.id));
-
-  const toggleSelectAllMedia = () => {
-    if (visibleMedia.length === 0) return;
-    if (allVisibleMediaSelected) {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        for (const m of visibleMedia) next.delete(m.id);
-        return next;
-      });
-    } else {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        for (const m of visibleMedia) next.add(m.id);
-        return next;
-      });
     }
   };
 
@@ -567,9 +629,9 @@ export const FoldersView: React.FC = () => {
     (ids: string[]) => {
       const removedSet = new Set(ids);
       updateBrowseMedia((media) => media.filter((m) => !removedSet.has(m.id)));
-      setSelectedIds((prev) => {
+      setSelectedKeys((prev) => {
         const next = new Set(prev);
-        for (const id of ids) next.delete(id);
+        for (const id of ids) next.delete(`media:${id}`);
         return next;
       });
     },
@@ -604,67 +666,6 @@ export const FoldersView: React.FC = () => {
     },
   });
 
-  // Single-item actions
-  const handleToggleFavorite = async (
-    item: MediaItemRecord,
-    e: React.MouseEvent,
-  ) => {
-    e.stopPropagation();
-    const nextFav = !item.isFavorite;
-    try {
-      await api.photos.update(item.id, { isFavorite: nextFav });
-      updateBrowseMedia((media) =>
-        media.map((m) => (m.id === item.id ? { ...m, isFavorite: nextFav } : m)),
-      );
-      toastSuccess(nextFav ? "Added to Favorites" : "Removed from Favorites");
-    } catch {
-      toastError("Failed to update favorite");
-    }
-  };
-
-  const moveMediaToFolderStatus = async (
-    ids: string[],
-    destination: "archive" | "trash",
-    label?: string,
-  ) => {
-    try {
-      await api.photos.bulkUpdate(
-        destination === "archive"
-          ? { ids, isArchived: true }
-          : { ids, isTrashed: true },
-      );
-      removeMediaIds(ids);
-      const targetName = destination === "archive" ? "Archive" : "Trash";
-      toastSuccess(
-        ids.length === 1 && label
-          ? `Moved "${label}" to ${targetName}`
-          : `Moved ${ids.length} items to ${targetName}`,
-      );
-    } catch {
-      toastError(
-        destination === "archive"
-          ? "Failed to archive file"
-          : "Failed to move file to Trash",
-      );
-    }
-  };
-
-  const handleSingleArchive = async (
-    item: MediaItemRecord,
-    e: React.MouseEvent,
-  ) => {
-    e.stopPropagation();
-    await moveMediaToFolderStatus([item.id], "archive", item.filename);
-  };
-
-  const handleSingleTrash = async (
-    item: MediaItemRecord,
-    e: React.MouseEvent,
-  ) => {
-    e.stopPropagation();
-    await moveMediaToFolderStatus([item.id], "trash", item.filename);
-  };
-
   const handleOpenFolderContextMenu = (
     folder: FolderSubdirectory,
     e: React.MouseEvent,
@@ -683,23 +684,52 @@ export const FoldersView: React.FC = () => {
     setContextMenu({ x: e.clientX, y: e.clientY, target: { kind: "media", item } });
   };
 
-  const handleConfirmDeleteFolder = async () => {
-    if (!deleteFolderTarget || !activeLibraryId || deletingFolder) return;
-    setDeletingFolder(true);
-    try {
-      await api.folders.deleteFolder({
-        libraryId: activeLibraryId,
-        path: deleteFolderTarget.path,
+  const openDeleteConfirmation = useCallback(
+    (folderPaths: string[], mediaIds: string[]) => {
+      const folderByPath = new Map(visibleFolders.map((f) => [f.path, f]));
+      const folderNames = folderPaths.map(
+        (fp) => folderByPath.get(fp)?.name ?? fp.split("/").pop() ?? fp,
+      );
+      const containedItemsCount = folderPaths.reduce(
+        (sum, fp) => sum + (folderByPath.get(fp)?.itemCount ?? 0),
+        0,
+      );
+      setDeleteNonMediaPrompt(null);
+      setDeleteEntriesTarget({
+        folderPaths,
+        folderNames,
+        mediaIds,
+        containedItemsCount,
       });
-      const removedPath = deleteFolderTarget.path;
-      const removedName = deleteFolderTarget.name;
+    },
+    [visibleFolders],
+  );
+
+  const handleConfirmDeleteEntries = async () => {
+    if (!deleteEntriesTarget || !activeLibraryId || deletingEntries) return;
+    setDeletingEntries(true);
+    const forceNonMedia = deleteNonMediaPrompt !== null;
+    try {
+      const res = await api.folders.deleteEntries({
+        libraryId: activeLibraryId,
+        folderPaths: deleteEntriesTarget.folderPaths,
+        mediaIds: deleteEntriesTarget.mediaIds,
+        deleteNonMedia: forceNonMedia,
+      });
+
+      const deletedFoldersSet = new Set(res.deletedFolderPaths);
+      const deletedMediaSet = new Set(res.deletedMediaIds);
+      markSpaceFoldersCacheDirty();
       setBrowseData((prev) => {
         if (!prev) return prev;
-        const nextFolders = prev.folders.filter((f) => f.path !== removedPath);
-        const updated = {
+        const nextFolders = prev.folders.filter((f) => !deletedFoldersSet.has(f.path));
+        const nextMedia = prev.media.filter((m) => !deletedMediaSet.has(m.id));
+        const updated: FolderBrowseResponse = {
           ...prev,
           folders: nextFolders,
+          media: nextMedia,
           totalFolders: Math.max(0, nextFolders.length),
+          totalMedia: Math.max(0, prev.totalMedia - (prev.media.length - nextMedia.length)),
         };
         folderBrowseCache.set(currentQueryKey, {
           queryKey: currentQueryKey,
@@ -710,49 +740,119 @@ export const FoldersView: React.FC = () => {
         });
         return updated;
       });
-      setDeleteFolderTarget(null);
-      toastSuccess(`Deleted folder "${removedName}"`);
+      clearSelection();
+      setDeleteEntriesTarget(null);
+      setDeleteNonMediaPrompt(null);
+
+      const parts: string[] = [];
+      if (res.deletedFoldersCount > 0) {
+        parts.push(`${res.deletedFoldersCount} folder(s)`);
+      }
+      if (res.deletedMediaCount > 0) {
+        parts.push(`${res.deletedMediaCount} file(s)`);
+      }
+      toastSuccess(`Deleted ${parts.join(" & ") || "selected items"}`);
     } catch (err) {
-      toastError("Cannot delete folder", getErrorMessage(err));
+      if (err instanceof ApiError && err.status === 409 && !forceNonMedia) {
+        const details = err.details as
+          | { nonMediaFilesCount?: number; sampleFiles?: string[] }
+          | undefined;
+        if (typeof details?.nonMediaFilesCount === "number") {
+          setDeleteNonMediaPrompt({
+            count: details.nonMediaFilesCount,
+            sampleFiles: details.sampleFiles ?? [],
+          });
+          return;
+        }
+      }
+      toastError("Delete failed", getErrorMessage(err));
     } finally {
-      setDeletingFolder(false);
+      setDeletingEntries(false);
     }
   };
 
-  // Bulk actions
-  const allSelectedAreFavorite = useMemo(() => {
-    if (selectedIds.size === 0 || !browseData) return false;
-    let found = 0;
-    for (const item of browseData.media) {
-      if (selectedIds.has(item.id)) {
-        found++;
-        if (!item.isFavorite) return false;
+  const openRenameForSingleSelection = useCallback(() => {
+    if (selectedKeys.size !== 1) return;
+    const onlyKey = Array.from(selectedKeys)[0];
+    if (!onlyKey) return;
+    if (onlyKey.startsWith("folder:")) {
+      const targetFolder = visibleFolders.find((f) => f.path === onlyKey.slice(7));
+      if (targetFolder) {
+        setRenameTarget({
+          kind: "folder",
+          folder: targetFolder,
+          value: targetFolder.name,
+        });
       }
+      return;
     }
-    return found > 0;
-  }, [browseData, selectedIds]);
+    const targetMedia = visibleMedia.find((m) => m.id === onlyKey.slice(6));
+    if (targetMedia) {
+      setRenameTarget({
+        kind: "file",
+        item: targetMedia,
+        value: targetMedia.filename,
+      });
+    }
+  }, [selectedKeys, visibleFolders, visibleMedia]);
 
-  const {
-    bulkBusy,
-    handleBulkFavorite,
-    handleBulkRate,
-    handleBulkArchive,
-    handleBulkTrash,
-    handleBulkReindexMl,
-  } = useMediaBulkActions({
-    selectedIds,
-    allSelectedAreFavorite,
-    onClearSelection: clearSelection,
-    onFavoriteUpdated: (ids, isFavorite) =>
-      updateBrowseMedia((media) =>
-        media.map((m) => (ids.has(m.id) ? { ...m, isFavorite } : m)),
-      ),
-    onRatingUpdated: (ids, rating) =>
-      updateBrowseMedia((media) =>
-        media.map((m) => (ids.has(m.id) ? { ...m, rating } : m)),
-      ),
-    onItemsRemoved: (ids) => removeMediaIds(Array.from(ids)),
-  });
+  const handleConfirmRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameTarget || !activeLibraryId || renaming) return;
+    const trimmed = renameTarget.value.trim();
+    if (!trimmed) return;
+
+    setRenaming(true);
+    try {
+      if (renameTarget.kind === "file") {
+        const res = await api.folders.renameFile({
+          libraryId: activeLibraryId,
+          mediaId: renameTarget.item.id,
+          newFilename: trimmed,
+        });
+        updateBrowseMedia((media) =>
+          media.map((m) => (m.id === res.item.id ? res.item : m)),
+        );
+        toastSuccess(`Renamed to "${res.item.filename}"`);
+      } else {
+        const res = await api.folders.renameFolder({
+          libraryId: activeLibraryId,
+          path: renameTarget.folder.path,
+          newName: trimmed,
+        });
+        markSpaceFoldersCacheDirty();
+        clearSelection();
+        toastSuccess(`Renamed folder to "${res.name}"`);
+        void loadFolder(activeLibraryId, urlPath, {
+          silent: true,
+          sort: sortOption,
+          q: debouncedQuery,
+        });
+      }
+      setRenameTarget(null);
+    } catch (err) {
+      toastError("Rename failed", getErrorMessage(err));
+    } finally {
+      setRenaming(false);
+    }
+  };
+
+  const triggerDownloadZip = useCallback(
+    (folderPaths: string[], mediaIds: string[], archiveName?: string) => {
+      if (!activeLibraryId) return;
+      try {
+        api.folders.downloadEntriesZip({
+          libraryId: activeLibraryId,
+          folderPaths,
+          mediaIds,
+          archiveName,
+        });
+      } catch (err) {
+        toastError(err instanceof Error ? err.message : "Failed to start ZIP download");
+      }
+    },
+    [activeLibraryId, toastError],
+  );
 
   const handleCreateFolderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -765,13 +865,23 @@ export const FoldersView: React.FC = () => {
         parentPath: urlPath,
         name: trimmed,
       });
+      markSpaceFoldersCacheDirty();
       setBrowseData((prev) => {
         if (!prev) return prev;
+        const matchesFilter =
+          !debouncedQuery ||
+          created.name.toLowerCase().includes(debouncedQuery.toLowerCase());
+        if (!matchesFilter) return prev;
         const nextFolders = [...prev.folders, created].sort((a, b) =>
-          a.name.localeCompare(b.name, undefined, {
-            numeric: true,
-            sensitivity: "base",
-          }),
+          sortOption === FolderSortOption.NAME_DESC
+            ? b.name.localeCompare(a.name, undefined, {
+                numeric: true,
+                sensitivity: "base",
+              })
+            : a.name.localeCompare(b.name, undefined, {
+                numeric: true,
+                sensitivity: "base",
+              }),
         );
         const updated = {
           ...prev,
@@ -868,25 +978,89 @@ export const FoldersView: React.FC = () => {
 
       if (uploadedRecords.length > 0) {
         toastSuccess(`Uploaded ${uploadedRecords.length} file(s)`);
+        markSpaceFoldersCacheDirty();
         if (targetKey === navKey) {
           void loadFolder(targetLibId, targetSubPath, {
             silent: true,
             sort: sortOption,
             q: debouncedQuery,
           });
-        } else {
-          const prefix = `${targetKey}:`;
-          folderBrowseCache.updateAll((entry) =>
-            entry.queryKey.startsWith(prefix) ? { ...entry, dirty: true } : entry,
-          );
         }
       }
       if (failCount > 0) {
         toastError(`${failCount} file(s) failed to upload`);
       }
     },
-    [activeLibraryId, spaceScope, urlPath, navKey, sortOption, debouncedQuery, loadFolder, toastSuccess, toastError],
+    [activeLibraryId, spaceScope, urlPath, navKey, sortOption, debouncedQuery, loadFolder, markSpaceFoldersCacheDirty, toastSuccess, toastError],
   );
+
+  useEffect(() => {
+    const anyModalOpen =
+      Boolean(lightboxPhoto) ||
+      Boolean(destinationModal) ||
+      Boolean(renameTarget) ||
+      Boolean(deleteEntriesTarget) ||
+      mkdirOpen;
+
+    if (anyModalOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        if (visibleEntries.length > 0) {
+          e.preventDefault();
+          setSelectedKeys(new Set(visibleEntries.map((entry) => entry.key)));
+          lastSelectedKeyRef.current =
+            visibleEntries[visibleEntries.length - 1]?.key ?? null;
+        }
+        return;
+      }
+
+      if (e.key === "Escape" && selectedKeys.size > 0) {
+        e.preventDefault();
+        clearSelection();
+        return;
+      }
+
+      if (e.key === "F2" && isSpaceOwner && selectedKeys.size === 1) {
+        e.preventDefault();
+        openRenameForSingleSelection();
+        return;
+      }
+
+      if (e.key === "Delete" && isSpaceOwner && selectedKeys.size > 0) {
+        e.preventDefault();
+        openDeleteConfirmation(selectedFolderPaths, selectedMediaIds);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    lightboxPhoto,
+    destinationModal,
+    renameTarget,
+    deleteEntriesTarget,
+    mkdirOpen,
+    visibleEntries,
+    selectedKeys,
+    selectedFolderPaths,
+    selectedMediaIds,
+    isSpaceOwner,
+    clearSelection,
+    openRenameForSingleSelection,
+    openDeleteConfirmation,
+  ]);
 
   if (loadingLibs) {
     return (
@@ -919,18 +1093,18 @@ export const FoldersView: React.FC = () => {
   return (
     <div
       onDragEnter={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (!canUpload || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         dragDepthRef.current++;
         setIsDraggingFiles(true);
       }}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (!canUpload || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
       }}
       onDragLeave={(e) => {
-        if (!e.dataTransfer.types.includes("Files")) return;
+        if (!canUpload || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
         if (dragDepthRef.current === 0) {
@@ -938,7 +1112,7 @@ export const FoldersView: React.FC = () => {
         }
       }}
       onDrop={(e) => {
-        if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+        if (!canUpload || !e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
         e.preventDefault();
         dragDepthRef.current = 0;
         setIsDraggingFiles(false);
@@ -970,15 +1144,17 @@ export const FoldersView: React.FC = () => {
         folderCount={visibleFolders.length}
         mediaCount={visibleMedia.length}
         totalMediaCount={totalMediaCount}
-        selectedCount={selectedIds.size}
-        allVisibleMediaSelected={allVisibleMediaSelected}
+        selectedCount={selectedKeys.size}
+        allVisibleSelected={allVisibleSelected}
+        canCreateFolder={isSpaceOwner}
+        canUpload={canUpload}
         filterText={filterText}
         sortOption={sortOption}
         viewMode={viewMode}
         onUpLevel={handleUpLevel}
         onNavigatePath={handleNavigatePath}
         onSelectLibrary={handleSelectLibrary}
-        onToggleSelectAllMedia={toggleSelectAllMedia}
+        onToggleSelectAll={toggleSelectAllEntries}
         onOpenNewFolder={() => {
           setNewFolderName("");
           setMkdirOpen(true);
@@ -1012,48 +1188,60 @@ export const FoldersView: React.FC = () => {
         )
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3">
-          {visibleFolders.map((folder) => (
-            <FolderGridTile
-              key={folder.path}
-              folder={folder}
-              onOpen={() => handleNavigatePath(folder.path)}
-              onContextMenu={(e) => handleOpenFolderContextMenu(folder, e)}
-            />
-          ))}
+          {visibleFolders.map((folder) => {
+            const entryKey: FolderEntryKey = `folder:${folder.path}`;
+            return (
+              <FolderGridTile
+                key={folder.path}
+                folder={folder}
+                isSelected={selectedKeys.has(entryKey)}
+                hasSelection={selectedKeys.size > 0}
+                onClick={(e) =>
+                  applyEntrySelection(entryKey, e.shiftKey, e.metaKey || e.ctrlKey)
+                }
+                onContextMenu={(e) => handleOpenFolderContextMenu(folder, e)}
+                onSelectToggle={(e) => {
+                  e.stopPropagation();
+                  applyEntrySelection(entryKey, e.shiftKey, true);
+                }}
+                onOpenMenu={(e) => handleOpenFolderContextMenu(folder, e)}
+              />
+            );
+          })}
 
-          {visibleMedia.map((item) => (
-            <FolderMediaGridCard
-              key={item.id}
-              item={item}
-              isSelected={selectedIds.has(item.id)}
-              hasSelection={selectedIds.size > 0}
-              onClick={(e) =>
-                applyMediaSelection(item.id, e.shiftKey, e.metaKey || e.ctrlKey)
-              }
-              onContextMenu={(e) => handleOpenMediaContextMenu(item, e)}
-              onSelectToggle={(e) => {
-                e.stopPropagation();
-                applyMediaSelection(item.id, e.shiftKey, true);
-              }}
-              onToggleFavorite={(e) => void handleToggleFavorite(item, e)}
-            />
-          ))}
+          {visibleMedia.map((item) => {
+            const entryKey: FolderEntryKey = `media:${item.id}`;
+            return (
+              <FolderMediaGridCard
+                key={item.id}
+                item={item}
+                isSelected={selectedKeys.has(entryKey)}
+                hasSelection={selectedKeys.size > 0}
+                onClick={(e) =>
+                  applyEntrySelection(entryKey, e.shiftKey, e.metaKey || e.ctrlKey)
+                }
+                onContextMenu={(e) => handleOpenMediaContextMenu(item, e)}
+                onSelectToggle={(e) => {
+                  e.stopPropagation();
+                  applyEntrySelection(entryKey, e.shiftKey, true);
+                }}
+                onOpenMenu={(e) => handleOpenMediaContextMenu(item, e)}
+              />
+            );
+          })}
         </div>
       ) : (
         <FolderListTable
           visibleFolders={visibleFolders}
           visibleMedia={visibleMedia}
-          selectedIds={selectedIds}
-          allVisibleMediaSelected={allVisibleMediaSelected}
-          onNavigatePath={handleNavigatePath}
+          selectedKeys={selectedKeys}
+          allVisibleSelected={allVisibleSelected}
+          onSelectEntry={applyEntrySelection}
+          onToggleSelectAll={toggleSelectAllEntries}
           onContextMenuFolder={handleOpenFolderContextMenu}
           onContextMenuMedia={handleOpenMediaContextMenu}
-          onToggleSelectAllMedia={toggleSelectAllMedia}
-          onApplyMediaSelection={applyMediaSelection}
-          onToggleFavorite={(item, e) => void handleToggleFavorite(item, e)}
-          onMoveItem={(mediaId) => setMoveTargetIds([mediaId])}
-          onArchiveItem={(item, e) => void handleSingleArchive(item, e)}
-          onTrashItem={(item, e) => void handleSingleTrash(item, e)}
+          onOpenFolderMenu={handleOpenFolderContextMenu}
+          onOpenMediaMenu={handleOpenMediaContextMenu}
         />
       )}
 
@@ -1091,53 +1279,72 @@ export const FoldersView: React.FC = () => {
         </div>
       )}
 
-      {/* Floating Bulk Selection Actions Pill */}
-      <MediaSelectionBar
-        selectedCount={selectedIds.size}
-        selectedItems={visibleMedia.filter((m) => selectedIds.has(m.id))}
-        totalLoadedCount={visibleMedia.length}
-        mode="library"
-        busy={bulkBusy}
-        onSelectAll={() => setSelectedIds(new Set(visibleMedia.map((m) => m.id)))}
-        onFavorite={() => void handleBulkFavorite()}
-        favoriteLabel={allSelectedAreFavorite ? "Unfavorite" : "Favorite"}
-        onRate={(rating) => void handleBulkRate(rating)}
-        onAddToAlbum={() => setAddToAlbumOpen(true)}
-        onTagPerson={() => setTagPersonOpen(true)}
-        onTag={() => setBulkMetaModal("tags")}
-        onEditDate={() => setBulkMetaModal("date")}
-        onMove={() => setMoveTargetIds(Array.from(selectedIds))}
-        onReindexMl={(modules) => void handleBulkReindexMl(modules)}
+      {/* Floating File Manager Selection Bar */}
+      <FolderSelectionBar
+        selectedFoldersCount={selectedFolderPaths.length}
+        selectedMediaCount={selectedMediaIds.length}
+        totalLoadedEntriesCount={visibleEntries.length}
+        spaceRole={activeSpace?.role}
+        busy={deletingEntries}
+        onSelectAll={() => {
+          setSelectedKeys(new Set(visibleEntries.map((entry) => entry.key)));
+          lastSelectedKeyRef.current =
+            visibleEntries[visibleEntries.length - 1]?.key ?? null;
+        }}
+        onRename={openRenameForSingleSelection}
+        onMove={() =>
+          setDestinationModal({
+            mode: "move",
+            folderPaths: selectedFolderPaths,
+            mediaIds: selectedMediaIds,
+          })
+        }
+        onCopy={() =>
+          setDestinationModal({
+            mode: "copy",
+            folderPaths: selectedFolderPaths,
+            mediaIds: selectedMediaIds,
+          })
+        }
         onDownloadZip={() =>
-          triggerSelectedZipDownload(
-            selectedIds,
-            toastError,
-            breadcrumbs[breadcrumbs.length - 1]?.name || "folder",
+          triggerDownloadZip(
+            selectedFolderPaths,
+            selectedMediaIds,
+            breadcrumbs[breadcrumbs.length - 1]?.name || "files",
           )
         }
-        onArchive={() => void handleBulkArchive()}
-        onTrash={() => void handleBulkTrash()}
+        onDelete={() =>
+          openDeleteConfirmation(selectedFolderPaths, selectedMediaIds)
+        }
         onDeselect={clearSelection}
       />
 
-      {/* Move Files Modal */}
+      {/* Unified Destination Picker Modal (Batch Move / Copy) */}
       <MoveToFolderModal
-        isOpen={Boolean(moveTargetIds && moveTargetIds.length > 0)}
-        mediaIds={moveTargetIds || []}
+        isOpen={Boolean(destinationModal)}
+        mode={destinationModal?.mode ?? "move"}
+        folderPaths={destinationModal?.folderPaths ?? []}
+        mediaIds={destinationModal?.mediaIds ?? []}
         libraries={libraries}
         currentLibraryId={activeLibraryId}
         currentPath={urlPath}
-        onClose={() => setMoveTargetIds(null)}
-        onMoved={(res) => {
-          if (res.movedIds.length > 0) {
-            removeMediaIds(res.movedIds);
-            void loadFolder(activeLibraryId, urlPath, {
-              silent: true,
-              sort: sortOption,
-              q: debouncedQuery,
-            });
-          }
+        onClose={() => setDestinationModal(null)}
+        onFolderCreated={() => {
+          markSpaceFoldersCacheDirty();
+          void loadFolder(activeLibraryId, urlPath, {
+            silent: true,
+            sort: sortOption,
+            q: debouncedQuery,
+          });
+        }}
+        onCompleted={() => {
+          markSpaceFoldersCacheDirty();
           clearSelection();
+          void loadFolder(activeLibraryId, urlPath, {
+            silent: true,
+            sort: sortOption,
+            q: debouncedQuery,
+          });
         }}
       />
 
@@ -1151,134 +1358,232 @@ export const FoldersView: React.FC = () => {
         onSubmit={handleCreateFolderSubmit}
       />
 
+      <FolderNameModal
+        isOpen={Boolean(renameTarget)}
+        title={renameTarget?.kind === "folder" ? "Rename Folder" : "Rename File"}
+        description={
+          renameTarget?.kind === "folder"
+            ? `Rename "${renameTarget.folder.name}" on disk and update all indexed items inside.`
+            : `Rename "${renameTarget?.item.filename ?? ""}" on disk and update its index metadata.`
+        }
+        label={renameTarget?.kind === "folder" ? "Folder Name" : "Filename"}
+        placeholder={renameTarget?.kind === "folder" ? "Folder name" : "filename.jpg"}
+        submitLabel="Rename"
+        value={renameTarget?.value ?? ""}
+        busy={renaming}
+        onChange={(value) =>
+          setRenameTarget((prev) => (prev ? { ...prev, value } : prev))
+        }
+        onClose={() => {
+          if (!renaming) setRenameTarget(null);
+        }}
+        onSubmit={handleConfirmRename}
+      />
+
       <FolderUploadQueuePanel
         items={uploadItems}
         onClear={() => setUploadItems([])}
       />
 
-      {/* Add to Virtual Album Modal */}
-      <AddToVirtualAlbumModal
-        isOpen={addToAlbumOpen}
-        mediaIds={Array.from(selectedIds)}
-        onClose={() => setAddToAlbumOpen(false)}
-        onAdded={() => clearSelection()}
-      />
-
-      {/* Tag People Modal */}
-      <TagPersonModal
-        isOpen={tagPersonOpen}
-        mediaIds={Array.from(selectedIds)}
-        onClose={() => setTagPersonOpen(false)}
-        onTagged={() => clearSelection()}
-      />
-
-      <BulkTagsAndDateModal
-        isOpen={bulkMetaModal !== null}
-        mode={bulkMetaModal ?? "tags"}
-        mediaIds={Array.from(selectedIds)}
-        onClose={() => setBulkMetaModal(null)}
-        onUpdated={({ mode }) => {
-          clearSelection();
-          if (mode === "date") {
-            void loadFolder(activeLibraryId, urlPath, {
-              silent: true,
-              sort: sortOption,
-              q: debouncedQuery,
-            });
-          }
-        }}
-      />
-
-      {/* Context Menu (Dir vs Media File) */}
+      {/* Context Menu (Unified for Folders & Media Files) */}
       <ContextMenu
         isOpen={Boolean(contextMenu)}
         x={contextMenu?.x ?? 0}
         y={contextMenu?.y ?? 0}
-        header={
-          contextMenu?.target.kind === "folder"
+        header={(() => {
+          if (!contextMenu) return undefined;
+          const targetKey: FolderEntryKey =
+            contextMenu.target.kind === "folder"
+              ? `folder:${contextMenu.target.folder.path}`
+              : `media:${contextMenu.target.item.id}`;
+          if (selectedKeys.has(targetKey) && selectedKeys.size > 1) {
+            return `${selectedKeys.size} items selected`;
+          }
+          return contextMenu.target.kind === "folder"
             ? contextMenu.target.folder.name
-            : contextMenu?.target.kind === "media"
-              ? selectedIds.has(contextMenu.target.item.id) &&
-                selectedIds.size > 1
-                ? `${selectedIds.size} items selected`
-                : contextMenu.target.item.filename
-              : undefined
-        }
+            : contextMenu.target.item.filename;
+        })()}
         items={(() => {
           if (!contextMenu) return [] as ContextMenuItem[];
-          if (contextMenu.target.kind === "folder") {
-            const folder = contextMenu.target.folder;
-            const notEmpty = folder.itemCount > 0;
-            return [
-              {
-                id: "delete-folder",
-                label: "Delete Folder",
-                icon: <Trash2 className="h-3.5 w-3.5" />,
-                variant: "danger",
-                disabled: !isSpaceOwner || notEmpty,
-                hint: !isSpaceOwner
-                  ? "Owner only"
-                  : notEmpty
-                    ? `${folder.itemCount} item`
-                    : undefined,
-                onSelect: () => setDeleteFolderTarget(folder),
-              },
-            ];
+          const targetKey: FolderEntryKey =
+            contextMenu.target.kind === "folder"
+              ? `folder:${contextMenu.target.folder.path}`
+              : `media:${contextMenu.target.item.id}`;
+          const useSelection = selectedKeys.has(targetKey) && selectedKeys.size > 1;
+
+          const actionFolderPaths = useSelection
+            ? selectedFolderPaths
+            : contextMenu.target.kind === "folder"
+              ? [contextMenu.target.folder.path]
+              : [];
+          const actionMediaIds = useSelection
+            ? selectedMediaIds
+            : contextMenu.target.kind === "media"
+              ? [contextMenu.target.item.id]
+              : [];
+
+          const totalActionItems = actionFolderPaths.length + actionMediaIds.length;
+          const countSuffix = totalActionItems > 1 ? ` (${totalActionItems})` : "";
+
+          const items: ContextMenuItem[] = [];
+          if (!useSelection) {
+            if (contextMenu.target.kind === "folder") {
+              const targetFolder = contextMenu.target.folder;
+              items.push({
+                id: "open-folder",
+                label: "Open Folder",
+                icon: <FolderOpen className="h-3.5 w-3.5" />,
+                onSelect: () => handleNavigatePath(targetFolder.path),
+              });
+            } else {
+              const targetFile = contextMenu.target.item;
+              items.push({
+                id: "preview-file",
+                label: "Preview",
+                icon: <Eye className="h-3.5 w-3.5" />,
+                onSelect: () => setLightboxPhoto(targetFile),
+              });
+            }
           }
 
-          const mediaItem = contextMenu.target.item;
-          const targetIds =
-            selectedIds.has(mediaItem.id) && selectedIds.size > 1
-              ? Array.from(selectedIds)
-              : [mediaItem.id];
-          const countSuffix =
-            targetIds.length > 1 ? ` (${targetIds.length})` : "";
+          if (totalActionItems === 1) {
+            items.push({
+              id: "rename-entry",
+              label:
+                actionFolderPaths.length === 1 && actionMediaIds.length === 0
+                  ? "Rename Folder"
+                  : "Rename File",
+              icon:
+                actionFolderPaths.length === 1 && actionMediaIds.length === 0 ? (
+                  <FolderPen className="h-3.5 w-3.5" />
+                ) : (
+                  <Pencil className="h-3.5 w-3.5" />
+                ),
+              disabled: !isSpaceOwner,
+              hint: !isSpaceOwner ? "Owner only" : undefined,
+              onSelect: () => {
+                if (contextMenu.target.kind === "folder") {
+                  setRenameTarget({
+                    kind: "folder",
+                    folder: contextMenu.target.folder,
+                    value: contextMenu.target.folder.name,
+                  });
+                } else {
+                  setRenameTarget({
+                    kind: "file",
+                    item: contextMenu.target.item,
+                    value: contextMenu.target.item.filename,
+                  });
+                }
+              },
+            });
+          }
 
-          return [
+          items.push(
             {
-              id: "archive-media",
-              label: `Archive${countSuffix}`,
-              icon: <Archive className="h-3.5 w-3.5" />,
-              disabled: !canEditMedia,
-              hint: !canEditMedia ? "Editor+" : undefined,
+              id: "move-entries",
+              label: `Move to...${countSuffix}`,
+              icon: <FolderInput className="h-3.5 w-3.5" />,
+              disabled: !isSpaceOwner,
+              hint: !isSpaceOwner ? "Owner only" : undefined,
               onSelect: () =>
-                void moveMediaToFolderStatus(
-                  targetIds,
-                  "archive",
-                  mediaItem.filename,
+                setDestinationModal({
+                  mode: "move",
+                  folderPaths: actionFolderPaths,
+                  mediaIds: actionMediaIds,
+                }),
+            },
+            {
+              id: "copy-entries",
+              label: `Copy to...${countSuffix}`,
+              icon: <Copy className="h-3.5 w-3.5" />,
+              disabled: !isSpaceOwner,
+              hint: !isSpaceOwner ? "Owner only" : undefined,
+              onSelect: () =>
+                setDestinationModal({
+                  mode: "copy",
+                  folderPaths: actionFolderPaths,
+                  mediaIds: actionMediaIds,
+                }),
+            },
+            {
+              id: "download-zip",
+              label: `Download ZIP${countSuffix}`,
+              icon: <Download className="h-3.5 w-3.5" />,
+              onSelect: () =>
+                triggerDownloadZip(
+                  actionFolderPaths,
+                  actionMediaIds,
+                  !useSelection
+                    ? contextMenu.target.kind === "folder"
+                      ? contextMenu.target.folder.name
+                      : contextMenu.target.item.filename
+                    : breadcrumbs[breadcrumbs.length - 1]?.name || "files",
                 ),
             },
             {
-              id: "trash-media",
-              label: `Move to Trash${countSuffix}`,
+              id: "delete-entries",
+              label: `Delete Permanently${countSuffix}`,
               icon: <Trash2 className="h-3.5 w-3.5" />,
               variant: "danger",
-              disabled: !canEditMedia,
-              hint: !canEditMedia ? "Editor+" : undefined,
+              disabled: !isSpaceOwner,
+              hint: !isSpaceOwner ? "Owner only" : undefined,
               onSelect: () =>
-                void moveMediaToFolderStatus(
-                  targetIds,
-                  "trash",
-                  mediaItem.filename,
-                ),
+                openDeleteConfirmation(actionFolderPaths, actionMediaIds),
             },
-          ];
+          );
+
+          return items;
         })()}
         onClose={() => setContextMenu(null)}
       />
 
-      {/* Delete Empty Folder Confirm Dialog */}
+      {/* Unified Permanent Delete Confirm Dialog (Batch Folders & Media) */}
       <ConfirmDialog
-        isOpen={Boolean(deleteFolderTarget)}
+        isOpen={Boolean(deleteEntriesTarget)}
         onClose={() => {
-          if (!deletingFolder) setDeleteFolderTarget(null);
+          if (!deletingEntries) {
+            setDeleteEntriesTarget(null);
+            setDeleteNonMediaPrompt(null);
+          }
         }}
-        onConfirm={() => void handleConfirmDeleteFolder()}
-        title="Delete Empty Folder?"
-        description={`Remove empty folder "${deleteFolderTarget?.name ?? ""}" from disk? Folders that still contain files or subfolders will be rejected.`}
-        confirmLabel="Delete Folder"
+        onConfirm={() => void handleConfirmDeleteEntries()}
+        title={
+          deleteNonMediaPrompt
+            ? "Delete Including Non-Media Files?"
+            : "Permanently Delete Selected Items?"
+        }
+        description={(() => {
+          if (!deleteEntriesTarget) return "";
+          if (deleteNonMediaPrompt) {
+            return `Selected folder(s) contain ${deleteNonMediaPrompt.count} non-media file(s)${
+              deleteNonMediaPrompt.sampleFiles.length > 0
+                ? ` (e.g. ${deleteNonMediaPrompt.sampleFiles.join(", ")})`
+                : ""
+            }. Confirm to permanently remove everything from disk.`;
+          }
+          const parts: string[] = [];
+          if (deleteEntriesTarget.folderPaths.length > 0) {
+            const label =
+              deleteEntriesTarget.folderPaths.length === 1
+                ? `"${deleteEntriesTarget.folderNames[0]}"`
+                : `${deleteEntriesTarget.folderPaths.length} folders`;
+            parts.push(
+              deleteEntriesTarget.containedItemsCount > 0
+                ? `${label} (including all subfolders and ${deleteEntriesTarget.containedItemsCount}+ indexed item(s))`
+                : `${label} (including any subfolders and files inside)`,
+            );
+          }
+          if (deleteEntriesTarget.mediaIds.length > 0) {
+            parts.push(`${deleteEntriesTarget.mediaIds.length} standalone file(s)`);
+          }
+          return `This will permanently delete ${parts.join(" and ")} from disk. This action cannot be undone.`;
+        })()}
+        confirmLabel={
+          deleteNonMediaPrompt ? "Delete Everything Permanently" : "Delete Permanently"
+        }
         isDestructive
-        isLoading={deletingFolder}
+        isLoading={deletingEntries}
       />
 
       {/* Lightbox Modal */}
@@ -1295,6 +1600,7 @@ export const FoldersView: React.FC = () => {
             setLightboxPhoto(updated);
           }}
           onPhotoCreated={(created) => {
+            markSpaceFoldersCacheDirty();
             updateBrowseMedia((media) =>
               media.some((m) => m.id === created.id)
                 ? media
@@ -1302,6 +1608,7 @@ export const FoldersView: React.FC = () => {
             );
           }}
           onPhotoRemoved={(removedId) => {
+            markSpaceFoldersCacheDirty();
             removeMediaIds([removedId]);
             setLightboxPhoto(null);
           }}

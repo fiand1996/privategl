@@ -23,8 +23,8 @@ String _formatDuration(double? seconds) {
   return '$mins:${secs.toString().padLeft(2, '0')}';
 }
 
-/// Web-aligned folder card living alongside [FolderMediaGridCard] inside one
-/// unified file-manager grid.
+/// Pure File Manager folder card living alongside [FolderMediaGridCard] inside
+/// one unified grid with shared selection and action menus.
 class FolderGridTileCard extends StatelessWidget {
   const FolderGridTileCard({
     super.key,
@@ -32,29 +32,37 @@ class FolderGridTileCard extends StatelessWidget {
     required this.api,
     this.onTap,
     this.onLongPress,
-    this.disabled = false,
+    this.onSelectToggle,
+    this.onOpenMenu,
+    this.isSelected = false,
+    this.selectionMode = false,
   });
 
   final FolderEntryRecord folder;
   final PrivateGlApiClient api;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
-  final bool disabled;
+  final VoidCallback? onSelectToggle;
+  final VoidCallback? onOpenMenu;
+  final bool isSelected;
+  final bool selectionMode;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Opacity(
-      opacity: disabled ? 0.45 : 1,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: disabled ? null : onTap,
-        onLongPress: disabled ? null : onLongPress,
-        child: Container(
+    final accentFg = AppPalette.foregroundForAccent(p.accent);
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Container(
         decoration: BoxDecoration(
-          color: p.surface,
+          color: isSelected ? p.accent.withValues(alpha: 0.12) : p.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: p.borderSubtle),
+          border: Border.all(
+            color: isSelected ? p.accent : p.borderSubtle,
+            width: isSelected ? 2 : 1,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -63,77 +71,131 @@ class FolderGridTileCard extends StatelessWidget {
             Expanded(
               child: Container(
                 color: p.muted,
-                child: folder.coverMediaId != null
-                    ? Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          CachedNetworkImage(
-                            imageUrl: api.buildThumbnailUrl(
-                              folder.coverMediaId!,
-                              size: 'small',
-                            ),
-                            cacheKey: api.buildThumbnailCacheKey(
-                              folder.coverMediaId!,
-                              size: 'small',
-                            ),
-                            httpHeaders: api.authHeaders,
-                            memCacheWidth: 360,
-                            fit: BoxFit.cover,
-                            useOldImageOnUrlChange: true,
-                            fadeInDuration: Duration.zero,
-                            fadeOutDuration: Duration.zero,
-                            placeholderFadeInDuration: Duration.zero,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (folder.coverMediaId != null) ...[
+                      CachedNetworkImage(
+                        imageUrl: api.buildThumbnailUrl(
+                          folder.coverMediaId!,
+                          size: 'small',
+                        ),
+                        cacheKey: api.buildThumbnailCacheKey(
+                          folder.coverMediaId!,
+                          size: 'small',
+                        ),
+                        httpHeaders: api.authHeaders,
+                        memCacheWidth: 360,
+                        fit: BoxFit.cover,
+                        useOldImageOnUrlChange: true,
+                        fadeInDuration: Duration.zero,
+                        fadeOutDuration: Duration.zero,
+                        placeholderFadeInDuration: Duration.zero,
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.55),
+                            ],
                           ),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  Colors.black.withValues(alpha: 0.55),
-                                ],
-                              ),
-                            ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 8,
+                        bottom: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
                           ),
-                          Positioned(
-                            left: 8,
-                            bottom: 8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: p.canvas.withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.folder, size: 12, color: p.accent),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'Folder',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.accent,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                          decoration: BoxDecoration(
+                            color: p.canvas.withValues(alpha: 0.85),
+                            borderRadius: BorderRadius.circular(999),
                           ),
-                        ],
-                      )
-                    : Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.folder, size: 12, color: p.accent),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Folder',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.accent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ] else
+                      Center(
                         child: Icon(
                           Icons.folder_outlined,
                           size: 44,
                           color: p.accent.withValues(alpha: 0.82),
                         ),
                       ),
+                    if (isSelected)
+                      Container(color: p.accent.withValues(alpha: 0.16)),
+                    if (selectionMode || isSelected)
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        child: GestureDetector(
+                          onTap: onSelectToggle ?? onTap,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? p.accent
+                                  : Colors.black.withValues(alpha: 0.48),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isSelected
+                                    ? p.accent
+                                    : Colors.white.withValues(alpha: 0.85),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: isSelected
+                                ? Icon(
+                                    Icons.check,
+                                    size: 14,
+                                    color: accentFg,
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                    if (onOpenMenu != null && !selectionMode)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: GestureDetector(
+                          onTap: onOpenMenu,
+                          child: Container(
+                            padding: const EdgeInsets.all(5),
+                            decoration: BoxDecoration(
+                              color: p.canvas.withValues(alpha: 0.82),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.more_vert,
+                              size: 14,
+                              color: p.contentSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
             Container(
@@ -181,12 +243,12 @@ class FolderGridTileCard extends StatelessWidget {
           ],
         ),
       ),
-      ),
     );
   }
 }
 
-/// Web-aligned file-manager media card with filename and file-size footer.
+/// Pure File Manager media card with filename, file-size footer, selection
+/// checkbox, and actions menu trigger (no gallery curation chrome).
 class FolderMediaGridCard extends StatelessWidget {
   const FolderMediaGridCard({
     super.key,
@@ -194,7 +256,7 @@ class FolderMediaGridCard extends StatelessWidget {
     required this.api,
     required this.onTap,
     this.onLongPress,
-    this.onToggleFavorite,
+    this.onOpenMenu,
     this.isSelected = false,
     this.selectionMode = false,
     this.onSelectToggle,
@@ -204,7 +266,7 @@ class FolderMediaGridCard extends StatelessWidget {
   final PrivateGlApiClient api;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final VoidCallback? onToggleFavorite;
+  final VoidCallback? onOpenMenu;
   final bool isSelected;
   final bool selectionMode;
   final VoidCallback? onSelectToggle;
@@ -212,6 +274,7 @@ class FolderMediaGridCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final accentFg = AppPalette.foregroundForAccent(p.accent);
     final badgeLabel = item.isVideo
         ? _formatDuration(item.durationSeconds)
         : item.isGif
@@ -288,66 +351,32 @@ class FolderMediaGridCard extends StatelessWidget {
                               ),
                             ),
                             child: isSelected
-                                ? const Icon(
+                                ? Icon(
                                     Icons.check,
                                     size: 14,
-                                    color: Colors.white,
+                                    color: accentFg,
                                   )
                                 : null,
                           ),
                         ),
                       ),
-                    if (onToggleFavorite != null && !selectionMode)
+                    if (onOpenMenu != null && !selectionMode)
                       Positioned(
                         top: 6,
                         right: 6,
                         child: GestureDetector(
-                          onTap: onToggleFavorite,
+                          onTap: onOpenMenu,
                           child: Container(
                             padding: const EdgeInsets.all(5),
                             decoration: BoxDecoration(
-                              color: p.canvas.withValues(alpha: 0.78),
+                              color: p.canvas.withValues(alpha: 0.82),
                               shape: BoxShape.circle,
                             ),
                             child: Icon(
-                              item.isFavorite
-                                  ? Icons.favorite
-                                  : Icons.favorite_border,
-                              size: 13,
-                              color: item.isFavorite
-                                  ? p.danger
-                                  : p.contentSecondary,
+                              Icons.more_vert,
+                              size: 14,
+                              color: p.contentSecondary,
                             ),
-                          ),
-                        ),
-                      ),
-                    if (item.rating > 0)
-                      Positioned(
-                        left: 6,
-                        bottom: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: p.canvas.withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.star, size: 10, color: p.warning),
-                              const SizedBox(width: 2),
-                              Text(
-                                '${item.rating}',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: p.warning,
-                                ),
-                              ),
-                            ],
                           ),
                         ),
                       ),
@@ -424,7 +453,6 @@ class FolderListRow extends StatelessWidget {
     this.isFolder = false,
     this.isSelected = false,
     this.selectionMode = false,
-    this.disabled = false,
     required this.api,
     this.onTap,
     this.onLongPress,
@@ -438,14 +466,14 @@ class FolderListRow extends StatelessWidget {
   final bool isFolder;
   final bool isSelected;
   final bool selectionMode;
-  final bool disabled;
   final PrivateGlApiClient api;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final Widget? trailing;
 
   static String formatMediaSubtitle(MediaItemRecord item) {
-    final parsed = DateTime.tryParse(item.takenAt ?? item.fileCreatedAt)?.toLocal();
+    final parsed =
+        DateTime.tryParse(item.takenAt ?? item.fileCreatedAt)?.toLocal();
     final date = parsed != null ? DateFormat('MMM d, y').format(parsed) : '';
     final size = formatFolderBytes(item.sizeBytes);
     return date.isNotEmpty ? '$size · $date' : size;
@@ -454,12 +482,9 @@ class FolderListRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Opacity(
-      opacity: disabled ? 0.45 : 1,
-      child: ListTile(
-        enabled: !disabled,
-        onTap: disabled ? null : onTap,
-        onLongPress: disabled ? null : onLongPress,
+    return ListTile(
+      onTap: onTap,
+      onLongPress: onLongPress,
       tileColor: isSelected ? p.accent.withValues(alpha: 0.12) : null,
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(10),
@@ -490,7 +515,7 @@ class FolderListRow extends StatelessWidget {
                       fadeOutDuration: Duration.zero,
                       placeholderFadeInDuration: Duration.zero,
                     ),
-                    if (!isFolder && (selectionMode || isSelected))
+                    if (selectionMode || isSelected)
                       Container(
                         color: isSelected
                             ? p.accent.withValues(alpha: 0.45)
@@ -504,7 +529,7 @@ class FolderListRow extends StatelessWidget {
                           color: Colors.white,
                         ),
                       ),
-                    if (isFolder)
+                    if (isFolder && !selectionMode && !isSelected)
                       Positioned(
                         right: 2,
                         bottom: 2,
@@ -519,9 +544,30 @@ class FolderListRow extends StatelessWidget {
                       ),
                   ],
                 )
-              : Icon(
-                  isFolder ? Icons.folder_outlined : Icons.image_outlined,
-                  color: isFolder ? p.accent : p.contentSubtle,
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Center(
+                      child: Icon(
+                        isFolder ? Icons.folder_outlined : Icons.image_outlined,
+                        color: isFolder ? p.accent : p.contentSubtle,
+                      ),
+                    ),
+                    if (selectionMode || isSelected)
+                      Container(
+                        color: isSelected
+                            ? p.accent.withValues(alpha: 0.45)
+                            : Colors.black.withValues(alpha: 0.28),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          isSelected
+                              ? Icons.check_circle
+                              : Icons.radio_button_unchecked,
+                          size: 20,
+                          color: Colors.white,
+                        ),
+                      ),
+                  ],
                 ),
         ),
       ),
@@ -542,7 +588,6 @@ class FolderListRow extends StatelessWidget {
         style: TextStyle(fontSize: 11, color: p.contentMuted),
       ),
       trailing: trailing,
-      ),
     );
   }
 }

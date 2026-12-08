@@ -1,5 +1,5 @@
 import { FolderSubdirectory, MediaItemRecord, MediaType } from "@repo/contracts";
-import { Check, Folder, Heart, Star } from "lucide-react";
+import { Check, Folder, MoreVertical } from "lucide-react";
 import React from "react";
 import { api } from "../../../common/lib/api-client";
 import {
@@ -17,7 +17,7 @@ interface FolderMediaGridCardProps {
   onClick: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onSelectToggle: (e: React.MouseEvent) => void;
-  onToggleFavorite: (e: React.MouseEvent) => void;
+  onOpenMenu: (e: React.MouseEvent) => void;
 }
 
 export const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
@@ -27,7 +27,7 @@ export const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
   onClick,
   onContextMenu,
   onSelectToggle,
-  onToggleFavorite,
+  onOpenMenu,
 }) => {
   const canHoverPlay = item.mediaType === MediaType.VIDEO || isAnimatedImage(item);
   const { shouldPlay, onMouseEnter, onMouseLeave } = useHoverPlay(canHoverPlay);
@@ -63,7 +63,7 @@ export const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
           className={`absolute top-2 left-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border transition-all cursor-pointer ${
             isSelected
               ? "border-accent bg-accent text-accent-foreground shadow-sm opacity-100"
-              : `border-border-strong bg-canvas/80 text-content-primary backdrop-blur-xs ${
+              : `border-border-strong bg-canvas/80 text-content-primary backdrop-blur-xs focus-visible:opacity-100 ${
                   hasSelection
                     ? "opacity-90"
                     : "opacity-0 group-hover:opacity-100"
@@ -73,31 +73,15 @@ export const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
           {isSelected && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
         </button>
 
-        {/* Favorite Heart Quick Toggle */}
+        {/* File Actions Menu Button */}
         <button
           type="button"
-          aria-label={
-            item.isFavorite ? "Remove from favorites" : "Add to favorites"
-          }
-          onClick={onToggleFavorite}
-          className={`absolute top-2 right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full backdrop-blur-xs transition-all cursor-pointer ${
-            item.isFavorite
-              ? "bg-canvas/80 text-danger opacity-100"
-              : "bg-canvas/70 text-content-secondary hover:text-content-primary opacity-0 group-hover:opacity-100"
-          }`}
+          aria-label={`Actions for ${item.filename}`}
+          onClick={onOpenMenu}
+          className="absolute top-2 right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/80 text-content-secondary hover:text-content-primary backdrop-blur-xs opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
         >
-          <Heart
-            className={`h-3.5 w-3.5 ${item.isFavorite ? "fill-current" : ""}`}
-          />
+          <MoreVertical className="h-3.5 w-3.5" />
         </button>
-
-        {/* Rating Star Pill */}
-        {item.rating > 0 && (
-          <div className="absolute bottom-2 left-2 z-10 flex items-center gap-0.5 rounded-full bg-canvas/85 px-1.5 py-0.5 text-[10px] font-semibold text-warning backdrop-blur-xs">
-            <Star className="h-2.5 w-2.5 fill-warning" />
-            <span>{item.rating}</span>
-          </div>
-        )}
 
         {/* Bottom Right Video / Animated GIF Badge */}
         <MediaTypeBadge item={item} variant="folder" />
@@ -121,20 +105,31 @@ export const FolderMediaGridCard: React.FC<FolderMediaGridCardProps> = ({
 
 interface FolderGridTileProps {
   folder: FolderSubdirectory;
-  onOpen: () => void;
+  isSelected: boolean;
+  hasSelection: boolean;
+  onClick: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
+  onSelectToggle: (e: React.MouseEvent) => void;
+  onOpenMenu: (e: React.MouseEvent) => void;
 }
 
 export const FolderGridTile: React.FC<FolderGridTileProps> = ({
   folder,
-  onOpen,
+  isSelected,
+  hasSelection,
+  onClick,
   onContextMenu,
+  onSelectToggle,
+  onOpenMenu,
 }) => (
-  <button
-    type="button"
-    onClick={onOpen}
+  <div
+    onClick={onClick}
     onContextMenu={onContextMenu}
-    className="group relative flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface hover:border-border-hover hover:bg-surface-hover transition-all text-left cursor-pointer"
+    className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-surface transition-all cursor-pointer select-none ${
+      isSelected
+        ? "border-accent ring-2 ring-accent/70"
+        : "border-border-subtle hover:border-border-hover hover:bg-surface-hover"
+    }`}
   >
     {/* Square Folder Preview Area */}
     <div className="relative aspect-square w-full overflow-hidden bg-muted flex items-center justify-center">
@@ -144,7 +139,11 @@ export const FolderGridTile: React.FC<FolderGridTileProps> = ({
             src={api.photos.getThumbnailUrl(folder.coverMediaId, "small")}
             alt={folder.name}
             loading="lazy"
-            className="h-full w-full object-cover opacity-85 group-hover:scale-105 group-hover:opacity-100 transition-all duration-300"
+            className={`h-full w-full object-cover opacity-85 transition-all duration-300 ${
+              isSelected
+                ? "scale-[0.94] rounded-xl opacity-95"
+                : "group-hover:scale-105 group-hover:opacity-100"
+            }`}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-canvas/80 via-canvas/15 to-transparent" />
           <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-canvas/85 px-2 py-0.5 text-[10px] font-semibold text-accent backdrop-blur-xs">
@@ -157,6 +156,32 @@ export const FolderGridTile: React.FC<FolderGridTileProps> = ({
           <Folder className="h-12 w-12 stroke-[1.5]" />
         </div>
       )}
+
+      {/* Folder Selection Checkbox */}
+      <button
+        type="button"
+        aria-label={`Select folder ${folder.name}`}
+        onClick={onSelectToggle}
+        className={`absolute top-2 left-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border transition-all cursor-pointer ${
+          isSelected
+            ? "border-accent bg-accent text-accent-foreground shadow-sm opacity-100"
+            : `border-border-strong bg-canvas/80 text-content-primary backdrop-blur-xs focus-visible:opacity-100 ${
+                hasSelection ? "opacity-90" : "opacity-0 group-hover:opacity-100"
+              }`
+        }`}
+      >
+        {isSelected && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+      </button>
+
+      {/* Folder Actions Menu Button */}
+      <button
+        type="button"
+        aria-label={`Actions for folder ${folder.name}`}
+        onClick={onOpenMenu}
+        className="absolute top-2 right-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-canvas/80 text-content-secondary hover:text-content-primary backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+      >
+        <MoreVertical className="h-3.5 w-3.5" />
+      </button>
     </div>
 
     {/* Folder Footer Caption */}
@@ -171,5 +196,5 @@ export const FolderGridTile: React.FC<FolderGridTileProps> = ({
         {folder.itemCount}
       </span>
     </div>
-  </button>
+  </div>
 );

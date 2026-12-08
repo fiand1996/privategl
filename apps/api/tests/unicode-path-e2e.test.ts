@@ -349,24 +349,31 @@ function describeSuite(): void {
     assert.equal(uploadJson.data.finalFilename, UPLOAD_FILENAME);
 
     // 11. Move media out of promo%20april into Unicode subfolder, then delete empty promo%20april
-    const moveRes = await apiJson<{ movedCount: number; failedCount: number }>("/folders/move", {
-      method: "POST",
-      body: JSON.stringify({
-        mediaIds: [samplePhotoId],
-        targetLibraryId: libraryId,
-        targetPath: createdSubPath,
-      }),
-    });
+    const moveRes = await apiJson<{ movedMediaCount: number; failedCount: number }>(
+      "/folders/entries/move",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          sourceLibraryId: libraryId,
+          mediaIds: [samplePhotoId],
+          targetLibraryId: libraryId,
+          targetPath: createdSubPath,
+        }),
+      }
+    );
     assert.equal(moveRes.status, 200);
-    assert.equal(moveRes.body.data!.movedCount, 1);
+    assert.equal(moveRes.body.data!.movedMediaCount, 1);
     assert.equal(moveRes.body.data!.failedCount, 0);
 
-    const delRes = await apiJson<{ deleted: boolean }>(
-      `/folders?libraryId=${encodeURIComponent(libraryId)}&path=${encodeURIComponent(LITERAL_PCT20_DIR)}`,
-      { method: "DELETE" }
-    );
+    const delRes = await apiJson<{ deletedFoldersCount: number }>("/folders/entries/delete", {
+      method: "POST",
+      body: JSON.stringify({
+        libraryId,
+        folderPaths: [LITERAL_PCT20_DIR],
+      }),
+    });
     assert.equal(delRes.status, 200);
-    assert.equal(delRes.body.data!.deleted, true);
+    assert.equal(delRes.body.data!.deletedFoldersCount, 1);
     assert.equal(existsSync(join(libRoot, LITERAL_PCT20_DIR)), false);
 
     // 12. Legacy NFC DB migration safety check: seed a file on disk + insert its legacy NFC DB record,

@@ -116,7 +116,7 @@ function pruneEmptyDirectoryAlbumsInTx(
     .run();
 }
 
-function pruneEmptyDirectoryAlbums(libraryId: string): void {
+export function pruneEmptyDirectoryAlbums(libraryId: string): void {
   db.transaction((tx) => {
     pruneEmptyDirectoryAlbumsInTx(tx, libraryId);
   });
