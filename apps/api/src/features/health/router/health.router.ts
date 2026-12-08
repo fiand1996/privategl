@@ -15,3 +15,15 @@ healthRouter.get(
   requireRole([UserRole.ADMIN]),
   HealthController.checkUpdate,
 );
+healthRouter.get(
+  "/jobs",
+  requireAuthOrApiKey,
+  requireRole([UserRole.ADMIN]),
+  HealthController.getJobs,
+);
+healthRouter.post(
+  "/jobs/:queueId/:action",
+  requireAuthOrApiKey,
+  requireRole([UserRole.ADMIN]),
+  HealthController.runQueueAction,
+);

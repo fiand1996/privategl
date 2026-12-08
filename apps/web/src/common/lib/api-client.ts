@@ -95,6 +95,10 @@ import type {
   SpaceAssistantPolicy,
   SpaceRecord,
   SseEventType,
+  SystemJobsOverview,
+  SystemQueueAction,
+  SystemQueueActionResult,
+  SystemQueueId,
   TagRecord,
   TestAssistantProviderInput,
   TestAssistantProviderResult,
@@ -411,6 +415,9 @@ export const api = {
       api.get<ReleaseUpdateStatus>(
         refresh ? "/health/update?refresh=true" : "/health/update",
       ),
+    getJobs: () => api.get<SystemJobsOverview>("/health/jobs"),
+    runQueueAction: (queueId: SystemQueueId, action: SystemQueueAction) =>
+      api.post<SystemQueueActionResult>(`/health/jobs/${queueId}/${action}`),
   },
 
   settings: {

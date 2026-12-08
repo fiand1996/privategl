@@ -2,8 +2,11 @@ import type {
   AlbumUpdatedAction,
   MediaUpdatedReason,
   SseEventType,
+  SystemQueueAction,
+  SystemQueueId,
   ThemeMode,
 } from "./enums.js";
+import type { ScanProgressEventData } from "./libraries.js";
 
 // ==========================================
 // Health & System DTOs
@@ -209,4 +212,50 @@ export interface DatabaseBackupListResponse {
   databasePath: string;
   databaseSizeBytes: number;
   backups: DatabaseBackupRecord[];
+}
+
+// ==========================================
+// Background Job & Queue Monitor DTOs
+// ==========================================
+
+export interface QueueFailedJobSummary {
+  id: string;
+  name: string;
+  failedReason: string;
+  attemptsMade: number;
+  timestamp: number;
+}
+
+export interface QueueMonitorStatus {
+  id: SystemQueueId;
+  name: string;
+  redisAvailable: boolean;
+  paused: boolean;
+  counts: {
+    active: number;
+    waiting: number;
+    delayed: number;
+    failed: number;
+  };
+  recentFailed: QueueFailedJobSummary[];
+}
+
+export interface SystemQueueActionResult {
+  queueId: SystemQueueId;
+  action: SystemQueueAction;
+  affectedCount: number;
+  queue: QueueMonitorStatus;
+}
+
+export interface SystemJobsOverview {
+  queues: QueueMonitorStatus[];
+  activeScans: ScanProgressEventData[];
+  maintenance: {
+    autoScanIntervalMinutes: number;
+    enableFileWatcher: boolean;
+    watchedLibrariesCount: number;
+    trashRetentionDays: number;
+    resumeInterruptedScansOnBoot: boolean;
+  };
+  checkedAt: string;
 }

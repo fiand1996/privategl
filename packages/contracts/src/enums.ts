@@ -404,3 +404,27 @@ export const DUPLICATE_CHECK_MODES = [
   DuplicateCheckMode.NEAR,
   DuplicateCheckMode.BOTH,
 ] as const;
+
+export enum SystemQueueId {
+  THUMBNAIL = "thumbnail",
+  ML = "ml",
+}
+
+export const SYSTEM_QUEUE_IDS = [
+  SystemQueueId.THUMBNAIL,
+  SystemQueueId.ML,
+] as const;
+
+export enum SystemQueueAction {
+  PAUSE = "pause",
+  RESUME = "resume",
+  RETRY_FAILED = "retry-failed",
+  CLEAN_FAILED = "clean-failed",
+}
+
+export const SYSTEM_QUEUE_ACTIONS = [
+  SystemQueueAction.PAUSE,
+  SystemQueueAction.RESUME,
+  SystemQueueAction.RETRY_FAILED,
+  SystemQueueAction.CLEAN_FAILED,
+] as const;
