@@ -34,6 +34,8 @@ import type {
   BulkUpdateMediaInput,
   CleanupThumbnailsResult,
   ThumbnailCacheStats,
+  CopyMediaInput,
+  CopyMediaResult,
   CreateApiKeyInput,
   CreateApiKeyResult,
   CreateAssistantProviderInput,
@@ -75,6 +77,8 @@ import type {
   MediaTimelineResponse,
   MediaTimelineView,
   MergePeopleInput,
+  MoveFolderInput,
+  MoveFolderResult,
   MoveMediaInput,
   MoveMediaResult,
   NearDuplicatesResponse,
@@ -91,6 +95,10 @@ import type {
   RegenerateThumbnailsResult,
   RegisterInput,
   ReleaseUpdateStatus,
+  RenameFileInput,
+  RenameFileResult,
+  RenameFolderInput,
+  RenameFolderResult,
   SingleUpdateMediaInput,
   SpaceAssistantPolicy,
   SpaceRecord,
@@ -690,10 +698,26 @@ export const api = {
         libraryId: input.libraryId,
         path: input.path,
       });
+      if (input.recursive) params.set("recursive", "true");
+      if (input.deleteNonMedia) params.set("deleteNonMedia", "true");
       return api.delete<DeleteFolderResult>(`/folders?${params.toString()}`);
     },
+    renameFile: (input: RenameFileInput) =>
+      api.patch<RenameFileResult>("/folders/file/rename", input),
+    renameFolder: (input: RenameFolderInput) =>
+      api.patch<RenameFolderResult>("/folders/rename", input),
     move: async (input: MoveMediaInput): Promise<MoveMediaResult> => {
       const res = await api.post<MoveMediaResult>("/folders/move", input);
+      window.dispatchEvent(new Event("privategl:stats-dirty"));
+      return res;
+    },
+    moveFolder: async (input: MoveFolderInput): Promise<MoveFolderResult> => {
+      const res = await api.post<MoveFolderResult>("/folders/move-folder", input);
+      window.dispatchEvent(new Event("privategl:stats-dirty"));
+      return res;
+    },
+    copy: async (input: CopyMediaInput): Promise<CopyMediaResult> => {
+      const res = await api.post<CopyMediaResult>("/folders/copy", input);
       window.dispatchEvent(new Event("privategl:stats-dirty"));
       return res;
     },

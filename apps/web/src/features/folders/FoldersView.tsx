@@ -6,7 +6,17 @@ import {
   MediaItemRecord,
   SpaceRole,
 } from "@repo/contracts";
-import { Archive, FolderOpen, Search, Trash2 } from "lucide-react";
+import {
+  Archive,
+  Copy,
+  Download,
+  FolderInput,
+  FolderOpen,
+  FolderPen,
+  Pencil,
+  Search,
+  Trash2,
+} from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "../../common/components/ui/Button";
@@ -24,7 +34,7 @@ import {
   registerRestorationClearListener,
   registerRestorationDirtyListener,
 } from "../../common/hooks/useViewRestoration";
-import { api, getStoredSpaceId } from "../../common/lib/api-client";
+import { ApiError, api, getStoredSpaceId } from "../../common/lib/api-client";
 import { useMediaSseSync } from "../photos/hooks/useMediaSseSync";
 import { getErrorMessage } from "../../common/lib/errors";
 import { useSpace } from "../../context/SpaceContext";
@@ -46,9 +56,13 @@ import { FolderListTable } from "./components/FolderListTable";
 import {
   CreateFolderModal,
   FolderDropOverlay,
+  FolderNameModal,
   FolderUploadQueuePanel,
 } from "./components/FolderUploadPanel";
-import { MoveToFolderModal } from "./components/MoveToFolderModal";
+import {
+  type DestinationPickerMode,
+  MoveToFolderModal,
+} from "./components/MoveToFolderModal";
 import {
   FOLDER_VIEW_MODE_STORAGE_KEY,
   FolderUploadQueueItem,
@@ -143,14 +157,28 @@ export const FoldersView: React.FC = () => {
   const [addToAlbumOpen, setAddToAlbumOpen] = useState(false);
   const [tagPersonOpen, setTagPersonOpen] = useState(false);
   const [bulkMetaModal, setBulkMetaModal] = useState<BulkMetadataMode | null>(null);
-  const [moveTargetIds, setMoveTargetIds] = useState<string[] | null>(null);
+  const [destinationModal, setDestinationModal] = useState<
+    | { mode: Extract<DestinationPickerMode, "move-media" | "copy-media">; mediaIds: string[] }
+    | { mode: "move-folder"; folder: FolderSubdirectory }
+    | null
+  >(null);
 
-  // Create & Delete Folder State
+  // Create, Rename & Delete Folder/File State
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [mkdirBusy, setMkdirBusy] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<
+    | { kind: "folder"; folder: FolderSubdirectory; value: string }
+    | { kind: "file"; item: MediaItemRecord; value: string }
+    | null
+  >(null);
+  const [renaming, setRenaming] = useState(false);
   const [deleteFolderTarget, setDeleteFolderTarget] =
     useState<FolderSubdirectory | null>(null);
+  const [deleteNonMediaPrompt, setDeleteNonMediaPrompt] = useState<{
+    count: number;
+    sampleFiles: string[];
+  } | null>(null);
   const [deletingFolder, setDeletingFolder] = useState(false);
 
   // Context Menu State
@@ -686,10 +714,14 @@ export const FoldersView: React.FC = () => {
   const handleConfirmDeleteFolder = async () => {
     if (!deleteFolderTarget || !activeLibraryId || deletingFolder) return;
     setDeletingFolder(true);
+    const isRecursive = deleteFolderTarget.itemCount > 0 || deleteNonMediaPrompt !== null;
+    const forceNonMedia = deleteNonMediaPrompt !== null;
     try {
-      await api.folders.deleteFolder({
+      const res = await api.folders.deleteFolder({
         libraryId: activeLibraryId,
         path: deleteFolderTarget.path,
+        recursive: isRecursive,
+        deleteNonMedia: forceNonMedia,
       });
       const removedPath = deleteFolderTarget.path;
       const removedName = deleteFolderTarget.name;
@@ -711,11 +743,77 @@ export const FoldersView: React.FC = () => {
         return updated;
       });
       setDeleteFolderTarget(null);
-      toastSuccess(`Deleted folder "${removedName}"`);
+      setDeleteNonMediaPrompt(null);
+      const removedSuffix =
+        res.deletedMediaCount && res.deletedMediaCount > 0
+          ? ` (${res.deletedMediaCount} media removed)`
+          : "";
+      toastSuccess(`Deleted folder "${removedName}"${removedSuffix}`);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && !forceNonMedia) {
+        const details = err.details as
+          | { nonMediaFilesCount?: number; sampleFiles?: string[] }
+          | undefined;
+        if (typeof details?.nonMediaFilesCount === "number") {
+          setDeleteNonMediaPrompt({
+            count: details.nonMediaFilesCount,
+            sampleFiles: details.sampleFiles ?? [],
+          });
+          return;
+        }
+      }
+      // Also allow retry recursively if an empty check failed because of hidden/unindexed subfolders
+      if (
+        err instanceof ApiError &&
+        err.status === 400 &&
+        !isRecursive &&
+        err.message.toLowerCase().includes("not empty")
+      ) {
+        setDeleteNonMediaPrompt({ count: 0, sampleFiles: [] });
+        return;
+      }
       toastError("Cannot delete folder", getErrorMessage(err));
     } finally {
       setDeletingFolder(false);
+    }
+  };
+
+  const handleConfirmRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameTarget || !activeLibraryId || renaming) return;
+    const trimmed = renameTarget.value.trim();
+    if (!trimmed) return;
+
+    setRenaming(true);
+    try {
+      if (renameTarget.kind === "file") {
+        const res = await api.folders.renameFile({
+          libraryId: activeLibraryId,
+          mediaId: renameTarget.item.id,
+          newFilename: trimmed,
+        });
+        updateBrowseMedia((media) =>
+          media.map((m) => (m.id === res.item.id ? res.item : m)),
+        );
+        toastSuccess(`Renamed to "${res.item.filename}"`);
+      } else {
+        const res = await api.folders.renameFolder({
+          libraryId: activeLibraryId,
+          path: renameTarget.folder.path,
+          newName: trimmed,
+        });
+        toastSuccess(`Renamed folder to "${res.name}"`);
+        void loadFolder(activeLibraryId, urlPath, {
+          silent: true,
+          sort: sortOption,
+          q: debouncedQuery,
+        });
+      }
+      setRenameTarget(null);
+    } catch (err) {
+      toastError("Rename failed", getErrorMessage(err));
+    } finally {
+      setRenaming(false);
     }
   };
 
@@ -888,6 +986,77 @@ export const FoldersView: React.FC = () => {
     [activeLibraryId, spaceScope, urlPath, navKey, sortOption, debouncedQuery, loadFolder, toastSuccess, toastError],
   );
 
+  useEffect(() => {
+    const anyModalOpen =
+      Boolean(lightboxPhoto) ||
+      Boolean(destinationModal) ||
+      Boolean(renameTarget) ||
+      Boolean(deleteFolderTarget) ||
+      mkdirOpen ||
+      addToAlbumOpen ||
+      tagPersonOpen ||
+      bulkMetaModal !== null;
+
+    if (anyModalOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === "Escape" && selectedIds.size > 0) {
+        e.preventDefault();
+        clearSelection();
+        return;
+      }
+
+      if (e.key === "F2" && isSpaceOwner && selectedIds.size === 1) {
+        const selectedId = Array.from(selectedIds)[0];
+        const targetItem = (browseDataRef.current?.media ?? []).find(
+          (m) => m.id === selectedId,
+        );
+        if (targetItem) {
+          e.preventDefault();
+          setRenameTarget({
+            kind: "file",
+            item: targetItem,
+            value: targetItem.filename,
+          });
+        }
+        return;
+      }
+
+      if (e.key === "Delete" && canEditMedia && selectedIds.size > 0) {
+        e.preventDefault();
+        void handleBulkTrash();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    lightboxPhoto,
+    destinationModal,
+    renameTarget,
+    deleteFolderTarget,
+    mkdirOpen,
+    addToAlbumOpen,
+    tagPersonOpen,
+    bulkMetaModal,
+    selectedIds,
+    isSpaceOwner,
+    canEditMedia,
+    clearSelection,
+    handleBulkTrash,
+  ]);
+
   if (loadingLibs) {
     return (
       <div className="p-6 space-y-4">
@@ -1051,7 +1220,9 @@ export const FoldersView: React.FC = () => {
           onToggleSelectAllMedia={toggleSelectAllMedia}
           onApplyMediaSelection={applyMediaSelection}
           onToggleFavorite={(item, e) => void handleToggleFavorite(item, e)}
-          onMoveItem={(mediaId) => setMoveTargetIds([mediaId])}
+          onMoveItem={(mediaId) =>
+            setDestinationModal({ mode: "move-media", mediaIds: [mediaId] })
+          }
           onArchiveItem={(item, e) => void handleSingleArchive(item, e)}
           onTrashItem={(item, e) => void handleSingleTrash(item, e)}
         />
@@ -1106,7 +1277,12 @@ export const FoldersView: React.FC = () => {
         onTagPerson={() => setTagPersonOpen(true)}
         onTag={() => setBulkMetaModal("tags")}
         onEditDate={() => setBulkMetaModal("date")}
-        onMove={() => setMoveTargetIds(Array.from(selectedIds))}
+        onMove={() =>
+          setDestinationModal({
+            mode: "move-media",
+            mediaIds: Array.from(selectedIds),
+          })
+        }
         onReindexMl={(modules) => void handleBulkReindexMl(modules)}
         onDownloadZip={() =>
           triggerSelectedZipDownload(
@@ -1120,14 +1296,22 @@ export const FoldersView: React.FC = () => {
         onDeselect={clearSelection}
       />
 
-      {/* Move Files Modal */}
+      {/* Destination Picker Modal (Move / Copy Files / Move Folder) */}
       <MoveToFolderModal
-        isOpen={Boolean(moveTargetIds && moveTargetIds.length > 0)}
-        mediaIds={moveTargetIds || []}
+        isOpen={Boolean(destinationModal)}
+        mode={destinationModal?.mode ?? "move-media"}
+        mediaIds={
+          destinationModal && destinationModal.mode !== "move-folder"
+            ? destinationModal.mediaIds
+            : []
+        }
+        sourceFolder={
+          destinationModal?.mode === "move-folder" ? destinationModal.folder : null
+        }
         libraries={libraries}
         currentLibraryId={activeLibraryId}
         currentPath={urlPath}
-        onClose={() => setMoveTargetIds(null)}
+        onClose={() => setDestinationModal(null)}
         onMoved={(res) => {
           if (res.movedIds.length > 0) {
             removeMediaIds(res.movedIds);
@@ -1139,6 +1323,21 @@ export const FoldersView: React.FC = () => {
           }
           clearSelection();
         }}
+        onCopied={() => {
+          void loadFolder(activeLibraryId, urlPath, {
+            silent: true,
+            sort: sortOption,
+            q: debouncedQuery,
+          });
+          clearSelection();
+        }}
+        onFolderMoved={() => {
+          void loadFolder(activeLibraryId, urlPath, {
+            silent: true,
+            sort: sortOption,
+            q: debouncedQuery,
+          });
+        }}
       />
 
       <CreateFolderModal
@@ -1149,6 +1348,28 @@ export const FoldersView: React.FC = () => {
         onFolderNameChange={setNewFolderName}
         onClose={() => setMkdirOpen(false)}
         onSubmit={handleCreateFolderSubmit}
+      />
+
+      <FolderNameModal
+        isOpen={Boolean(renameTarget)}
+        title={renameTarget?.kind === "folder" ? "Rename Folder" : "Rename File"}
+        description={
+          renameTarget?.kind === "folder"
+            ? `Rename "${renameTarget.folder.name}" on disk and update all indexed items inside.`
+            : `Rename "${renameTarget?.item.filename ?? ""}" while keeping albums, tags, and thumbnails intact.`
+        }
+        label={renameTarget?.kind === "folder" ? "Folder Name" : "Filename"}
+        placeholder={renameTarget?.kind === "folder" ? "Folder name" : "filename.jpg"}
+        submitLabel="Rename"
+        value={renameTarget?.value ?? ""}
+        busy={renaming}
+        onChange={(value) =>
+          setRenameTarget((prev) => (prev ? { ...prev, value } : prev))
+        }
+        onClose={() => {
+          if (!renaming) setRenameTarget(null);
+        }}
+        onSubmit={handleConfirmRename}
       />
 
       <FolderUploadQueuePanel
@@ -1208,20 +1429,62 @@ export const FoldersView: React.FC = () => {
           if (!contextMenu) return [] as ContextMenuItem[];
           if (contextMenu.target.kind === "folder") {
             const folder = contextMenu.target.folder;
-            const notEmpty = folder.itemCount > 0;
             return [
+              {
+                id: "open-folder",
+                label: "Open Folder",
+                icon: <FolderOpen className="h-3.5 w-3.5" />,
+                onSelect: () => handleNavigatePath(folder.path),
+              },
+              {
+                id: "rename-folder",
+                label: "Rename Folder",
+                icon: <FolderPen className="h-3.5 w-3.5" />,
+                disabled: !isSpaceOwner,
+                hint: !isSpaceOwner ? "Owner only" : undefined,
+                onSelect: () =>
+                  setRenameTarget({
+                    kind: "folder",
+                    folder,
+                    value: folder.name,
+                  }),
+              },
+              {
+                id: "move-folder",
+                label: "Move Folder to...",
+                icon: <FolderInput className="h-3.5 w-3.5" />,
+                disabled: !isSpaceOwner,
+                hint: !isSpaceOwner ? "Owner only" : undefined,
+                onSelect: () =>
+                  setDestinationModal({ mode: "move-folder", folder }),
+              },
+              {
+                id: "download-folder-zip",
+                label: "Download ZIP",
+                icon: <Download className="h-3.5 w-3.5" />,
+                onSelect: () => {
+                  const url = api.folders.getDownloadZipUrl(
+                    activeLibraryId,
+                    folder.path,
+                  );
+                  window.open(url, "_blank", "noopener,noreferrer");
+                },
+              },
               {
                 id: "delete-folder",
                 label: "Delete Folder",
                 icon: <Trash2 className="h-3.5 w-3.5" />,
                 variant: "danger",
-                disabled: !isSpaceOwner || notEmpty,
+                disabled: !isSpaceOwner,
                 hint: !isSpaceOwner
                   ? "Owner only"
-                  : notEmpty
-                    ? `${folder.itemCount} item`
+                  : folder.itemCount > 0
+                    ? `${folder.itemCount} items`
                     : undefined,
-                onSelect: () => setDeleteFolderTarget(folder),
+                onSelect: () => {
+                  setDeleteNonMediaPrompt(null);
+                  setDeleteFolderTarget(folder);
+                },
               },
             ];
           }
@@ -1235,6 +1498,37 @@ export const FoldersView: React.FC = () => {
             targetIds.length > 1 ? ` (${targetIds.length})` : "";
 
           return [
+            {
+              id: "rename-media",
+              label: "Rename File",
+              icon: <Pencil className="h-3.5 w-3.5" />,
+              disabled: !isSpaceOwner || targetIds.length > 1,
+              hint: !isSpaceOwner ? "Owner only" : undefined,
+              onSelect: () =>
+                setRenameTarget({
+                  kind: "file",
+                  item: mediaItem,
+                  value: mediaItem.filename,
+                }),
+            },
+            {
+              id: "move-media",
+              label: `Move to Folder...${countSuffix}`,
+              icon: <FolderInput className="h-3.5 w-3.5" />,
+              disabled: !isSpaceOwner,
+              hint: !isSpaceOwner ? "Owner only" : undefined,
+              onSelect: () =>
+                setDestinationModal({ mode: "move-media", mediaIds: targetIds }),
+            },
+            {
+              id: "copy-media",
+              label: `Copy to Folder...${countSuffix}`,
+              icon: <Copy className="h-3.5 w-3.5" />,
+              disabled: !isSpaceOwner,
+              hint: !isSpaceOwner ? "Owner only" : undefined,
+              onSelect: () =>
+                setDestinationModal({ mode: "copy-media", mediaIds: targetIds }),
+            },
             {
               id: "archive-media",
               label: `Archive${countSuffix}`,
@@ -1267,16 +1561,39 @@ export const FoldersView: React.FC = () => {
         onClose={() => setContextMenu(null)}
       />
 
-      {/* Delete Empty Folder Confirm Dialog */}
+      {/* Delete Folder Confirm Dialog (supports recursive & non-media confirmation) */}
       <ConfirmDialog
         isOpen={Boolean(deleteFolderTarget)}
         onClose={() => {
-          if (!deletingFolder) setDeleteFolderTarget(null);
+          if (!deletingFolder) {
+            setDeleteFolderTarget(null);
+            setDeleteNonMediaPrompt(null);
+          }
         }}
         onConfirm={() => void handleConfirmDeleteFolder()}
-        title="Delete Empty Folder?"
-        description={`Remove empty folder "${deleteFolderTarget?.name ?? ""}" from disk? Folders that still contain files or subfolders will be rejected.`}
-        confirmLabel="Delete Folder"
+        title={
+          deleteNonMediaPrompt
+            ? "Delete Folder Including Non-Media Files?"
+            : deleteFolderTarget && deleteFolderTarget.itemCount > 0
+              ? `Permanently Delete "${deleteFolderTarget.name}"?`
+              : "Delete Empty Folder?"
+        }
+        description={
+          deleteNonMediaPrompt
+            ? deleteNonMediaPrompt.count > 0
+              ? `Folder "${deleteFolderTarget?.name ?? ""}" contains ${deleteNonMediaPrompt.count} non-media file(s)${deleteNonMediaPrompt.sampleFiles.length > 0 ? ` (e.g. ${deleteNonMediaPrompt.sampleFiles.join(", ")})` : ""}. Confirm to permanently delete the entire folder and everything inside from disk.`
+              : `Folder "${deleteFolderTarget?.name ?? ""}" still contains nested subfolders or hidden files. Confirm to permanently delete the entire directory tree from disk.`
+            : deleteFolderTarget && deleteFolderTarget.itemCount > 0
+              ? `This will permanently delete "${deleteFolderTarget.name}" and all ${deleteFolderTarget.itemCount} media item(s) inside it from disk. This action cannot be undone.`
+              : `Remove empty folder "${deleteFolderTarget?.name ?? ""}" from disk?`
+        }
+        confirmLabel={
+          deleteNonMediaPrompt
+            ? "Delete Everything Permanently"
+            : deleteFolderTarget && deleteFolderTarget.itemCount > 0
+              ? "Delete Permanently"
+              : "Delete Folder"
+        }
         isDestructive
         isLoading={deletingFolder}
       />

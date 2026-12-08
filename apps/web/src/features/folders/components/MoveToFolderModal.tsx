@@ -1,7 +1,10 @@
 import {
+  CopyMediaResult,
   FolderBrowseResponse,
+  FolderSubdirectory,
   LibraryRecord,
   MoveConflictStrategy,
+  MoveFolderResult,
   MoveMediaResult,
 } from "@repo/contracts";
 import {
@@ -19,24 +22,40 @@ import { Skeleton } from "../../../common/components/ui/Skeleton";
 import { useToast } from "../../../common/context/ToastContext";
 import { api } from "../../../common/lib/api-client";
 
+export type DestinationPickerMode = "move-media" | "copy-media" | "move-folder";
+
 interface MoveToFolderModalProps {
   isOpen: boolean;
+  mode?: DestinationPickerMode;
   mediaIds: string[];
+  sourceFolder?: FolderSubdirectory | null;
   libraries: LibraryRecord[];
   currentLibraryId: string;
   currentPath: string;
   onClose: () => void;
-  onMoved: (result: MoveMediaResult) => void;
+  onMoved?: (result: MoveMediaResult) => void;
+  onCopied?: (result: CopyMediaResult) => void;
+  onFolderMoved?: (result: MoveFolderResult) => void;
+}
+
+function getParentSubpath(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  parts.pop();
+  return parts.join("/");
 }
 
 export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
   isOpen,
+  mode = "move-media",
   mediaIds,
+  sourceFolder = null,
   libraries,
   currentLibraryId,
   currentPath,
   onClose,
   onMoved,
+  onCopied,
+  onFolderMoved,
 }) => {
   const { error: toastError, success: toastSuccess } = useToast();
 
@@ -114,10 +133,56 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
   const isSameDirectory =
     targetLibraryId === currentLibraryId && targetPath === currentPath;
 
+  const isInvalidFolderTarget =
+    mode === "move-folder" &&
+    Boolean(sourceFolder) &&
+    targetLibraryId === currentLibraryId &&
+    (targetPath === sourceFolder!.path ||
+      targetPath.startsWith(`${sourceFolder!.path}/`) ||
+      targetPath === getParentSubpath(sourceFolder!.path));
+
+  const actionDisabled =
+    mode === "move-folder"
+      ? !sourceFolder || isInvalidFolderTarget
+      : mode === "copy-media"
+        ? mediaIds.length === 0
+        : isSameDirectory || mediaIds.length === 0;
+
   const handleConfirmMove = async () => {
-    if (mediaIds.length === 0 || isSameDirectory || moving) return;
+    if (actionDisabled || moving) return;
     setMoving(true);
     try {
+      if (mode === "move-folder" && sourceFolder) {
+        const res = await api.folders.moveFolder({
+          sourceLibraryId: currentLibraryId,
+          sourcePath: sourceFolder.path,
+          targetLibraryId,
+          targetParentPath: targetPath,
+        });
+        toastSuccess(`Moved folder "${res.name}"`);
+        onFolderMoved?.(res);
+        onClose();
+        return;
+      }
+
+      if (mode === "copy-media") {
+        const res = await api.folders.copy({
+          mediaIds,
+          targetLibraryId,
+          targetPath,
+          conflictStrategy: MoveConflictStrategy.RENAME,
+        });
+        if (res.copiedCount > 0) {
+          toastSuccess(`Copied ${res.copiedCount} file(s)`);
+        }
+        if (res.failedCount > 0) {
+          toastError(`Failed to copy ${res.failedCount} file(s)`, res.errors[0]);
+        }
+        onCopied?.(res);
+        onClose();
+        return;
+      }
+
       const res = await api.folders.move({
         mediaIds,
         targetLibraryId,
@@ -134,10 +199,10 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
           res.errors[0],
         );
       }
-      onMoved(res);
+      onMoved?.(res);
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to move files";
+      const msg = err instanceof Error ? err.message : "Destination action failed";
       toastError(msg);
     } finally {
       setMoving(false);
@@ -147,12 +212,33 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
   const breadcrumbs = browseData?.breadcrumbs || [];
   const folders = browseData?.folders || [];
 
+  const modalTitle =
+    mode === "move-folder"
+      ? `Move Folder "${sourceFolder?.name ?? ""}"`
+      : mode === "copy-media"
+        ? "Copy Selected Files"
+        : "Move Selected Files";
+
+  const modalDescription =
+    mode === "move-folder"
+      ? "Choose a destination parent folder or another library. All nested media paths and directory albums update automatically."
+      : mode === "copy-media"
+        ? `Choose a destination folder to duplicate ${mediaIds.length} item(s).`
+        : `Choose a destination folder for ${mediaIds.length} item(s). Originals on disk and database records will move together.`;
+
+  const confirmLabel =
+    mode === "move-folder"
+      ? "Move Folder Here"
+      : mode === "copy-media"
+        ? `Copy ${mediaIds.length} Here`
+        : `Move ${mediaIds.length} Here`;
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Move Selected Files"
-      description={`Choose a destination folder for ${mediaIds.length} item(s). Originals on disk and database records will move together.`}
+      title={modalTitle}
+      description={modalDescription}
       maxWidth="lg"
     >
       <div className="space-y-4">
@@ -275,32 +361,41 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
               No subfolders inside this directory.
             </div>
           ) : (
-            folders.map((folder) => (
-              <button
-                key={folder.path}
-                type="button"
-                onClick={() => setTargetPath(folder.path)}
-                className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-surface-hover transition-colors cursor-pointer group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Folder className="h-4 w-4 text-accent shrink-0" />
-                  <span className="truncate text-xs font-medium text-content-primary group-hover:text-accent transition-colors">
-                    {folder.name}
+            folders.map((folder) => {
+              const isSelfOrChild =
+                mode === "move-folder" &&
+                Boolean(sourceFolder) &&
+                targetLibraryId === currentLibraryId &&
+                (folder.path === sourceFolder!.path ||
+                  folder.path.startsWith(`${sourceFolder!.path}/`));
+              return (
+                <button
+                  key={folder.path}
+                  type="button"
+                  disabled={isSelfOrChild}
+                  onClick={() => setTargetPath(folder.path)}
+                  className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-surface-hover transition-colors cursor-pointer group disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Folder className="h-4 w-4 text-accent shrink-0" />
+                    <span className="truncate text-xs font-medium text-content-primary group-hover:text-accent transition-colors">
+                      {folder.name}
+                    </span>
+                  </div>
+                  <span className="shrink-0 text-[11px] text-content-muted">
+                    {isSelfOrChild ? "Current" : `${folder.itemCount} items`}
                   </span>
-                </div>
-                <span className="shrink-0 text-[11px] text-content-muted">
-                  {folder.itemCount} items
-                </span>
-              </button>
-            ))
+                </button>
+              );
+            })
           )}
         </div>
 
         {/* Footer Actions */}
         <div className="flex items-center justify-between gap-3 pt-1">
           <span className="text-[11px] text-content-muted truncate">
-            {isSameDirectory
-              ? "Select a different destination folder"
+            {actionDisabled
+              ? "Select a valid destination folder"
               : `Destination: ${breadcrumbs.map((b) => b.name).join(" / ")}`}
           </span>
           <div className="flex items-center gap-2 shrink-0">
@@ -317,10 +412,10 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
               type="button"
               size="sm"
               isLoading={moving}
-              disabled={isSameDirectory || mediaIds.length === 0}
+              disabled={actionDisabled}
               onClick={() => void handleConfirmMove()}
             >
-              Move {mediaIds.length} Here
+              {confirmLabel}
             </Button>
           </div>
         </div>

@@ -4,9 +4,13 @@ import { FolderService } from "../service/folder.service.js";
 import { ZipDownloadService } from "../../photos/service/zip-download.service.js";
 import {
   BrowseFolderSchema,
+  CopyMediaSchema,
   CreateFolderSchema,
   DeleteFolderSchema,
+  MoveFolderSchema,
   MoveMediaSchema,
+  RenameFileSchema,
+  RenameFolderSchema,
   UploadFolderQuerySchema,
 } from "../dto/folder.dto.js";
 import { BadRequestError } from "../../../common/errors/index.js";
@@ -69,7 +73,67 @@ export class FolderController {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
       const query = DeleteFolderSchema.parse(req.query);
-      const data = await FolderService.deleteEmptyFolder(spaceId, query);
+      const data = await FolderService.deleteFolder(spaceId, query);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async renameFile(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = RenameFileSchema.parse(req.body);
+      const data = await FolderService.renameFile(spaceId, input);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async renameFolder(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = RenameFolderSchema.parse(req.body);
+      const data = await FolderService.renameFolder(spaceId, input);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async moveFolder(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = MoveFolderSchema.parse(req.body);
+      const data = await FolderService.moveFolder(spaceId, input);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async copy(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = CopyMediaSchema.parse(req.body);
+      const data = await FolderService.copyMedia(spaceId, input);
       res.json({ success: true, data });
     } catch (err) {
       next(err);

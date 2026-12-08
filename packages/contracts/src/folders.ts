@@ -53,11 +53,70 @@ export interface CreateFolderInput {
 export interface DeleteFolderInput {
   libraryId: string;
   path: string;
+  recursive?: boolean;
+  deleteNonMedia?: boolean;
 }
 
 export interface DeleteFolderResult {
   deleted: boolean;
   path: string;
+  deletedMediaCount?: number;
+  deletedDirectoriesCount?: number;
+  deletedNonMediaCount?: number;
+}
+
+export interface RenameFileInput {
+  libraryId: string;
+  mediaId: string;
+  newFilename: string;
+}
+
+export interface RenameFileResult {
+  item: MediaItemRecord;
+  previousFilename: string;
+}
+
+export interface RenameFolderInput {
+  libraryId: string;
+  path: string;
+  newName: string;
+}
+
+export interface RenameFolderResult {
+  previousPath: string;
+  newPath: string;
+  name: string;
+  updatedMediaCount: number;
+}
+
+export interface MoveFolderInput {
+  sourceLibraryId: string;
+  sourcePath: string;
+  targetLibraryId: string;
+  targetParentPath?: string;
+  newName?: string;
+}
+
+export interface MoveFolderResult {
+  sourcePath: string;
+  targetPath: string;
+  name: string;
+  movedMediaCount: number;
+}
+
+export interface CopyMediaInput {
+  mediaIds: string[];
+  targetLibraryId: string;
+  targetPath?: string;
+  conflictStrategy?: MoveConflictStrategy;
+}
+
+export interface CopyMediaResult {
+  copiedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  copiedItems: MediaItemRecord[];
+  errors: string[];
 }
 
 export interface MoveMediaInput {

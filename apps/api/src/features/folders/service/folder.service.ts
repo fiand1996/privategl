@@ -1,6 +1,6 @@
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { readdir, rmdir, stat, unlink } from "node:fs/promises";
-import { basename, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -20,6 +20,8 @@ import { SearchIndexService } from "../../photos/service/search-index.service.js
 import { MlService } from "../../ml/service/ml.service.js";
 import { thumbnailQueue } from "../../../common/queue/index.js";
 import {
+  CopyMediaInput,
+  CopyMediaResult,
   CreateFolderInput,
   DeleteFolderInput,
   DeleteFolderResult,
@@ -29,8 +31,14 @@ import {
   FolderUploadResult,
   MediaType,
   MoveConflictStrategy,
+  MoveFolderInput,
+  MoveFolderResult,
   MoveMediaInput,
   MoveMediaResult,
+  RenameFileInput,
+  RenameFileResult,
+  RenameFolderInput,
+  RenameFolderResult,
   SseEventType,
 } from "@repo/contracts";
 import { sseManager } from "../../../common/sse/sse-manager.js";
@@ -45,7 +53,16 @@ import {
   moveFileSafely,
   resolveDiskSubpath,
   resolveUniqueFilePath,
+  validateSegmentName,
 } from "../helper/folder.helper.js";
+import {
+  assertLibrariesReadyForMutation,
+  copyMediaItems,
+  deleteDirectoryRecursive,
+  escapeSqlLike,
+  relocateDirectory,
+  renameMediaFile,
+} from "../helper/folder-mutation.helper.js";
 
 const log = createScopedLogger("FolderService");
 
@@ -80,10 +97,6 @@ function decodeFolderCursor(
   } catch {
     return null;
   }
-}
-
-function escapeSqlLike(value: string): string {
-  return value.replace(/[\\%_]/g, "\\$&");
 }
 
 export class FolderService {
@@ -364,21 +377,8 @@ export class FolderService {
     spaceId: string,
     input: CreateFolderInput
   ): Promise<FolderSubdirectory> {
-    const cleanName = input.name.trim();
-    if (
-      !cleanName ||
-      cleanName === "." ||
-      cleanName === ".." ||
-      cleanName.startsWith(".") ||
-      cleanName.includes("/") ||
-      cleanName.includes("\\") ||
-      cleanName.includes("\0")
-    ) {
-      throw new BadRequestError("Invalid folder name");
-    }
-    if (Buffer.byteLength(cleanName, "utf8") > 255) {
-      throw new BadRequestError("Folder name exceeds maximum 255-byte filesystem limit");
-    }
+    const cleanName = validateSegmentName(input.name, "folder name");
+    assertLibrariesReadyForMutation([input.libraryId]);
 
     const { rootDir, resolvedPath: parentDir } = this.resolveLibrarySubpath(
       input.libraryId,
@@ -411,10 +411,103 @@ export class FolderService {
     };
   }
 
+  public static async deleteFolder(
+    spaceId: string,
+    input: DeleteFolderInput
+  ): Promise<DeleteFolderResult> {
+    const { rootDir, resolvedPath } = this.resolveLibrarySubpath(
+      input.libraryId,
+      spaceId,
+      input.path
+    );
+
+    if (input.recursive) {
+      return deleteDirectoryRecursive(
+        spaceId,
+        input.libraryId,
+        rootDir,
+        resolvedPath,
+        input
+      );
+    }
+
+    return this.deleteEmptyFolder(spaceId, input);
+  }
+
+  public static async renameFile(
+    spaceId: string,
+    input: RenameFileInput
+  ): Promise<RenameFileResult> {
+    const { rootDir } = this.resolveLibrarySubpath(input.libraryId, spaceId);
+    return renameMediaFile(spaceId, rootDir, input);
+  }
+
+  public static async renameFolder(
+    spaceId: string,
+    input: RenameFolderInput
+  ): Promise<RenameFolderResult> {
+    const { rootDir, resolvedPath } = this.resolveLibrarySubpath(
+      input.libraryId,
+      spaceId,
+      input.path
+    );
+    const parentDirPath = dirname(resolvedPath);
+    return relocateDirectory(spaceId, {
+      sourceLibraryId: input.libraryId,
+      sourceRootDir: rootDir,
+      sourceDirPath: resolvedPath,
+      targetLibraryId: input.libraryId,
+      targetRootDir: rootDir,
+      targetParentDirPath: parentDirPath,
+      newName: input.newName,
+    });
+  }
+
+  public static async moveFolder(
+    spaceId: string,
+    input: MoveFolderInput
+  ): Promise<MoveFolderResult> {
+    const { rootDir: sourceRootDir, resolvedPath: sourceDirPath } =
+      this.resolveLibrarySubpath(input.sourceLibraryId, spaceId, input.sourcePath);
+    const { rootDir: targetRootDir, resolvedPath: targetParentDirPath } =
+      this.resolveLibrarySubpath(input.targetLibraryId, spaceId, input.targetParentPath);
+
+    const result = await relocateDirectory(spaceId, {
+      sourceLibraryId: input.sourceLibraryId,
+      sourceRootDir,
+      sourceDirPath,
+      targetLibraryId: input.targetLibraryId,
+      targetRootDir,
+      targetParentDirPath,
+      newName: input.newName,
+    });
+
+    return {
+      sourcePath: result.previousPath,
+      targetPath: result.newPath,
+      name: result.name,
+      movedMediaCount: result.updatedMediaCount,
+    };
+  }
+
+  public static async copyMedia(
+    spaceId: string,
+    input: CopyMediaInput
+  ): Promise<CopyMediaResult> {
+    const {
+      library: targetLib,
+      rootDir: targetRootDir,
+      resolvedPath: targetDirPath,
+    } = this.resolveLibrarySubpath(input.targetLibraryId, spaceId, input.targetPath);
+
+    return copyMediaItems(spaceId, targetLib.id, targetRootDir, targetDirPath, input);
+  }
+
   public static async deleteEmptyFolder(
     spaceId: string,
     input: DeleteFolderInput
   ): Promise<DeleteFolderResult> {
+    assertLibrariesReadyForMutation([input.libraryId]);
     const { rootDir, resolvedPath } = this.resolveLibrarySubpath(
       input.libraryId,
       spaceId,
@@ -493,6 +586,11 @@ export class FolderService {
     if (itemsToMove.length === 0) {
       throw new NotFoundError("No matching media items found to move");
     }
+
+    assertLibrariesReadyForMutation([
+      targetLib.id,
+      ...itemsToMove.map((item) => item.libraryId),
+    ]);
 
     const movedIds: string[] = [];
     const errors: string[] = [];

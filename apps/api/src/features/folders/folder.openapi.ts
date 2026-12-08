@@ -5,9 +5,13 @@ import {
 } from "../../common/openapi/response-schemas.js";
 import {
   BrowseFolderSchema,
+  CopyMediaSchema,
   CreateFolderSchema,
   DeleteFolderSchema,
+  MoveFolderSchema,
   MoveMediaSchema,
+  RenameFileSchema,
+  RenameFolderSchema,
   UploadFolderQuerySchema,
 } from "./dto/folder.dto.js";
 
@@ -47,10 +51,28 @@ export const folderOpenApiRoutes: RouteDoc[] = [
     method: "delete",
     path: "/folders",
     tag: "Folders",
-    summary: "Delete an empty subfolder inside a library directory",
+    summary: "Delete a subfolder inside a library directory (empty or recursive)",
     spaceScoped: true,
     role: "owner",
     querySchema: DeleteFolderSchema,
+  },
+  {
+    method: "patch",
+    path: "/folders/rename",
+    tag: "Folders",
+    summary: "Rename a subfolder and update indexed media paths",
+    spaceScoped: true,
+    role: "owner",
+    bodySchema: RenameFolderSchema,
+  },
+  {
+    method: "patch",
+    path: "/folders/file/rename",
+    tag: "Folders",
+    summary: "Rename a media file on disk and update index metadata",
+    spaceScoped: true,
+    role: "owner",
+    bodySchema: RenameFileSchema,
   },
   {
     method: "post",
@@ -60,6 +82,24 @@ export const folderOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "owner",
     bodySchema: MoveMediaSchema,
+  },
+  {
+    method: "post",
+    path: "/folders/move-folder",
+    tag: "Folders",
+    summary: "Move a subfolder and its subtree across folders or libraries",
+    spaceScoped: true,
+    role: "owner",
+    bodySchema: MoveFolderSchema,
+  },
+  {
+    method: "post",
+    path: "/folders/copy",
+    tag: "Folders",
+    summary: "Copy media files to another library/folder on disk",
+    spaceScoped: true,
+    role: "owner",
+    bodySchema: CopyMediaSchema,
   },
   {
     method: "post",
