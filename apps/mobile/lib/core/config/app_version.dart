@@ -7,13 +7,13 @@ import '../models/auth_models.dart';
 
 const String kMobileAppVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '0.1.0',
+  defaultValue: '0.2.0',
 );
 const String kMobileBuildNumber = String.fromEnvironment(
   'APP_BUILD_NUMBER',
-  defaultValue: '100',
+  defaultValue: '200',
 );
-const String kMinSupportedServerVersion = '0.6.0';
+const String kMinSupportedServerVersion = '0.8.0';
 const String kGithubRepo = 'fiand1996/privategl';
 
 const MethodChannel _appInfoChannel = MethodChannel('dev.privategl.mobile/app_info');

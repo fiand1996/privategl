@@ -612,9 +612,9 @@ class _FakeApiClient extends PrivateGlApiClient {
       fakeHealth ??
       const HealthCheckStatus(
         status: 'ok',
-        version: '0.6.0',
+        version: '0.8.0',
         apiVersion: 1,
-        minMobileVersion: '0.0.0',
+        minMobileVersion: '0.2.0',
       );
 
   @override
@@ -1888,11 +1888,11 @@ void main() {
 
     expect(
       evaluateVersionCompatibility(
-        appVersion: '1.0.0',
+        appVersion: '0.2.0',
         serverHealth: const HealthCheckStatus(
           status: 'ok',
-          version: '0.6.0',
-          minMobileVersion: '1.0.0',
+          version: '0.8.0',
+          minMobileVersion: '0.2.0',
         ),
       ),
       CompatibilityLevel.compatible,
@@ -1900,11 +1900,11 @@ void main() {
 
     expect(
       evaluateVersionCompatibility(
-        appVersion: '1.0.0',
+        appVersion: '0.1.4',
         serverHealth: const HealthCheckStatus(
           status: 'ok',
           version: '0.8.0',
-          minMobileVersion: '1.1.0',
+          minMobileVersion: '0.2.0',
         ),
       ),
       CompatibilityLevel.mobileUpdateRequired,
@@ -1912,11 +1912,11 @@ void main() {
 
     expect(
       evaluateVersionCompatibility(
-        appVersion: '1.0.0',
+        appVersion: '0.2.0',
         serverHealth: const HealthCheckStatus(
           status: 'ok',
-          version: '0.5.0',
-          minMobileVersion: '1.0.0',
+          version: '0.7.0',
+          minMobileVersion: '0.2.0',
         ),
       ),
       CompatibilityLevel.serverTooOld,

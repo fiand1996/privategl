@@ -101,7 +101,7 @@ export const CONFIG = {
   NODE_ENV: nodeEnv,
   APP_VERSION: resolvePackageVersion(),
   API_VERSION: 1,
-  MIN_MOBILE_VERSION: "0.0.0",
+  MIN_MOBILE_VERSION: "0.2.0",
   PORT: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3312,
   DATABASE_URL: readEnv("DATABASE_URL") ?? "./data/app.db",
   JWT_SECRET:
