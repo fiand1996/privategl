@@ -369,6 +369,9 @@ class PrivateGlApiClient {
         throw ApiException(
           code: err['code'] as String? ?? 'REQUEST_FAILED',
           message: err['message'] as String? ?? 'Request failed',
+          details: err['details'] is Map<String, dynamic>
+              ? err['details'] as Map<String, dynamic>
+              : null,
         );
       }
       return raw['data'] as T;
@@ -389,6 +392,9 @@ class PrivateGlApiClient {
             err.message ??
             'Network request failed',
         statusCode: err.response?.statusCode,
+        details: errorMap['details'] is Map<String, dynamic>
+            ? errorMap['details'] as Map<String, dynamic>
+            : null,
       );
     }
     if (err.type == DioExceptionType.connectionTimeout ||
@@ -867,12 +873,12 @@ class PrivateGlApiClient {
     return FolderBrowseResponse.fromJson(data);
   }
 
-  Future<void> createFolder({
+  Future<FolderEntryRecord> createFolder({
     required String libraryId,
     String? parentPath,
     required String name,
   }) async {
-    await _post<dynamic>(
+    final data = await _post<Map<String, dynamic>>(
       '/folders/mkdir',
       data: {
         'libraryId': libraryId,
@@ -881,28 +887,52 @@ class PrivateGlApiClient {
         'name': name.trim(),
       },
     );
+    return FolderEntryRecord.fromJson(data);
   }
 
-  Future<void> deleteFolder({
+  Future<RenameFileResult> renameFile({
     required String libraryId,
-    required String path,
+    required String mediaId,
+    required String newFilename,
   }) async {
-    await _delete<dynamic>(
-      '/folders',
-      query: {
+    final data = await _patch<Map<String, dynamic>>(
+      '/folders/file/rename',
+      data: {
         'libraryId': libraryId,
-        'path': path,
+        'mediaId': mediaId,
+        'newFilename': newFilename.trim(),
       },
     );
+    return RenameFileResult.fromJson(data);
   }
 
-  Future<MoveMediaResult> moveMediaToFolder({
-    required List<String> mediaIds,
+  Future<RenameFolderResult> renameFolder({
+    required String libraryId,
+    required String path,
+    required String newName,
+  }) async {
+    final data = await _patch<Map<String, dynamic>>(
+      '/folders/rename',
+      data: {
+        'libraryId': libraryId,
+        'path': path,
+        'newName': newName.trim(),
+      },
+    );
+    return RenameFolderResult.fromJson(data);
+  }
+
+  Future<MoveEntriesResult> moveFolderEntries({
+    required String sourceLibraryId,
+    List<String> folderPaths = const [],
+    List<String> mediaIds = const [],
     required String targetLibraryId,
     String? targetPath,
     String conflictStrategy = 'rename',
   }) async {
     final body = <String, dynamic>{
+      'sourceLibraryId': sourceLibraryId,
+      'folderPaths': folderPaths,
       'mediaIds': mediaIds,
       'targetLibraryId': targetLibraryId,
       'conflictStrategy': conflictStrategy,
@@ -910,8 +940,118 @@ class PrivateGlApiClient {
     if (targetPath != null && targetPath.isNotEmpty) {
       body['targetPath'] = targetPath;
     }
-    final data = await _post<Map<String, dynamic>>('/folders/move', data: body);
-    return MoveMediaResult.fromJson(data);
+    final data =
+        await _post<Map<String, dynamic>>('/folders/entries/move', data: body);
+    return MoveEntriesResult.fromJson(data);
+  }
+
+  Future<CopyEntriesResult> copyFolderEntries({
+    required String sourceLibraryId,
+    List<String> folderPaths = const [],
+    List<String> mediaIds = const [],
+    required String targetLibraryId,
+    String? targetPath,
+    String conflictStrategy = 'rename',
+  }) async {
+    final body = <String, dynamic>{
+      'sourceLibraryId': sourceLibraryId,
+      'folderPaths': folderPaths,
+      'mediaIds': mediaIds,
+      'targetLibraryId': targetLibraryId,
+      'conflictStrategy': conflictStrategy,
+    };
+    if (targetPath != null && targetPath.isNotEmpty) {
+      body['targetPath'] = targetPath;
+    }
+    final data =
+        await _post<Map<String, dynamic>>('/folders/entries/copy', data: body);
+    return CopyEntriesResult.fromJson(data);
+  }
+
+  Future<DeleteEntriesResult> deleteFolderEntries({
+    required String libraryId,
+    List<String> folderPaths = const [],
+    List<String> mediaIds = const [],
+    bool deleteNonMedia = false,
+  }) async {
+    final data = await _post<Map<String, dynamic>>(
+      '/folders/entries/delete',
+      data: {
+        'libraryId': libraryId,
+        'folderPaths': folderPaths,
+        'mediaIds': mediaIds,
+        'deleteNonMedia': deleteNonMedia,
+      },
+    );
+    return DeleteEntriesResult.fromJson(data);
+  }
+
+  Future<File> downloadFolderEntriesZip({
+    required String libraryId,
+    List<String> folderPaths = const [],
+    List<String> mediaIds = const [],
+    String? archiveName,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final baseDir = await getTemporaryDirectory();
+    final rawName = (archiveName?.trim().isNotEmpty ?? false)
+        ? archiveName!.trim()
+        : 'privategl-files-${DateTime.now().millisecondsSinceEpoch}.zip';
+    final cleanBase = rawName.replaceAll(RegExp(r'[^\w.\-()]'), '_');
+    final finalName = cleanBase.toLowerCase().endsWith('.zip')
+        ? cleanBase
+        : '$cleanBase.zip';
+    final targetPath = p.join(baseDir.path, finalName);
+
+    try {
+      final res = await _dio.post<ResponseBody>(
+        '$_apiBase/folders/entries/download-zip',
+        data: {
+          'libraryId': libraryId,
+          'folderPaths': folderPaths,
+          'mediaIds': mediaIds,
+          'archiveName': finalName,
+        },
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(minutes: 10),
+          headers: {
+            ...authHeaders,
+            'X-Client-Type': 'mobile',
+          },
+        ),
+        onReceiveProgress: onProgress,
+      );
+      final stream = res.data?.stream;
+      if (stream == null) {
+        throw const ApiException(
+          code: 'EMPTY_ZIP',
+          message: 'Downloaded ZIP archive is empty',
+        );
+      }
+      final file = File(targetPath);
+      final sink = file.openWrite();
+      var totalBytes = 0;
+      try {
+        await for (final chunk in stream) {
+          totalBytes += chunk.length;
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      if (totalBytes == 0) {
+        if (await file.exists()) await file.delete();
+        throw const ApiException(
+          code: 'EMPTY_ZIP',
+          message: 'Downloaded ZIP archive is empty',
+        );
+      }
+      return file;
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
   }
 
   Future<void> bulkUpdateMedia({

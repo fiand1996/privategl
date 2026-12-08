@@ -13,8 +13,8 @@ folderRouter.get("/download-zip", requireSpaceRole(SpaceRole.VIEWER), FolderCont
 folderRouter.post("/mkdir", requireSpaceRole(SpaceRole.OWNER), FolderController.createFolder);
 folderRouter.patch("/rename", requireSpaceRole(SpaceRole.OWNER), FolderController.renameFolder);
 folderRouter.patch("/file/rename", requireSpaceRole(SpaceRole.OWNER), FolderController.renameFile);
-folderRouter.delete("/", requireSpaceRole(SpaceRole.OWNER), FolderController.deleteFolder);
-folderRouter.post("/move", requireSpaceRole(SpaceRole.OWNER), FolderController.move);
-folderRouter.post("/move-folder", requireSpaceRole(SpaceRole.OWNER), FolderController.moveFolder);
-folderRouter.post("/copy", requireSpaceRole(SpaceRole.OWNER), FolderController.copy);
+folderRouter.post("/entries/move", requireSpaceRole(SpaceRole.OWNER), FolderController.moveEntries);
+folderRouter.post("/entries/copy", requireSpaceRole(SpaceRole.OWNER), FolderController.copyEntries);
+folderRouter.post("/entries/delete", requireSpaceRole(SpaceRole.OWNER), FolderController.deleteEntries);
+folderRouter.post("/entries/download-zip", requireSpaceRole(SpaceRole.VIEWER), FolderController.downloadEntriesZip);
 folderRouter.post("/upload", requireSpaceRole(SpaceRole.EDITOR), FolderController.upload);

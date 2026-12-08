@@ -19,6 +19,7 @@ import 'package:privategl/core/models/media_models.dart';
 import 'package:privategl/core/models/space_models.dart';
 import 'package:privategl/core/models/sse_models.dart';
 import 'package:privategl/core/network/api_client.dart';
+import 'package:privategl/core/network/api_exception.dart';
 import 'package:privategl/core/network/sse_service.dart';
 import 'package:privategl/core/providers.dart';
 import 'package:privategl/core/storage/secure_store.dart';
@@ -115,6 +116,11 @@ class _FakeApiClient extends PrivateGlApiClient {
   int getTimelineCalls = 0;
   int browseFoldersCalls = 0;
   String? lastBrowsePath;
+  int deleteEntriesCalls = 0;
+  List<String>? lastDeletedFolderPaths;
+  List<String>? lastDeletedMediaIds;
+  bool? lastDeleteNonMedia;
+  bool simulateNonMediaDeleteConflict = false;
   int bulkUpdateCalls = 0;
   List<String>? lastBulkIds;
   bool? lastBulkFavorite;
@@ -347,6 +353,37 @@ class _FakeApiClient extends PrivateGlApiClient {
       totalFolders: 1,
       totalMedia: includeItems ? 2 : 0,
       hasMore: false,
+    );
+  }
+
+  @override
+  Future<DeleteEntriesResult> deleteFolderEntries({
+    required String libraryId,
+    List<String> folderPaths = const [],
+    List<String> mediaIds = const [],
+    bool deleteNonMedia = false,
+  }) async {
+    deleteEntriesCalls++;
+    lastDeletedFolderPaths = List<String>.from(folderPaths);
+    lastDeletedMediaIds = List<String>.from(mediaIds);
+    lastDeleteNonMedia = deleteNonMedia;
+    if (simulateNonMediaDeleteConflict && !deleteNonMedia) {
+      throw const ApiException(
+        code: 'CONFLICT',
+        message: 'Folder contains non-media files',
+        statusCode: 409,
+        details: {
+          'nonMediaFilesCount': 2,
+          'sampleFiles': ['Trips/notes.txt'],
+        },
+      );
+    }
+    return DeleteEntriesResult(
+      deletedFoldersCount: folderPaths.length,
+      deletedMediaCount: mediaIds.length,
+      deletedNonMediaCount: 0,
+      deletedFolderPaths: folderPaths,
+      deletedMediaIds: mediaIds,
     );
   }
 
@@ -1079,7 +1116,6 @@ void main() {
               onAddToAlbum: () {},
               onPeople: () {},
               onTags: () {},
-              onMove: () {},
               onShare: () {},
               onArchive: () {},
               onTrash: () {},
@@ -1094,7 +1130,7 @@ void main() {
     expect(find.text('Select All'), findsOneWidget);
     expect(find.text('Favorite'), findsOneWidget);
     expect(find.text('Rate'), findsOneWidget);
-    expect(find.text('Move'), findsOneWidget);
+    expect(find.text('Move'), findsNothing);
 
     await tester.tap(find.text('Favorite'));
     expect(favorited, isTrue);
@@ -1111,7 +1147,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('FoldersBrowserScreen supports multi-select and bulk favorite',
+  testWidgets(
+      'FoldersBrowserScreen supports unified folder + file selection and batch delete',
       (WidgetTester tester) async {
     final storage = _MemoryTokenStorage();
     final api = _FakeApiClient(
@@ -1156,23 +1193,38 @@ void main() {
     await tester.tap(find.text('Select'));
     await tester.pumpAndSettle();
 
-    // Tapping a subdirectory while in Select mode is disabled and does not navigate.
+    // Tapping a subdirectory while in Select mode selects it (does not navigate)
+    // and exposes single-entry File Manager actions including Rename.
     await tester.ensureVisible(find.byType(FolderGridTileCard).first);
     await tester.tap(find.byType(FolderGridTileCard).first);
     await tester.pumpAndSettle();
     expect(api.browseFoldersCalls, browseBeforeSelect);
+    expect(find.text('1 folder'), findsOneWidget);
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.text('Move'), findsOneWidget);
+    expect(find.text('Copy'), findsOneWidget);
 
-    expect(find.text('Select All'), findsOneWidget);
-    await tester.tap(find.text('Select All'));
+    // Select All covers BOTH folders and media files (1 folder + 2 files = All 3)
+    // and hides Rename while keeping batch Delete/Move/Copy/ZIP.
+    expect(find.text('Select All').first, findsOneWidget);
+    await tester.tap(find.text('Select All').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('All 2'), findsOneWidget);
-    await tester.tap(find.text('Favorite'));
+    expect(find.text('All 3'), findsOneWidget);
+    expect(find.text('Rename'), findsNothing);
+    expect(find.text('Favorite'), findsNothing);
+
+    await tester.ensureVisible(find.text('Delete'));
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Permanently Delete Selected?'), findsOneWidget);
+    await tester.tap(find.text('Delete Permanently'));
     await tester.pumpAndSettle();
 
-    expect(api.bulkUpdateCalls, 1);
-    expect(api.lastBulkIds, ['m_folder_1', 'm_folder_2']);
-    expect(api.lastBulkFavorite, isTrue);
+    expect(api.deleteEntriesCalls, 1);
+    expect(api.lastDeletedFolderPaths, ['Trips']);
+    expect(api.lastDeletedMediaIds, ['m_folder_1', 'm_folder_2']);
+    expect(api.lastDeleteNonMedia, isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -1397,7 +1449,62 @@ void main() {
   });
 
   testWidgets(
-      'Lightbox more menu shows Add to Album, Move to Folder, and SearchPage Similar',
+      'FoldersBrowserScreen prompts second confirmation on 409 non-media delete conflict',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      spaceName: 'Family Space',
+      dateLabel: 'Dec 4, 2026',
+      includeItems: true,
+    )..simulateNonMediaDeleteConflict = true;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const HomeShellScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Folders'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(FolderGridTileCard).first);
+    await tester.tap(find.byType(FolderGridTileCard).first);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Delete'));
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete Permanently'));
+    await tester.pumpAndSettle();
+
+    expect(api.deleteEntriesCalls, 1);
+    expect(api.lastDeleteNonMedia, isFalse);
+    expect(find.text('Delete Non-Media Files Too?'), findsOneWidget);
+    expect(find.textContaining('Trips/notes.txt'), findsOneWidget);
+
+    await tester.tap(find.text('Delete Everything'));
+    await tester.pumpAndSettle();
+
+    expect(api.deleteEntriesCalls, 2);
+    expect(api.lastDeleteNonMedia, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Lightbox more menu shows Add to Album, Open in Folders, and SearchPage Similar',
       (WidgetTester tester) async {
     final storage = _MemoryTokenStorage();
     final api = _FakeApiClient(storage: storage);
@@ -1433,7 +1540,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Add to Album'), findsOneWidget);
-    expect(find.text('Move to Folder'), findsOneWidget);
+    expect(find.text('Open in Folders'), findsOneWidget);
+    expect(find.text('Move to Folder'), findsNothing);
     expect(find.text('Find Visually Similar'), findsOneWidget);
 
     await tester.tap(find.text('Find Visually Similar'));

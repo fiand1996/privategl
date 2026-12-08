@@ -9,10 +9,10 @@ import {
   MoveConflictStrategy,
   SpaceRole,
   UserRole,
-  type CopyMediaResult,
-  type DeleteFolderResult,
+  type CopyEntriesResult,
+  type DeleteEntriesResult,
   type FolderBrowseResponse,
-  type MoveFolderResult,
+  type MoveEntriesResult,
   type RenameFileResult,
   type RenameFolderResult,
 } from "@repo/contracts";
@@ -331,13 +331,14 @@ function describeFolderFileManagerSuite(): void {
     const sunsetItem = browse.body.data!.media.find((m) => m.filename === "sunset.png");
     assert.ok(sunsetItem);
 
-    const firstCopy = await apiJson<CopyMediaResult>(
-      "/folders/copy",
+    const firstCopy = await apiJson<CopyEntriesResult>(
+      "/folders/entries/copy",
       ownerToken,
       spaceId,
       {
         method: "POST",
         body: JSON.stringify({
+          sourceLibraryId: libOneId,
           mediaIds: [sunsetItem.id],
           targetLibraryId: libTwoId,
           targetPath: "Target",
@@ -346,19 +347,19 @@ function describeFolderFileManagerSuite(): void {
       }
     );
     assert.equal(firstCopy.status, 200);
-    assert.equal(firstCopy.body.data!.copiedCount, 1);
-    assert.equal(firstCopy.body.data!.copiedItems[0]!.filename, "sunset.png");
-    assert.notEqual(firstCopy.body.data!.copiedItems[0]!.id, sunsetItem.id);
+    assert.equal(firstCopy.body.data!.copiedMediaCount, 1);
+    assert.equal(firstCopy.body.data!.copiedFoldersCount, 0);
     assert.ok(existsSync(join(libTwoRoot, "Target", "sunset.png")));
 
     // Second copy with SKIP skips existing file
-    const skipCopy = await apiJson<CopyMediaResult>(
-      "/folders/copy",
+    const skipCopy = await apiJson<CopyEntriesResult>(
+      "/folders/entries/copy",
       ownerToken,
       spaceId,
       {
         method: "POST",
         body: JSON.stringify({
+          sourceLibraryId: libOneId,
           mediaIds: [sunsetItem.id],
           targetLibraryId: libTwoId,
           targetPath: "Target",
@@ -368,16 +369,17 @@ function describeFolderFileManagerSuite(): void {
     );
     assert.equal(skipCopy.status, 200);
     assert.equal(skipCopy.body.data!.skippedCount, 1);
-    assert.equal(skipCopy.body.data!.copiedCount, 0);
+    assert.equal(skipCopy.body.data!.copiedMediaCount, 0);
 
     // Third copy with RENAME creates unique filename
-    const renameCopy = await apiJson<CopyMediaResult>(
-      "/folders/copy",
+    const renameCopy = await apiJson<CopyEntriesResult>(
+      "/folders/entries/copy",
       ownerToken,
       spaceId,
       {
         method: "POST",
         body: JSON.stringify({
+          sourceLibraryId: libOneId,
           mediaIds: [sunsetItem.id],
           targetLibraryId: libTwoId,
           targetPath: "Target",
@@ -386,8 +388,7 @@ function describeFolderFileManagerSuite(): void {
       }
     );
     assert.equal(renameCopy.status, 200);
-    assert.equal(renameCopy.body.data!.copiedCount, 1);
-    assert.equal(renameCopy.body.data!.copiedItems[0]!.filename, "sunset (1).png");
+    assert.equal(renameCopy.body.data!.copiedMediaCount, 1);
     assert.ok(existsSync(join(libTwoRoot, "Target", "sunset (1).png")));
 
     const lib2Row = db.select().from(libraries).where(eq(libraries.id, libTwoId)).get();
@@ -432,16 +433,16 @@ function describeFolderFileManagerSuite(): void {
 
     // Self/descendant move is blocked
     const selfMove = await apiJson(
-      "/folders/move-folder",
+      "/folders/entries/move",
       ownerToken,
       spaceId,
       {
         method: "POST",
         body: JSON.stringify({
           sourceLibraryId: libOneId,
-          sourcePath: "Holiday",
+          folderPaths: ["Holiday"],
           targetLibraryId: libOneId,
-          targetParentPath: "Holiday/Day 1",
+          targetPath: "Holiday/Day 1",
         }),
       }
     );
@@ -465,44 +466,44 @@ function describeFolderFileManagerSuite(): void {
     assert.equal(caseRename.body.data!.name, "holiday");
 
     // Move "holiday" into "Archive/" inside libOne
-    const moveInside = await apiJson<MoveFolderResult>(
-      "/folders/move-folder",
+    const moveInside = await apiJson<MoveEntriesResult>(
+      "/folders/entries/move",
       ownerToken,
       spaceId,
       {
         method: "POST",
         body: JSON.stringify({
           sourceLibraryId: libOneId,
-          sourcePath: "holiday",
+          folderPaths: ["holiday"],
           targetLibraryId: libOneId,
-          targetParentPath: "Archive",
+          targetPath: "Archive",
         }),
       }
     );
     assert.equal(moveInside.status, 200);
-    assert.equal(moveInside.body.data!.targetPath, "Archive/holiday");
+    assert.equal(moveInside.body.data!.movedFoldersCount, 1);
     assert.equal(moveInside.body.data!.movedMediaCount, 2);
     assert.ok(
       existsSync(join(libOneRoot, "Archive", "holiday", "Day 1", "COVE_SUNRISE.png"))
     );
 
     // Move "Archive/holiday" across libraries into libTwo root
-    const moveCross = await apiJson<MoveFolderResult>(
-      "/folders/move-folder",
+    const moveCross = await apiJson<MoveEntriesResult>(
+      "/folders/entries/move",
       ownerToken,
       spaceId,
       {
         method: "POST",
         body: JSON.stringify({
           sourceLibraryId: libOneId,
-          sourcePath: "Archive/holiday",
+          folderPaths: ["Archive/holiday"],
           targetLibraryId: libTwoId,
-          targetParentPath: "",
+          targetPath: "",
         }),
       }
     );
     assert.equal(moveCross.status, 200);
-    assert.equal(moveCross.body.data!.targetPath, "holiday");
+    assert.equal(moveCross.body.data!.movedFoldersCount, 1);
     assert.equal(moveCross.body.data!.movedMediaCount, 2);
     assert.ok(existsSync(join(libTwoRoot, "holiday", "Day 1", "COVE_SUNRISE.png")));
 
@@ -512,44 +513,231 @@ function describeFolderFileManagerSuite(): void {
     assert.equal(lib2Row?.itemCount, 4); // 2 copied in Target + 2 moved in holiday
   });
 
-  test("deletes non-empty folders recursively with non-media file safety confirmation", async () => {
-    // Non-recursive delete rejects non-empty folder
-    const nonRec = await apiJson(
-      `/folders?libraryId=${libTwoId}&path=holiday`,
+  test("deletes non-empty folders recursively with non-media file safety confirmation and blocks root deletion", async () => {
+    // Reject deleting the library root directory (both empty string via DTO 422 and "." via path guard 400)
+    const emptyRootDelete = await apiJson(
+      "/folders/entries/delete",
       ownerToken,
       spaceId,
-      { method: "DELETE" }
+      {
+        method: "POST",
+        body: JSON.stringify({
+          libraryId: libTwoId,
+          folderPaths: [""],
+        }),
+      }
     );
-    assert.equal(nonRec.status, 400);
+    assert.equal(emptyRootDelete.status, 422);
+
+    const dotRootDelete = await apiJson(
+      "/folders/entries/delete",
+      ownerToken,
+      spaceId,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          libraryId: libTwoId,
+          folderPaths: ["."],
+        }),
+      }
+    );
+    assert.equal(dotRootDelete.status, 400);
 
     // Add a non-media file inside holiday/Day 1
     writeFileSync(join(libTwoRoot, "holiday", "Day 1", "notes.txt"), "important notes");
 
     // Recursive delete pauses with 409 when non-media file is detected without deleteNonMedia=true
     const blockedNonMedia = await apiJson(
-      `/folders?libraryId=${libTwoId}&path=holiday&recursive=true`,
+      "/folders/entries/delete",
       ownerToken,
       spaceId,
-      { method: "DELETE" }
+      {
+        method: "POST",
+        body: JSON.stringify({
+          libraryId: libTwoId,
+          folderPaths: ["holiday"],
+          deleteNonMedia: false,
+        }),
+      }
     );
     assert.equal(blockedNonMedia.status, 409);
     assert.equal(blockedNonMedia.body.error?.details?.nonMediaFilesCount, 1);
     assert.ok(existsSync(join(libTwoRoot, "holiday", "Day 1", "notes.txt")));
 
     // Confirmed recursive delete removes media, subfolders, non-media file, and DB rows
-    const deleted = await apiJson<DeleteFolderResult>(
-      `/folders?libraryId=${libTwoId}&path=holiday&recursive=true&deleteNonMedia=true`,
+    const deleted = await apiJson<DeleteEntriesResult>(
+      "/folders/entries/delete",
       ownerToken,
       spaceId,
-      { method: "DELETE" }
+      {
+        method: "POST",
+        body: JSON.stringify({
+          libraryId: libTwoId,
+          folderPaths: ["holiday"],
+          deleteNonMedia: true,
+        }),
+      }
     );
     assert.equal(deleted.status, 200);
-    assert.equal(deleted.body.data!.deleted, true);
+    assert.equal(deleted.body.data!.deletedFoldersCount, 2); // holiday + holiday/Day 1
+    assert.deepEqual(deleted.body.data!.deletedFolderPaths, ["holiday"]);
     assert.equal(deleted.body.data!.deletedMediaCount, 2);
     assert.equal(deleted.body.data!.deletedNonMediaCount, 1);
     assert.equal(existsSync(join(libTwoRoot, "holiday")), false);
 
     const lib2Row = db.select().from(libraries).where(eq(libraries.id, libTwoId)).get();
     assert.equal(lib2Row?.itemCount, 2); // Only the 2 copied files in Target remain
+  });
+
+  test("handles unified batch entries copy, download-zip, move (with nested dedupe), and delete", async () => {
+    // Prepare fresh batch fixtures: standalone root file in libTwo + subfolder inside Target
+    await createSamplePng(join(libTwoRoot, "root_standalone.png"), { r: 20, g: 200, b: 180 });
+    await createSamplePng(join(libTwoRoot, "Target", "Nested", "deep.png"), {
+      r: 220,
+      g: 60,
+      b: 140,
+    });
+    await ScannerService.scanLibrary(libTwoId);
+
+    const browseRoot2 = await apiJson<FolderBrowseResponse>(
+      `/folders/browse?libraryId=${libTwoId}&path=`,
+      ownerToken,
+      spaceId
+    );
+    const rootMedia = browseRoot2.body.data!.media.find(
+      (m) => m.filename === "root_standalone.png"
+    );
+    assert.ok(rootMedia);
+
+    const browseTarget = await apiJson<FolderBrowseResponse>(
+      `/folders/browse?libraryId=${libTwoId}&path=Target`,
+      ownerToken,
+      spaceId
+    );
+    const targetSunset = browseTarget.body.data!.media.find(
+      (m) => m.filename === "sunset.png"
+    );
+    assert.ok(targetSunset);
+
+    // 1. Batch Copy: copy "Target" folder + standalone file from libTwo into libOne/Archive
+    const copyRes = await apiJson<CopyEntriesResult>(
+      "/folders/entries/copy",
+      ownerToken,
+      spaceId,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          sourceLibraryId: libTwoId,
+          folderPaths: ["Target", "Target/Nested"], // Nested should be deduped automatically!
+          mediaIds: [rootMedia.id, targetSunset.id], // targetSunset inside Target should be deduped!
+          targetLibraryId: libOneId,
+          targetPath: "Archive",
+        }),
+      }
+    );
+    assert.equal(copyRes.status, 200);
+    assert.equal(copyRes.body.data!.copiedFoldersCount, 1);
+    assert.equal(copyRes.body.data!.copiedMediaCount, 4); // 3 inside Target + 1 root_standalone.png
+    assert.ok(existsSync(join(libOneRoot, "Archive", "Target", "Nested", "deep.png")));
+    assert.ok(existsSync(join(libOneRoot, "Archive", "root_standalone.png")));
+
+    // 2. Unified ZIP download of mixed folder + file (testing URL-encoded form POST like browser form)
+    const zipBody = new URLSearchParams({
+      libraryId: libTwoId,
+      folderPaths: JSON.stringify(["Target"]),
+      mediaIds: JSON.stringify([rootMedia.id]),
+      archiveName: "bundle-test",
+    });
+    const zipRes = await fetch(`${serverUrl}/folders/entries/download-zip`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${ownerToken}`,
+        "X-Space-Id": spaceId,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: zipBody.toString(),
+    });
+    assert.equal(zipRes.status, 200);
+    assert.match(zipRes.headers.get("content-type") ?? "", /application\/zip/);
+    const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+    assert.equal(zipBuf.subarray(0, 2).toString("utf8"), "PK");
+
+    // 3. Batch Move: move libTwo/Target + rootMedia into libTwo/MovedBundle (with targetSunset dedupe)
+    mkdirSync(join(libTwoRoot, "MovedBundle"), { recursive: true });
+    const moveRes = await apiJson<MoveEntriesResult>(
+      "/folders/entries/move",
+      ownerToken,
+      spaceId,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          sourceLibraryId: libTwoId,
+          folderPaths: ["Target", "Target/Nested"],
+          mediaIds: [rootMedia.id, targetSunset.id],
+          targetLibraryId: libTwoId,
+          targetPath: "MovedBundle",
+        }),
+      }
+    );
+    assert.equal(moveRes.status, 200);
+    assert.equal(moveRes.body.data!.movedFoldersCount, 1);
+    assert.equal(moveRes.body.data!.movedMediaCount, 4);
+    assert.ok(
+      existsSync(join(libTwoRoot, "MovedBundle", "Target", "Nested", "deep.png"))
+    );
+    assert.ok(existsSync(join(libTwoRoot, "MovedBundle", "root_standalone.png")));
+
+    // 4. Batch Delete: upfront non-media guard across folders prevents partial deletion
+    writeFileSync(
+      join(libOneRoot, "Archive", "Target", "readme.txt"),
+      "do not wipe silently"
+    );
+    const browseArchive = await apiJson<FolderBrowseResponse>(
+      `/folders/browse?libraryId=${libOneId}&path=Archive`,
+      ownerToken,
+      spaceId
+    );
+    const copiedRootMedia = browseArchive.body.data!.media.find(
+      (m) => m.filename === "root_standalone.png"
+    );
+    assert.ok(copiedRootMedia);
+
+    const blockedDelete = await apiJson(
+      "/folders/entries/delete",
+      ownerToken,
+      spaceId,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          libraryId: libOneId,
+          folderPaths: ["Archive/Target"],
+          mediaIds: [copiedRootMedia.id],
+          deleteNonMedia: false,
+        }),
+      }
+    );
+    assert.equal(blockedDelete.status, 409);
+    // Standalone file MUST still survive because pre-check aborted before deleting anything!
+    assert.ok(existsSync(join(libOneRoot, "Archive", "root_standalone.png")));
+
+    const confirmedDelete = await apiJson<DeleteEntriesResult>(
+      "/folders/entries/delete",
+      ownerToken,
+      spaceId,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          libraryId: libOneId,
+          folderPaths: ["Archive/Target"],
+          mediaIds: [copiedRootMedia.id],
+          deleteNonMedia: true,
+        }),
+      }
+    );
+    assert.equal(confirmedDelete.status, 200);
+    assert.equal(confirmedDelete.body.data!.deletedMediaCount, 4);
+    assert.equal(confirmedDelete.body.data!.deletedNonMediaCount, 1);
+    assert.equal(existsSync(join(libOneRoot, "Archive", "Target")), false);
+    assert.equal(existsSync(join(libOneRoot, "Archive", "root_standalone.png")), false);
   });
 }

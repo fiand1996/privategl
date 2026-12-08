@@ -1,14 +1,25 @@
 import { z } from "zod";
 import { FolderSortOption, MoveConflictStrategy } from "@repo/contracts";
 
-function parseBooleanQueryFlag(val: unknown): unknown {
-  if (typeof val === "boolean") return val;
+function parseStringArrayField(val: unknown): string[] {
+  if (Array.isArray(val)) return val.map(String).filter(Boolean);
   if (typeof val === "string") {
-    const normalized = val.trim().toLowerCase();
-    if (normalized === "true" || normalized === "1") return true;
-    if (normalized === "false" || normalized === "0" || normalized === "") return false;
+    const trimmed = val.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+      } catch {
+        // fall through
+      }
+    }
+    return trimmed
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
   }
-  return val;
+  return [];
 }
 
 export const BrowseFolderSchema = z.object({
@@ -33,22 +44,9 @@ export const CreateFolderSchema = z.object({
     .max(255, "Folder name is too long"),
 });
 
-export const MoveMediaSchema = z.object({
-  mediaIds: z.array(z.string().min(1)).min(1, "At least one media item is required"),
-  targetLibraryId: z.string().min(1, "Target library ID is required"),
-  targetPath: z.string().optional(),
-  conflictStrategy: z
-    .nativeEnum(MoveConflictStrategy)
-    .default(MoveConflictStrategy.RENAME),
-});
-
-export const CopyMediaSchema = z.object({
-  mediaIds: z.array(z.string().min(1)).min(1, "At least one media item is required"),
-  targetLibraryId: z.string().min(1, "Target library ID is required"),
-  targetPath: z.string().optional(),
-  conflictStrategy: z
-    .nativeEnum(MoveConflictStrategy)
-    .default(MoveConflictStrategy.RENAME),
+export const FolderPathQuerySchema = z.object({
+  libraryId: z.string().min(1, "Library ID is required"),
+  path: z.string().optional(),
 });
 
 export const RenameFileSchema = z.object({
@@ -71,22 +69,38 @@ export const RenameFolderSchema = z.object({
     .max(255, "Folder name is too long"),
 });
 
-export const MoveFolderSchema = z.object({
+export const MoveEntriesSchema = z.object({
   sourceLibraryId: z.string().min(1, "Source library ID is required"),
-  sourcePath: z.string().trim().min(1, "Source folder path is required"),
+  folderPaths: z.array(z.string().min(1)).optional().default([]),
+  mediaIds: z.array(z.string().min(1)).optional().default([]),
   targetLibraryId: z.string().min(1, "Target library ID is required"),
-  targetParentPath: z.string().optional(),
-  newName: z.string().trim().min(1).max(255).optional(),
+  targetPath: z.string().optional(),
+  conflictStrategy: z
+    .nativeEnum(MoveConflictStrategy)
+    .default(MoveConflictStrategy.RENAME),
 });
 
-export const UploadFolderQuerySchema = z.object({
-  libraryId: z.string().min(1, "Library ID is required"),
-  path: z.string().optional(),
+export const CopyEntriesSchema = z.object({
+  sourceLibraryId: z.string().min(1, "Source library ID is required"),
+  folderPaths: z.array(z.string().min(1)).optional().default([]),
+  mediaIds: z.array(z.string().min(1)).optional().default([]),
+  targetLibraryId: z.string().min(1, "Target library ID is required"),
+  targetPath: z.string().optional(),
+  conflictStrategy: z
+    .nativeEnum(MoveConflictStrategy)
+    .default(MoveConflictStrategy.RENAME),
 });
 
-export const DeleteFolderSchema = z.object({
+export const DeleteEntriesSchema = z.object({
   libraryId: z.string().min(1, "Library ID is required"),
-  path: z.string().trim().min(1, "Folder path is required"),
-  recursive: z.preprocess(parseBooleanQueryFlag, z.boolean()).optional().default(false),
-  deleteNonMedia: z.preprocess(parseBooleanQueryFlag, z.boolean()).optional().default(false),
+  folderPaths: z.array(z.string().min(1)).optional().default([]),
+  mediaIds: z.array(z.string().min(1)).optional().default([]),
+  deleteNonMedia: z.boolean().optional().default(false),
+});
+
+export const DownloadEntriesZipSchema = z.object({
+  libraryId: z.string().min(1, "Library ID is required"),
+  folderPaths: z.preprocess(parseStringArrayField, z.array(z.string().min(1))).optional().default([]),
+  mediaIds: z.preprocess(parseStringArrayField, z.array(z.string().min(1))).optional().default([]),
+  archiveName: z.string().trim().max(120).optional(),
 });

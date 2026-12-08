@@ -6,7 +6,6 @@ import {
   Calendar,
   CheckSquare,
   Download,
-  FolderInput,
   FolderPlus,
   Heart,
   RotateCcw,
@@ -150,7 +149,6 @@ interface MediaSelectionBarProps {
   onTagPerson?: () => void;
   onTag?: () => void;
   onEditDate?: () => void;
-  onMove?: () => void;
   onReindexMl?: (modules?: MlReindexModule[]) => void;
   onDownloadZip?: () => void;
   onArchive?: () => void;
@@ -178,7 +176,6 @@ export const MediaSelectionBar: React.FC<MediaSelectionBarProps> = ({
   onTagPerson,
   onTag,
   onEditDate,
-  onMove,
   onReindexMl,
   onDownloadZip,
   onArchive,
@@ -382,19 +379,6 @@ export const MediaSelectionBar: React.FC<MediaSelectionBarProps> = ({
             >
               <Calendar className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden lg:inline">Date</span>
-            </button>
-          )}
-
-          {mode === "library" && onMove && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onMove}
-              className={`${ACTION_BTN_BASE} text-content-secondary hover:text-content-primary hover:bg-surface-hover`}
-              title="Move selected files to another folder"
-            >
-              <FolderInput className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden lg:inline">Move</span>
             </button>
           )}
 

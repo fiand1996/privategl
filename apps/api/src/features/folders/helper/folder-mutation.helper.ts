@@ -1,15 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { copyFile, rm, stat, unlink } from "node:fs/promises";
-import { basename, extname, join, relative, sep } from "node:path";
+import { copyFile, mkdir, readdir, rm, stat, unlink } from "node:fs/promises";
+import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import {
   AlbumUpdatedAction,
-  CopyMediaInput,
-  CopyMediaResult,
-  DeleteFolderInput,
-  DeleteFolderResult,
-  MediaItemRecord,
   MediaType,
   MediaUpdatedReason,
   MoveConflictStrategy,
@@ -52,6 +47,7 @@ import {
   moveDirectorySafely,
   moveFileSafely,
   pathsEqualForFs,
+  resolveUniqueDirectoryPath,
   resolveUniqueFilePath,
   validateSegmentName,
 } from "./folder.helper.js";
@@ -77,7 +73,7 @@ export function assertLibrariesReadyForMutation(libraryIds: Iterable<string>): v
   }
 }
 
-function buildDirectorySubtreeSql(resolvedDirPath: string): SQL {
+export function buildDirectorySubtreeSql(resolvedDirPath: string): SQL {
   const variants = Array.from(
     new Set([resolvedDirPath, resolvedDirPath.normalize("NFC")])
   );
@@ -115,7 +111,7 @@ function rebaseSubtreePath(
   throw new Error(`Path "${itemAbsPath}" does not belong to "${sourceDirPath}"`);
 }
 
-function recalculateLibraryCounts(libraryIds: Iterable<string>): void {
+export function recalculateLibraryCounts(libraryIds: Iterable<string>): void {
   for (const libId of new Set(libraryIds)) {
     const count =
       db
@@ -234,21 +230,275 @@ export async function renameMediaFile(
   };
 }
 
-export async function copyMediaItems(
+async function persistAndQueueCopiedMedia(params: {
+  spaceId: string;
+  targetLibraryId: string;
+  targetRootDir: string;
+  targetDirPath: string;
+  destPath: string;
+  finalFilename: string;
+  ext: string;
+  isVideo: boolean;
+}): Promise<string> {
+  const {
+    spaceId,
+    targetLibraryId,
+    targetRootDir,
+    targetDirPath,
+    destPath,
+    finalFilename,
+    ext,
+    isVideo,
+  } = params;
+  const fileStat = await stat(destPath);
+  const destRelPath = relative(targetRootDir, destPath);
+  const newMediaId = generateDeterministicId(targetLibraryId, destRelPath);
+
+  const record = await ScannerService.buildMediaRecord(
+    newMediaId,
+    spaceId,
+    targetLibraryId,
+    destPath,
+    targetDirPath,
+    finalFilename,
+    destRelPath,
+    isVideo ? MediaType.VIDEO : MediaType.PHOTO,
+    ext,
+    fileStat
+  );
+
+  db.transaction((tx) => {
+    tx.insert(mediaItems)
+      .values(record)
+      .onConflictDoUpdate({
+        target: mediaItems.id,
+        set: ScannerService.buildConflictUpdateSet(record),
+      })
+      .run();
+  });
+
+  SearchIndexService.syncMediaIds([newMediaId]);
+
+  try {
+    await thumbnailQueue.add(
+      "generate-thumbnail",
+      {
+        mediaId: newMediaId,
+        sourcePath: destPath,
+        sizes: ["small", "medium"] as ("small" | "medium")[],
+        isVideo,
+      },
+      { jobId: `thumb-${newMediaId}-${Date.now()}` }
+    );
+  } catch {
+    const ok = await ThumbnailService.generateThumbnails(
+      newMediaId,
+      destPath,
+      ["small", "medium"],
+      isVideo
+    );
+    if (ok) {
+      db.update(mediaItems)
+        .set({ hasThumbnail: true })
+        .where(eq(mediaItems.id, newMediaId))
+        .run();
+    }
+  }
+
+  void MlService.enqueueMediaIfAuto(spaceId, [
+    { mediaId: newMediaId, sourcePath: destPath, isVideo },
+  ]);
+
+  sseManager.broadcast(SseEventType.MEDIA_SCANNED, {
+    id: newMediaId,
+    libraryId: targetLibraryId,
+    spaceId,
+  });
+  return newMediaId;
+}
+
+export async function moveStandaloneMediaItems(
   spaceId: string,
+  sourceLibraryId: string,
   targetLibraryId: string,
   targetRootDir: string,
   targetDirPath: string,
-  input: CopyMediaInput
-): Promise<CopyMediaResult> {
-  const uniqueIds = Array.from(new Set(input.mediaIds));
+  mediaIds: string[],
+  conflictStrategy: MoveConflictStrategy = MoveConflictStrategy.RENAME
+): Promise<{
+  movedCount: number;
+  skippedCount: number;
+  movedIds: string[];
+  errors: string[];
+}> {
+  const uniqueIds = Array.from(new Set(mediaIds));
+  const itemsToMove: (typeof mediaItems.$inferSelect)[] = [];
+  for (let i = 0; i < uniqueIds.length; i += DB_MUTATION_BATCH_SIZE) {
+    const slice = uniqueIds.slice(i, i + DB_MUTATION_BATCH_SIZE);
+    const batch = db
+      .select()
+      .from(mediaItems)
+      .where(
+        and(
+          inArray(mediaItems.id, slice),
+          eq(mediaItems.libraryId, sourceLibraryId),
+          eq(mediaItems.spaceId, spaceId)
+        )
+      )
+      .all();
+    itemsToMove.push(...batch);
+  }
+
+  if (itemsToMove.length === 0) {
+    throw new NotFoundError("No matching media items found to move");
+  }
+
+  assertLibrariesReadyForMutation([sourceLibraryId, targetLibraryId]);
+
+  const movedIds: string[] = [];
+  const errors: string[] = [];
+  let skippedCount = 0;
+
+  const touchedDirsByLib = new Map<string, { rootDir: string; dirs: Set<string> }>();
+  const touchDir = (libId: string, rootDir: string, dirPath: string) => {
+    let entry = touchedDirsByLib.get(libId);
+    if (!entry) {
+      entry = { rootDir, dirs: new Set() };
+      touchedDirsByLib.set(libId, entry);
+    }
+    entry.dirs.add(dirPath);
+  };
+
+  const libRootCache = new Map<string, string>();
+  const getLibRoot = (libId: string): string => {
+    const cached = libRootCache.get(libId);
+    if (cached) return cached;
+    const lib = db.select().from(libraries).where(eq(libraries.id, libId)).get();
+    const root = lib ? resolve(lib.path) : "";
+    libRootCache.set(libId, root);
+    return root;
+  };
+
+  let crossLibraryCount = 0;
+
+  for (const item of itemsToMove) {
+    if (item.trashedAt) {
+      errors.push(`${item.filename}: cannot move trashed items`);
+      continue;
+    }
+
+    if (item.libraryId === targetLibraryId && item.directoryPath === targetDirPath) {
+      skippedCount++;
+      continue;
+    }
+
+    if (!existsSync(item.absolutePath)) {
+      errors.push(`${item.filename}: source file not found on disk`);
+      continue;
+    }
+
+    const targetFileExists = existsSync(join(targetDirPath, item.filename));
+    if (targetFileExists && conflictStrategy === MoveConflictStrategy.SKIP) {
+      skippedCount++;
+      continue;
+    }
+
+    const { destPath, finalFilename } = resolveUniqueFilePath(targetDirPath, item.filename);
+    const destRelPath = relative(targetRootDir, destPath);
+
+    try {
+      await moveFileSafely(item.absolutePath, destPath);
+
+      db.transaction((tx) => {
+        tx.update(mediaItems)
+          .set({
+            libraryId: targetLibraryId,
+            directoryPath: targetDirPath,
+            filename: finalFilename,
+            relativePath: destRelPath,
+            absolutePath: destPath,
+            updatedAt: new Date(),
+          })
+          .where(eq(mediaItems.id, item.id))
+          .run();
+      });
+
+      movedIds.push(item.id);
+
+      const srcRoot = getLibRoot(item.libraryId);
+      if (srcRoot) touchDir(item.libraryId, srcRoot, item.directoryPath);
+      touchDir(targetLibraryId, targetRootDir, targetDirPath);
+
+      if (item.libraryId !== targetLibraryId) {
+        crossLibraryCount++;
+      }
+    } catch (err) {
+      if (isReadOnlyFsError(err)) {
+        throw new ForbiddenError("Library storage is read-only or lacks write permission");
+      }
+      errors.push(`${item.filename}: ${err instanceof Error ? err.message : "Move failed"}`);
+    }
+  }
+
+  if (movedIds.length > 0) {
+    SearchIndexService.syncMediaIds(movedIds);
+    sseManager.broadcast<MediaUpdatedSseData>(SseEventType.MEDIA_UPDATED, {
+      spaceId,
+      mediaIds: movedIds.length <= 200 ? movedIds : undefined,
+      reasons: [MediaUpdatedReason.METADATA],
+    });
+  }
+  for (const [libId, { rootDir, dirs }] of touchedDirsByLib.entries()) {
+    await ScannerService.syncDirectoryAlbums(libId, spaceId, rootDir, dirs);
+  }
+
+  if (crossLibraryCount > 0) {
+    recalculateLibraryCounts([
+      targetLibraryId,
+      ...itemsToMove.map((item) => item.libraryId),
+    ]);
+  }
+
+  log.info(
+    { targetLibraryId, targetDirPath, movedCount: movedIds.length },
+    "Moved media files"
+  );
+
+  return {
+    movedCount: movedIds.length,
+    skippedCount,
+    movedIds,
+    errors,
+  };
+}
+
+export async function copyMediaItems(
+  spaceId: string,
+  sourceLibraryId: string,
+  targetLibraryId: string,
+  targetRootDir: string,
+  targetDirPath: string,
+  mediaIds: string[],
+  conflictStrategy: MoveConflictStrategy = MoveConflictStrategy.RENAME
+): Promise<{
+  skippedCount: number;
+  copiedIds: string[];
+  errors: string[];
+}> {
+  const uniqueIds = Array.from(new Set(mediaIds));
   const itemsToCopy: (typeof mediaItems.$inferSelect)[] = [];
   for (let i = 0; i < uniqueIds.length; i += DB_MUTATION_BATCH_SIZE) {
     const slice = uniqueIds.slice(i, i + DB_MUTATION_BATCH_SIZE);
     const batch = db
       .select()
       .from(mediaItems)
-      .where(and(inArray(mediaItems.id, slice), eq(mediaItems.spaceId, spaceId)))
+      .where(
+        and(
+          inArray(mediaItems.id, slice),
+          eq(mediaItems.libraryId, sourceLibraryId),
+          eq(mediaItems.spaceId, spaceId)
+        )
+      )
       .all();
     itemsToCopy.push(...batch);
   }
@@ -257,10 +507,9 @@ export async function copyMediaItems(
     throw new NotFoundError("No matching media items found to copy");
   }
 
-  assertLibrariesReadyForMutation([targetLibraryId]);
+  assertLibrariesReadyForMutation([sourceLibraryId, targetLibraryId]);
 
-  const conflictStrategy = input.conflictStrategy ?? MoveConflictStrategy.RENAME;
-  const copiedItems: MediaItemRecord[] = [];
+  const copiedIds: string[] = [];
   const errors: string[] = [];
   let skippedCount = 0;
 
@@ -294,74 +543,17 @@ export async function copyMediaItems(
       const { destPath, finalFilename } = resolveUniqueFilePath(targetDirPath, item.filename);
       await moveFileSafely(tempPath, destPath);
 
-      const fileStat = await stat(destPath);
-      const destRelPath = relative(targetRootDir, destPath);
-      const newMediaId = generateDeterministicId(targetLibraryId, destRelPath);
-
-      const record = await ScannerService.buildMediaRecord(
-        newMediaId,
+      const copiedId = await persistAndQueueCopiedMedia({
         spaceId,
         targetLibraryId,
-        destPath,
+        targetRootDir,
         targetDirPath,
+        destPath,
         finalFilename,
-        destRelPath,
-        isPhoto ? MediaType.PHOTO : MediaType.VIDEO,
         ext,
-        fileStat
-      );
-
-      db.transaction((tx) => {
-        tx.insert(mediaItems)
-          .values(record)
-          .onConflictDoUpdate({
-            target: mediaItems.id,
-            set: ScannerService.buildConflictUpdateSet(record),
-          })
-          .run();
+        isVideo,
       });
-
-      SearchIndexService.syncMediaIds([newMediaId]);
-
-      try {
-        await thumbnailQueue.add(
-          "generate-thumbnail",
-          {
-            mediaId: newMediaId,
-            sourcePath: destPath,
-            sizes: ["small", "medium"] as ("small" | "medium")[],
-            isVideo,
-          },
-          { jobId: `thumb-${newMediaId}-${Date.now()}` }
-        );
-      } catch {
-        const ok = await ThumbnailService.generateThumbnails(
-          newMediaId,
-          destPath,
-          ["small", "medium"],
-          isVideo
-        );
-        if (ok) {
-          db.update(mediaItems)
-            .set({ hasThumbnail: true })
-            .where(eq(mediaItems.id, newMediaId))
-            .run();
-        }
-      }
-
-      void MlService.enqueueMediaIfAuto(spaceId, [
-        { mediaId: newMediaId, sourcePath: destPath, isVideo },
-      ]);
-
-      const savedRow = db.select().from(mediaItems).where(eq(mediaItems.id, newMediaId)).get();
-      if (savedRow) {
-        copiedItems.push(PhotoService.formatMediaItem(savedRow));
-        sseManager.broadcast(SseEventType.MEDIA_SCANNED, {
-          id: newMediaId,
-          libraryId: targetLibraryId,
-          spaceId,
-        });
-      }
+      copiedIds.push(copiedId);
     } catch (err) {
       await unlink(tempPath).catch(() => {});
       if (isReadOnlyFsError(err)) {
@@ -371,7 +563,7 @@ export async function copyMediaItems(
     }
   }
 
-  if (copiedItems.length > 0) {
+  if (copiedIds.length > 0) {
     recalculateLibraryCounts([targetLibraryId]);
     await ScannerService.syncDirectoryAlbums(
       targetLibraryId,
@@ -382,16 +574,162 @@ export async function copyMediaItems(
   }
 
   log.info(
-    { targetLibraryId, targetDirPath, copiedCount: copiedItems.length },
+    { targetLibraryId, targetDirPath, copiedCount: copiedIds.length },
     "Copied media files"
   );
 
   return {
-    copiedCount: copiedItems.length,
     skippedCount,
-    failedCount: errors.length,
-    copiedItems,
+    copiedIds,
     errors,
+  };
+}
+
+export async function copyDirectoryRecursive(
+  spaceId: string,
+  params: {
+    sourceLibraryId: string;
+    sourceRootDir: string;
+    sourceDirPath: string;
+    targetLibraryId: string;
+    targetRootDir: string;
+    targetParentDirPath: string;
+    conflictStrategy?: MoveConflictStrategy;
+  }
+): Promise<{
+  copied: boolean;
+  skipped: boolean;
+  newPath: string;
+  copiedMediaIds: string[];
+}> {
+  const {
+    sourceLibraryId,
+    sourceDirPath,
+    sourceRootDir,
+    targetLibraryId,
+    targetRootDir,
+    targetParentDirPath,
+    conflictStrategy = MoveConflictStrategy.RENAME,
+  } = params;
+
+  if (sourceDirPath === sourceRootDir) {
+    throw new BadRequestError("Cannot copy the root library directory");
+  }
+
+  assertLibrariesReadyForMutation([sourceLibraryId, targetLibraryId]);
+
+  const desiredName = validateSegmentName(basename(sourceDirPath), "folder name");
+
+  if (isSameOrDescendantPath(sourceDirPath, targetParentDirPath)) {
+    throw new BadRequestError(
+      "Cannot copy a folder into itself or one of its subdirectories"
+    );
+  }
+
+  const directDestPath = join(targetParentDirPath, desiredName);
+  if (existsSync(directDestPath) && conflictStrategy === MoveConflictStrategy.SKIP) {
+    return {
+      copied: false,
+      skipped: true,
+      newPath: relative(targetRootDir, directDestPath).split(sep).join("/"),
+      copiedMediaIds: [],
+    };
+  }
+
+  const { destPath: destRootDir } = resolveUniqueDirectoryPath(
+    targetParentDirPath,
+    desiredName
+  );
+  const newRelPath = relative(targetRootDir, destRootDir).split(sep).join("/");
+
+  try {
+    await mkdir(destRootDir, { recursive: true });
+  } catch (err) {
+    if (isReadOnlyFsError(err)) {
+      throw new ForbiddenError("Library storage is read-only or lacks write permission");
+    }
+    throw err;
+  }
+
+  const copiedMediaIds: string[] = [];
+  const touchedDirs = new Set<string>();
+  const stack: Array<{ src: string; dest: string }> = [
+    { src: sourceDirPath, dest: destRootDir },
+  ];
+
+  try {
+    while (stack.length > 0) {
+      const pair = stack.pop()!;
+      const entries = await readdir(pair.src, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
+        const srcChild = join(pair.src, entry.name);
+        const destChild = join(pair.dest, entry.name);
+
+        if (entry.isDirectory()) {
+          await mkdir(destChild, { recursive: true });
+          stack.push({ src: srcChild, dest: destChild });
+          continue;
+        }
+        if (!entry.isFile()) continue;
+
+        const ext = extname(entry.name).toLowerCase();
+        const isPhoto = PHOTO_EXTENSIONS.has(ext);
+        const isVideo = VIDEO_EXTENSIONS.has(ext);
+
+        await copyFile(srcChild, destChild);
+        if (!isPhoto && !isVideo) continue;
+
+        const copiedId = await persistAndQueueCopiedMedia({
+          spaceId,
+          targetLibraryId,
+          targetRootDir,
+          targetDirPath: pair.dest,
+          destPath: destChild,
+          finalFilename: entry.name,
+          ext,
+          isVideo,
+        });
+        copiedMediaIds.push(copiedId);
+        touchedDirs.add(pair.dest);
+      }
+    }
+  } catch (err) {
+    if (isReadOnlyFsError(err)) {
+      throw new ForbiddenError("Library storage is read-only or lacks write permission");
+    }
+    throw err;
+  }
+
+  if (copiedMediaIds.length > 0) {
+    recalculateLibraryCounts([targetLibraryId]);
+    await ScannerService.syncDirectoryAlbums(
+      targetLibraryId,
+      spaceId,
+      targetRootDir,
+      touchedDirs
+    );
+    sseManager.broadcast<AlbumUpdatedSseData>(SseEventType.ALBUM_UPDATED, {
+      spaceId,
+      action: AlbumUpdatedAction.CREATED,
+    });
+  }
+
+  log.info(
+    {
+      sourceLibraryId,
+      targetLibraryId,
+      dest: newRelPath,
+      copiedMediaCount: copiedMediaIds.length,
+    },
+    "Recursively copied folder"
+  );
+
+  return {
+    copied: true,
+    skipped: false,
+    newPath: newRelPath,
+    copiedMediaIds,
   };
 }
 
@@ -579,8 +917,13 @@ export async function deleteDirectoryRecursive(
   libraryId: string,
   rootDir: string,
   resolvedPath: string,
-  input: DeleteFolderInput
-): Promise<DeleteFolderResult> {
+  deleteNonMedia = false
+): Promise<{
+  path: string;
+  deletedMediaCount: number;
+  deletedDirectoriesCount: number;
+  deletedNonMediaCount: number;
+}> {
   if (resolvedPath === rootDir) {
     throw new BadRequestError("Cannot delete the root library directory");
   }
@@ -592,7 +935,7 @@ export async function deleteDirectoryRecursive(
     (ext) => PHOTO_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext)
   );
 
-  if (tree.nonMediaFiles.length > 0 && !input.deleteNonMedia) {
+  if (tree.nonMediaFiles.length > 0 && !deleteNonMedia) {
     throw new ConflictError(
       `Folder contains ${tree.nonMediaFiles.length} non-media file(s) (e.g. "${tree.nonMediaFiles[0]}"). Pass deleteNonMedia=true to remove them permanently.`,
       {
@@ -649,7 +992,7 @@ export async function deleteDirectoryRecursive(
   AlbumService.invalidateDirectoryAlbumSync(spaceId);
 
   const deletedDirectoriesCount = 1 + tree.subdirectoriesCount;
-  const deletedNonMediaCount = tree.nonMediaFiles.length + tree.osJunkCount;
+  const deletedNonMediaCount = tree.nonMediaFiles.length;
 
   log.info(
     {
@@ -663,7 +1006,6 @@ export async function deleteDirectoryRecursive(
   );
 
   return {
-    deleted: true,
     path: relPath,
     deletedMediaCount,
     deletedDirectoriesCount,

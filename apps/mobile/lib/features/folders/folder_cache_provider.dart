@@ -17,6 +17,7 @@ class FolderCacheEntry {
     required this.breadcrumbs,
     required this.folders,
     required this.media,
+    this.totalMedia,
     required this.nextCursor,
     required this.hasMore,
     this.scrollOffset = 0,
@@ -28,6 +29,7 @@ class FolderCacheEntry {
   final List<FolderBreadcrumb> breadcrumbs;
   final List<FolderEntryRecord> folders;
   final List<MediaItemRecord> media;
+  final int? totalMedia;
   final String? nextCursor;
   final bool hasMore;
   final double scrollOffset;
@@ -37,6 +39,7 @@ class FolderCacheEntry {
     List<FolderBreadcrumb>? breadcrumbs,
     List<FolderEntryRecord>? folders,
     List<MediaItemRecord>? media,
+    int? totalMedia,
     String? nextCursor,
     bool clearCursor = false,
     bool? hasMore,
@@ -49,6 +52,7 @@ class FolderCacheEntry {
       breadcrumbs: breadcrumbs ?? this.breadcrumbs,
       folders: folders ?? this.folders,
       media: media ?? this.media,
+      totalMedia: totalMedia ?? this.totalMedia,
       nextCursor: clearCursor ? null : (nextCursor ?? this.nextCursor),
       hasMore: hasMore ?? this.hasMore,
       scrollOffset: scrollOffset ?? this.scrollOffset,
@@ -140,7 +144,10 @@ class FolderCacheNotifier extends Notifier<int> {
         }
       case SseEventType.mediaUpdated:
         final ids = evt.mediaIds.toSet();
-        if (ids.isEmpty) return;
+        if (ids.isEmpty) {
+          markAllDirty();
+          return;
+        }
         for (final key in _entries.keys.toList()) {
           final entry = _entries[key]!;
           if (entry.media.any((m) => ids.contains(m.id))) {
@@ -148,6 +155,7 @@ class FolderCacheNotifier extends Notifier<int> {
           }
         }
       case SseEventType.scanCompleted:
+      case SseEventType.mediaScanned:
         markAllDirty();
       default:
         break;

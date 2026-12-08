@@ -255,3 +255,34 @@ export function resolveUniqueFilePath(
     renamed: candidate !== cleanName,
   };
 }
+
+export function resolveUniqueDirectoryPath(
+  parentDirPath: string,
+  desiredName: string
+): { destPath: string; finalName: string; renamed: boolean } {
+  const cleanName = basename(desiredName);
+  let candidate = cleanName;
+  let counter = 1;
+  while (existsSync(join(parentDirPath, candidate))) {
+    candidate = `${cleanName} (${counter})`;
+    counter++;
+  }
+  return {
+    destPath: join(parentDirPath, candidate),
+    finalName: candidate,
+    renamed: candidate !== cleanName,
+  };
+}
+
+export function deduplicateAncestorDirectories(dirPaths: string[]): string[] {
+  const sorted = Array.from(new Set(dirPaths)).sort(
+    (a, b) => a.length - b.length
+  );
+  const result: string[] = [];
+  for (const candidate of sorted) {
+    if (!result.some((ancestor) => isSameOrDescendantPath(ancestor, candidate))) {
+      result.push(candidate);
+    }
+  }
+  return result;
+}
