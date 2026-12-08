@@ -3,6 +3,7 @@ import {
   MlEngineStatusResponse,
   normalizeSemverString,
   ReleaseUpdateStatus,
+  ThumbnailCacheStats,
   UserRole,
 } from "@repo/contracts";
 import {
@@ -67,6 +68,8 @@ export const ServerSettingsPanel: React.FC = () => {
   const [cleaningThumbs, setCleaningThumbs] = useState(false);
   const [lastCleanupResult, setLastCleanupResult] =
     useState<CleanupThumbnailsResult | null>(null);
+  const [thumbStats, setThumbStats] = useState<ThumbnailCacheStats | null>(null);
+  const [loadingThumbStats, setLoadingThumbStats] = useState(false);
   const [trashRetentionDays, setTrashRetentionDays] = useState(30);
   const [autoScanIntervalMinutes, setAutoScanIntervalMinutes] = useState(30);
   const [enableFileWatcher, setEnableFileWatcher] = useState(true);
@@ -110,6 +113,20 @@ export const ServerSettingsPanel: React.FC = () => {
     }
   };
 
+  const loadThumbStats = async (forceRefresh = false) => {
+    setLoadingThumbStats(true);
+    try {
+      const stats = await api.libraries.getThumbnailStats(forceRefresh);
+      setThumbStats(stats);
+    } catch {
+      if (forceRefresh) {
+        toastError("Failed to measure thumbnail directory size");
+      }
+    } finally {
+      setLoadingThumbStats(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     api.settings
@@ -133,10 +150,13 @@ export const ServerSettingsPanel: React.FC = () => {
       .catch(() => {});
     void loadMlStatus();
     void loadUpdateStatus(false);
+    if (user?.role === UserRole.ADMIN) {
+      void loadThumbStats(false);
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [user?.role]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -198,6 +218,7 @@ export const ServerSettingsPanel: React.FC = () => {
     try {
       const res = await api.libraries.cleanupOrphanThumbnails();
       setLastCleanupResult(res);
+      await loadThumbStats(false);
       toastSuccess(
         res.deletedFiles > 0
           ? `Cleaned ${res.deletedFiles} orphan thumbnails (${formatBytesShort(res.reclaimedBytes)} freed)`
@@ -446,13 +467,76 @@ export const ServerSettingsPanel: React.FC = () => {
                 Thumbnail &amp; Cache Maintenance
               </h3>
               <p className="text-xs text-content-muted">
-                Multi-tier WebP previews (250px small, 800px medium, 1600px
+                Multi-tier WebP previews (360px small, 800px medium, 1600px
                 large) via Sharp
               </p>
             </div>
           </div>
-          <Badge variant="default">WebP Cache</Badge>
+          <Badge variant="default">
+            {thumbStats
+              ? formatBytesShort(thumbStats.totalBytes)
+              : "WebP Cache"}
+          </Badge>
         </div>
+
+        {user?.role === UserRole.ADMIN && (
+          <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="font-semibold text-content-primary block">
+                  Thumbnail Storage Footprint
+                </span>
+                <span className="text-[11px] text-content-muted">
+                  {thumbStats
+                    ? `${formatBytesShort(thumbStats.totalBytes)} across ${thumbStats.totalFiles.toLocaleString()} cached files`
+                    : loadingThumbStats
+                      ? "Measuring data/thumbnails/..."
+                      : "Size measurement unavailable"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {thumbStats && (
+                  <span className="text-[10px] text-content-subtle">
+                    {thumbStats.cached ? "Cached · " : "Updated "}
+                    {new Date(thumbStats.measuredAt).toLocaleTimeString()}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void loadThumbStats(true)}
+                  disabled={loadingThumbStats}
+                  title="Rescan thumbnail cache directory"
+                  className="h-7 w-7 rounded-full border border-border-subtle bg-surface flex items-center justify-center text-content-muted hover:text-content-primary cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${loadingThumbStats ? "animate-spin" : ""}`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {thumbStats && (
+              <div className="grid grid-cols-3 gap-2 pt-0.5">
+                {thumbStats.tiers.map((tier) => (
+                  <div
+                    key={tier.size}
+                    className="rounded-lg border border-border-subtle bg-surface px-2.5 py-2 min-w-0"
+                  >
+                    <div className="text-[10px] uppercase tracking-wider text-content-muted">
+                      {tier.size}
+                    </div>
+                    <div className="font-mono text-xs font-semibold text-content-primary truncate">
+                      {formatBytesShort(tier.sizeBytes)}
+                    </div>
+                    <div className="text-[10px] text-content-subtle truncate">
+                      {tier.fileCount.toLocaleString()} files
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="space-y-1.5 text-xs max-w-md">
           <div className="flex justify-between items-center">

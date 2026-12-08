@@ -33,6 +33,7 @@ import type {
   BrowseFilesystemResponse,
   BulkUpdateMediaInput,
   CleanupThumbnailsResult,
+  ThumbnailCacheStats,
   CreateApiKeyInput,
   CreateApiKeyResult,
   CreateAssistantProviderInput,
@@ -627,6 +628,11 @@ export const api = {
       api.post<{ message: string }>(`/libraries/${id}/scan`, input),
     regenerateThumbnails: (id: string) =>
       api.post<RegenerateThumbnailsResult>(`/libraries/${id}/thumbnails/regenerate`),
+    getThumbnailStats: (refresh = false) =>
+      api.get<ThumbnailCacheStats>(
+        "/libraries/thumbnails/stats",
+        refresh ? { refresh: "true" } : undefined,
+      ),
     cleanupOrphanThumbnails: () =>
       api.post<CleanupThumbnailsResult>("/libraries/thumbnails/cleanup"),
   },

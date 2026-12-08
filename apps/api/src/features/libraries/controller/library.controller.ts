@@ -134,6 +134,20 @@ export class LibraryController {
     }
   }
 
+  public static async getThumbnailCacheStats(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const refresh = req.query.refresh === "true" || req.query.refresh === "1";
+      const data = await LibraryService.getThumbnailCacheStats(refresh);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   public static async cleanupOrphanThumbnails(
     _req: Request,
     res: Response,

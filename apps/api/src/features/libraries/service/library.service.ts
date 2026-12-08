@@ -19,6 +19,7 @@ import {
   UpdateLibraryInput,
   ScanStatus,
   MediaType,
+  ThumbnailCacheStats,
   UserRole,
 } from "@repo/contracts";
 import {
@@ -345,6 +346,12 @@ export class LibraryService {
 
     log.info({ libraryId: id, spaceId, deletedCount, queuedCount }, "Initiated library thumbnail regeneration");
     return { queuedCount, deletedCount };
+  }
+
+  public static async getThumbnailCacheStats(
+    forceRefresh = false
+  ): Promise<ThumbnailCacheStats> {
+    return ThumbnailService.getCacheStats(forceRefresh);
   }
 
   public static async cleanupOrphanThumbnails(): Promise<CleanupThumbnailsResult> {
