@@ -30,6 +30,7 @@ import type {
   AuthUser,
   BackfillHashesResult,
   BackfillPlacesResult,
+  BrowseFilesystemResponse,
   BulkUpdateMediaInput,
   CleanupThumbnailsResult,
   CreateApiKeyInput,
@@ -613,6 +614,11 @@ export const api = {
     getById: (id: string) => api.get<LibraryRecord>(`/libraries/${id}`),
     create: (input: CreateLibraryInput) =>
       api.post<LibraryRecord>("/libraries", input),
+    browseFilesystem: (path?: string) =>
+      api.get<BrowseFilesystemResponse>(
+        "/libraries/browse-fs",
+        path !== undefined && path !== "" ? { path } : undefined,
+      ),
     update: (id: string, input: UpdateLibraryInput) =>
       api.patch<LibraryRecord>(`/libraries/${id}`, input),
     delete: (id: string) =>

@@ -43,3 +43,89 @@ class LibraryRecord {
     );
   }
 }
+
+class FilesystemDirectoryEntry {
+  const FilesystemDirectoryEntry({
+    required this.name,
+    required this.path,
+  });
+
+  final String name;
+  final String path;
+
+  factory FilesystemDirectoryEntry.fromJson(Map<String, dynamic> json) {
+    return FilesystemDirectoryEntry(
+      name: json['name'] as String? ?? '',
+      path: json['path'] as String? ?? '',
+    );
+  }
+}
+
+class FilesystemShortcut {
+  const FilesystemShortcut({
+    required this.label,
+    required this.path,
+  });
+
+  final String label;
+  final String path;
+
+  factory FilesystemShortcut.fromJson(Map<String, dynamic> json) {
+    return FilesystemShortcut(
+      label: json['label'] as String? ?? '',
+      path: json['path'] as String? ?? '',
+    );
+  }
+}
+
+class BrowseFilesystemBreadcrumb {
+  const BrowseFilesystemBreadcrumb({
+    required this.name,
+    required this.path,
+  });
+
+  final String name;
+  final String path;
+
+  factory BrowseFilesystemBreadcrumb.fromJson(Map<String, dynamic> json) {
+    return BrowseFilesystemBreadcrumb(
+      name: json['name'] as String? ?? '',
+      path: json['path'] as String? ?? '',
+    );
+  }
+}
+
+class BrowseFilesystemResponse {
+  const BrowseFilesystemResponse({
+    required this.currentPath,
+    this.parentPath,
+    this.breadcrumbs = const [],
+    this.shortcuts = const [],
+    this.directories = const [],
+  });
+
+  final String currentPath;
+  final String? parentPath;
+  final List<BrowseFilesystemBreadcrumb> breadcrumbs;
+  final List<FilesystemShortcut> shortcuts;
+  final List<FilesystemDirectoryEntry> directories;
+
+  factory BrowseFilesystemResponse.fromJson(Map<String, dynamic> json) {
+    return BrowseFilesystemResponse(
+      currentPath: json['currentPath'] as String? ?? '',
+      parentPath: json['parentPath'] as String?,
+      breadcrumbs: (json['breadcrumbs'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(BrowseFilesystemBreadcrumb.fromJson)
+          .toList(),
+      shortcuts: (json['shortcuts'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(FilesystemShortcut.fromJson)
+          .toList(),
+      directories: (json['directories'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(FilesystemDirectoryEntry.fromJson)
+          .toList(),
+    );
+  }
+}

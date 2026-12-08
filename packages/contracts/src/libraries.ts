@@ -22,8 +22,26 @@ export interface LibraryRecord {
 
 export interface CreateLibraryInput {
   name: string;
-  path: string;
+  path?: string;
   autoScan?: boolean;
+}
+
+export interface FilesystemDirectoryEntry {
+  name: string;
+  path: string;
+}
+
+export interface FilesystemShortcut {
+  label: string;
+  path: string;
+}
+
+export interface BrowseFilesystemResponse {
+  currentPath: string;
+  parentPath: string | null;
+  breadcrumbs: { name: string; path: string }[];
+  shortcuts: FilesystemShortcut[];
+  directories: FilesystemDirectoryEntry[];
 }
 
 export interface UpdateLibraryInput {

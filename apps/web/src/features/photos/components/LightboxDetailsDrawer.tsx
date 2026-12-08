@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileImage,
   FileText,
+  FolderOpen,
   Info,
   MapPin,
   Pencil,
@@ -55,6 +56,7 @@ interface LightboxDetailsDrawerProps {
   onDateInputChange: (value: string) => void;
   onSaveCaptureDate: () => void;
   onCopyPath: () => void;
+  onOpenInFolders: () => void;
   onNavigateWithReturn: (targetUrl: string) => void;
   onToggleAddingPerson: () => void;
   onPersonNameInputChange: (value: string) => void;
@@ -97,6 +99,7 @@ export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
   onDateInputChange,
   onSaveCaptureDate,
   onCopyPath,
+  onOpenInFolders,
   onNavigateWithReturn,
   onToggleAddingPerson,
   onPersonNameInputChange,
@@ -319,6 +322,17 @@ export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
                 >
                   <Copy className="h-3 w-3" />
                 </button>
+                {photo.libraryId && (
+                  <button
+                    type="button"
+                    onClick={onOpenInFolders}
+                    className="shrink-0 rounded-md p-1 text-content-muted hover:text-accent hover:bg-accent-subtle transition-colors cursor-pointer"
+                    title="Open in Folders"
+                    aria-label="Open in Folders"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                  </button>
+                )}
               </div>
             </div>
           </div>

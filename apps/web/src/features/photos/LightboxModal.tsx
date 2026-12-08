@@ -939,6 +939,23 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     );
   };
 
+  const handleOpenInFolders = () => {
+    const params = new URLSearchParams();
+    if (photo.libraryId) {
+      params.set("libraryId", photo.libraryId);
+    }
+    const relDir = photo.relativePath
+      ? photo.relativePath.split(/[\\/]/).slice(0, -1).join("/")
+      : "";
+    if (relDir) {
+      params.set("path", relDir);
+    } else if (!photo.relativePath && photo.directoryPath) {
+      params.set("path", photo.directoryPath);
+    }
+    const qs = params.toString();
+    navigateWithReturn(qs ? `/folders?${qs}` : "/folders");
+  };
+
   const fileUrl = api.photos.getFileUrl(photo.id, photo.updatedAt);
 
   return createPortal(
@@ -982,6 +999,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
         }
         onSetRating={(star) => void handleSetRating(star)}
         onFindSimilar={handleFindSimilar}
+        onOpenInFolders={handleOpenInFolders}
         onToggleRegionMode={() => {
           setRegionMode((prev) => {
             const next = !prev;
@@ -1108,6 +1126,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               onDateInputChange={setDateInput}
               onSaveCaptureDate={() => void handleSaveCaptureDate()}
               onCopyPath={() => void handleCopyPath()}
+              onOpenInFolders={handleOpenInFolders}
               onNavigateWithReturn={navigateWithReturn}
               onToggleAddingPerson={() => setAddingPerson((o) => !o)}
               onPersonNameInputChange={setPersonNameInput}

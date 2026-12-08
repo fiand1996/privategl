@@ -17,6 +17,7 @@ Future<void> showLightboxInfoSheet({
   required bool canToggle360,
   required ValueChanged<MediaItemRecord> onItemUpdated,
   required VoidCallback onToggleSphere360,
+  VoidCallback? onOpenInFolders,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -28,6 +29,7 @@ Future<void> showLightboxInfoSheet({
       canToggle360: canToggle360,
       onItemUpdated: onItemUpdated,
       onToggleSphere360: onToggleSphere360,
+      onOpenInFolders: onOpenInFolders,
     ),
   );
 }
@@ -39,6 +41,7 @@ class _LightboxInfoSheet extends ConsumerStatefulWidget {
     required this.canToggle360,
     required this.onItemUpdated,
     required this.onToggleSphere360,
+    this.onOpenInFolders,
   });
 
   final MediaItemRecord item;
@@ -46,6 +49,7 @@ class _LightboxInfoSheet extends ConsumerStatefulWidget {
   final bool canToggle360;
   final ValueChanged<MediaItemRecord> onItemUpdated;
   final VoidCallback onToggleSphere360;
+  final VoidCallback? onOpenInFolders;
 
   @override
   ConsumerState<_LightboxInfoSheet> createState() => _LightboxInfoSheetState();
@@ -480,8 +484,31 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
                                 onPressed: () =>
                                     _copyText(_item.absolutePath!, 'File path'),
                               ),
+                              if (widget.onOpenInFolders != null)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Open in Folders',
+                                  icon: const Icon(
+                                    Icons.folder_open_outlined,
+                                    size: 17,
+                                  ),
+                                  onPressed: () {
+                                    Navigator.of(context).pop();
+                                    widget.onOpenInFolders!();
+                                  },
+                                ),
                             ],
                           ),
+                        ),
+                      ] else if (widget.onOpenInFolders != null) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            widget.onOpenInFolders!();
+                          },
+                          icon: const Icon(Icons.folder_open_outlined, size: 16),
+                          label: const Text('Open in Folders'),
                         ),
                       ],
                     ],

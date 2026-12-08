@@ -64,6 +64,8 @@ class MediaItemRecord {
     this.ocrText,
     this.latitude,
     this.longitude,
+    this.directoryPath,
+    this.relativePath,
     this.absolutePath,
     this.locationCity,
     this.locationState,
@@ -105,6 +107,8 @@ class MediaItemRecord {
   final String? ocrText;
   final double? latitude;
   final double? longitude;
+  final String? directoryPath;
+  final String? relativePath;
   final String? absolutePath;
   final String? locationCity;
   final String? locationState;
@@ -133,6 +137,17 @@ class MediaItemRecord {
       filename.toLowerCase().endsWith('.gif');
   bool get isAnimatedImage => !isVideo && (isAnimated || isGif);
   String get visualCacheKey => '${sizeBytes}_${width ?? 0}x${height ?? 0}';
+  String get parentFolderPath {
+    final rel = relativePath;
+    if (rel != null && rel.isNotEmpty) {
+      final parts = rel.split(RegExp(r'[\\/]'));
+      if (parts.length > 1) {
+        return parts.sublist(0, parts.length - 1).join('/');
+      }
+      return '';
+    }
+    return directoryPath ?? '';
+  }
 
   MediaItemRecord copyWith({
     bool? isFavorite,
@@ -164,6 +179,8 @@ class MediaItemRecord {
       ocrText: ocrText,
       latitude: latitude,
       longitude: longitude,
+      directoryPath: directoryPath,
+      relativePath: relativePath,
       absolutePath: absolutePath,
       locationCity: locationCity,
       locationState: locationState,
@@ -208,6 +225,8 @@ class MediaItemRecord {
       ocrText: json['ocrText'] as String?,
       latitude: (json['latitude'] as num?)?.toDouble(),
       longitude: (json['longitude'] as num?)?.toDouble(),
+      directoryPath: json['directoryPath'] as String?,
+      relativePath: json['relativePath'] as String?,
       absolutePath: json['absolutePath'] as String?,
       locationCity: json['locationCity'] as String?,
       locationState: json['locationState'] as String?,

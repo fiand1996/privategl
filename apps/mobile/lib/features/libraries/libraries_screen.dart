@@ -6,11 +6,14 @@ import '../../common/widgets/ml_status_card.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/library_models.dart';
 import '../../core/models/sse_models.dart';
+import '../../core/network/api_client.dart';
 import '../../core/network/sse_service.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
+import '../auth/auth_provider.dart';
 import '../folders/folders_browser_screen.dart';
 import '../spaces/space_provider.dart';
+import 'widgets/server_directory_picker_sheet.dart';
 
 class LibrariesScreen extends ConsumerStatefulWidget {
   const LibrariesScreen({super.key});
@@ -124,9 +127,24 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
     }
   }
 
+  Future<void> _showCreateLibraryDialog({required bool isAdmin}) async {
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (_) => _CreateLibraryDialog(
+        isAdmin: isAdmin,
+        api: ref.read(apiClientProvider),
+      ),
+    );
+    if (created == true && mounted) {
+      await _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final auth = ref.watch(authProvider);
+    final isAdmin = auth.user?.role == UserRole.admin;
     final activeSpace = ref.watch(spaceProvider).activeSpace;
     final isOwner = activeSpace?.role == SpaceRole.owner;
     final activeScans = ref.watch(sseProvider).activeScans;
@@ -137,6 +155,12 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
           activeSpace != null ? '${activeSpace.name} Libraries' : 'Libraries',
         ),
         actions: [
+          if (isOwner)
+            IconButton(
+              tooltip: isAdmin ? 'Add Library Path' : 'Create Library',
+              icon: const Icon(Icons.create_new_folder_outlined),
+              onPressed: () => _showCreateLibraryDialog(isAdmin: isAdmin),
+            ),
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),
@@ -162,9 +186,34 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
                 )
               : _libraries.isEmpty
                   ? Center(
-                      child: Text(
-                        'No libraries configured in this Space',
-                        style: TextStyle(color: p.contentMuted),
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'No libraries configured in this Space',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: p.contentMuted),
+                            ),
+                            if (isOwner) ...[
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: () =>
+                                    _showCreateLibraryDialog(isAdmin: isAdmin),
+                                icon: const Icon(
+                                  Icons.create_new_folder_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  isAdmin
+                                      ? 'Add Library Path'
+                                      : 'Create Library',
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     )
                   : RefreshIndicator(
@@ -249,9 +298,11 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
-                                    lib.path,
+                                    isAdmin ? lib.path : 'Space Managed Library',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontFamily: 'monospace',
+                                      fontFamily: isAdmin ? 'monospace' : null,
                                       fontSize: 11,
                                       color: p.contentMuted,
                                     ),
@@ -335,6 +386,179 @@ class _LibrariesScreenState extends ConsumerState<LibrariesScreen> {
                         },
                       ),
                     ),
+    );
+  }
+}
+
+class _CreateLibraryDialog extends StatefulWidget {
+  const _CreateLibraryDialog({
+    required this.isAdmin,
+    required this.api,
+  });
+
+  final bool isAdmin;
+  final PrivateGlApiClient api;
+
+  @override
+  State<_CreateLibraryDialog> createState() => _CreateLibraryDialogState();
+}
+
+class _CreateLibraryDialogState extends State<_CreateLibraryDialog> {
+  final _nameCtrl = TextEditingController();
+  final _pathCtrl = TextEditingController();
+  bool _autoScan = false;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _pathCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDirectory() async {
+    final picked = await showServerDirectoryPickerSheet(
+      context,
+      widget.api,
+      initialPath: _pathCtrl.text,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _pathCtrl.text = picked;
+      if (_nameCtrl.text.trim().isEmpty) {
+        final parts = picked
+            .split(RegExp(r'[\\/]'))
+            .where((s) => s.isNotEmpty)
+            .toList();
+        if (parts.isNotEmpty) {
+          _nameCtrl.text = parts.last;
+        }
+      }
+    });
+  }
+
+  Future<void> _submit() async {
+    final trimmedName = _nameCtrl.text.trim();
+    final trimmedPath = _pathCtrl.text.trim();
+    if (trimmedName.isEmpty || (widget.isAdmin && trimmedPath.isEmpty)) {
+      setState(() {
+        _error = widget.isAdmin
+            ? 'Please provide both name and path'
+            : 'Please provide a library name';
+      });
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await widget.api.createLibrary(
+        name: trimmedName,
+        path: widget.isAdmin ? trimmedPath : null,
+        autoScan: _autoScan,
+      );
+      if (mounted) {
+        Navigator.of(context).pop(true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _submitting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      title: Text(widget.isAdmin ? 'Add Library Path' : 'Create Space Library'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Library Name',
+                hintText: 'e.g. Personal Photos',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (widget.isAdmin) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _pathCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Server Directory Path',
+                        hintText: '/photos or /mnt/nas',
+                        border: OutlineInputBorder(),
+                      ),
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: OutlinedButton(
+                      onPressed: _submitting ? null : _pickDirectory,
+                      child: const Text('Browse'),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              Text(
+                'Creates an isolated managed folder inside this Space so you can upload and organize media without host path configuration.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: p.contentSecondary,
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(fontSize: 12, color: p.danger),
+              ),
+            ],
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Auto-scan watcher'),
+              value: _autoScan,
+              onChanged:
+                  _submitting ? null : (v) => setState(() => _autoScan = v),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed:
+              _submitting ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submitting ? null : _submit,
+          child: Text(_submitting ? 'Saving...' : 'Create'),
+        ),
+      ],
     );
   }
 }

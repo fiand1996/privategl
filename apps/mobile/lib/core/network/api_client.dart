@@ -649,6 +649,36 @@ class PrivateGlApiClient {
         .toList();
   }
 
+  Future<BrowseFilesystemResponse> browseServerFilesystem({
+    String? path,
+  }) async {
+    final query = <String, dynamic>{};
+    if (path != null && path.trim().isNotEmpty) {
+      query['path'] = path.trim();
+    }
+    final data = await _get<Map<String, dynamic>>(
+      '/libraries/browse-fs',
+      query: query.isEmpty ? null : query,
+    );
+    return BrowseFilesystemResponse.fromJson(data);
+  }
+
+  Future<LibraryRecord> createLibrary({
+    required String name,
+    String? path,
+    bool autoScan = false,
+  }) async {
+    final body = <String, dynamic>{
+      'name': name.trim(),
+      'autoScan': autoScan,
+    };
+    if (path != null && path.trim().isNotEmpty) {
+      body['path'] = path.trim();
+    }
+    final data = await _post<Map<String, dynamic>>('/libraries', data: body);
+    return LibraryRecord.fromJson(data);
+  }
+
   Future<LibraryRecord> updateLibrary(
     String id, {
     String? name,

@@ -10,6 +10,7 @@ import '../../core/models/enums.dart';
 import '../../core/models/media_models.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
+import '../folders/folders_browser_screen.dart';
 import '../search/search_filter_state.dart';
 import '../search/search_screen.dart';
 import '../spaces/space_provider.dart';
@@ -433,6 +434,17 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
     );
   }
 
+  void _openInFolders() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FoldersBrowserScreen(
+          initialLibraryId: _current.libraryId,
+          initialPath: _current.parentFolderPath,
+        ),
+      ),
+    );
+  }
+
   Future<void> _addToAlbum() async {
     final added = await showAddToAlbumSheet(
       context,
@@ -481,6 +493,7 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
         widget.onItemUpdated?.call(updated);
       },
       onToggleSphere360: _toggleSphere360Flag,
+      onOpenInFolders: _openInFolders,
     );
   }
 
@@ -725,6 +738,8 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                             _toggleSlideshow();
                           case 'interval':
                             _cycleSlideshowInterval();
+                          case 'folders':
+                            _openInFolders();
                           case 'similar':
                             _openSimilar();
                           case 'share':
@@ -784,6 +799,15 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                               ),
                             ),
                           ),
+                        const PopupMenuItem(
+                          value: 'folders',
+                          child: ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.folder_open_outlined),
+                            title: Text('Open in Folders'),
+                          ),
+                        ),
                         const PopupMenuItem(
                           value: 'similar',
                           child: ListTile(

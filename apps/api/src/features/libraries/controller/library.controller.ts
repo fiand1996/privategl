@@ -1,8 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
+import { UserRole } from "@repo/contracts";
+import type { AuthenticatedRequest } from "../../../common/middleware/auth.middleware.js";
 import { SpaceScopedRequest } from "../../../common/middleware/space.middleware.js";
 import { LibraryService } from "../service/library.service.js";
 import { ScannerService } from "../service/scanner.service.js";
 import {
+  BrowseFilesystemSchema,
   CreateLibrarySchema,
   TriggerScanSchema,
   UpdateLibrarySchema,
@@ -40,11 +43,26 @@ export class LibraryController {
     }
   }
 
+  public static async browseFilesystem(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const query = BrowseFilesystemSchema.parse(req.query);
+      const data = await LibraryService.browseFilesystem(query.path);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   public static async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
+      const userRole = ((req as AuthenticatedRequest).user?.role ?? UserRole.USER) as UserRole;
       const input = CreateLibrarySchema.parse(req.body);
-      const data = await LibraryService.create(spaceId, input);
+      const data = await LibraryService.create(spaceId, input, userRole);
       res.status(201).json({ success: true, data });
     } catch (err) {
       next(err);
