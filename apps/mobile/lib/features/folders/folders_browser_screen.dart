@@ -20,6 +20,7 @@ import '../timeline/timeline_provider.dart';
 import 'folder_cache_provider.dart';
 import 'widgets/folder_destination_sheet.dart';
 import 'widgets/folder_explorer_items.dart';
+import 'widgets/folder_organize_sheet.dart';
 import 'widgets/folder_selection_bar.dart';
 
 class FoldersBrowserScreen extends ConsumerStatefulWidget {
@@ -1030,6 +1031,36 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
   }
 
+  Future<void> _openOrganizeSheet({
+    required List<String> folderPaths,
+    required List<String> mediaIds,
+  }) async {
+    final libraryId = _selectedLibraryId;
+    if (libraryId == null ||
+        (folderPaths.isEmpty && mediaIds.isEmpty) ||
+        _actionBusy) {
+      return;
+    }
+
+    final outcome = await showFolderOrganizeSheet(
+      context,
+      ref.read(apiClientProvider),
+      libraryId: libraryId,
+      folderPaths: folderPaths,
+      mediaIds: mediaIds,
+    );
+    if (outcome == null || !mounted) return;
+
+    ref.read(folderCacheProvider.notifier).markAllDirty();
+    _clearSelection();
+    await _loadFolder(silent: true);
+    await ref.read(timelineProvider.notifier).loadInitial(silent: true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(outcome.message)),
+    );
+  }
+
   Future<void> _uploadToCurrentFolder() async {
     final libraryId = _selectedLibraryId;
     if (libraryId == null) return;
@@ -1060,7 +1091,11 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
   }
 
-  void _showFolderActions(FolderEntryRecord folder, bool isOwner) {
+  void _showFolderActions(
+    FolderEntryRecord folder, {
+    required bool isOwner,
+    required bool canEdit,
+  }) {
     final p = context.palette;
     showModalBottomSheet<void>(
       context: context,
@@ -1081,6 +1116,18 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                 _navigateToPath(folder.path);
               },
             ),
+            if (canEdit)
+              ListTile(
+                leading: Icon(Icons.auto_awesome_outlined, color: p.accent),
+                title: const Text('Organize (Fav, ★, People, Tags)'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openOrganizeSheet(
+                    folderPaths: [folder.path],
+                    mediaIds: const [],
+                  );
+                },
+              ),
             if (isOwner) ...[
               ListTile(
                 leading: Icon(Icons.drive_file_rename_outline, color: p.accent),
@@ -1148,7 +1195,11 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     );
   }
 
-  void _showMediaActions(MediaItemRecord item, bool isOwner) {
+  void _showMediaActions(
+    MediaItemRecord item, {
+    required bool isOwner,
+    required bool canEdit,
+  }) {
     final p = context.palette;
     showModalBottomSheet<void>(
       context: context,
@@ -1170,6 +1221,18 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                 _openLightbox(_media.indexOf(item));
               },
             ),
+            if (canEdit)
+              ListTile(
+                leading: Icon(Icons.auto_awesome_outlined, color: p.accent),
+                title: const Text('Organize (Fav, ★, People, Tags)'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openOrganizeSheet(
+                    folderPaths: const [],
+                    mediaIds: [item.id],
+                  );
+                },
+              ),
             if (isOwner) ...[
               ListTile(
                 leading: Icon(Icons.drive_file_rename_outline, color: p.accent),
@@ -1656,7 +1719,8 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                       onOpenMenu: () =>
                                                           _showFolderActions(
                                                         folder,
-                                                        isOwner,
+                                                        isOwner: isOwner,
+                                                        canEdit: canUpload,
                                                       ),
                                                     );
                                                   }
@@ -1692,7 +1756,8 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                     onOpenMenu: () =>
                                                         _showMediaActions(
                                                       item,
-                                                      isOwner,
+                                                      isOwner: isOwner,
+                                                      canEdit: canUpload,
                                                     ),
                                                   );
                                                 },
@@ -1787,7 +1852,8 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                       onPressed: () =>
                                                           _showFolderActions(
                                                         folder,
-                                                        isOwner,
+                                                        isOwner: isOwner,
+                                                        canEdit: canUpload,
                                                       ),
                                                     ),
                                             );
@@ -1840,7 +1906,8 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                     onPressed: () =>
                                                         _showMediaActions(
                                                       item,
-                                                      isOwner,
+                                                      isOwner: isOwner,
+                                                      canEdit: canUpload,
                                                     ),
                                                   ),
                                           );
@@ -1865,9 +1932,14 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
               selectedMediaCount: selectedMediaIds.length,
               totalLoadedEntriesCount: totalVisible,
               isOwner: isOwner,
+              canEdit: canUpload,
               busy: _actionBusy,
               onDeselect: _clearSelection,
               onSelectAll: _selectAllVisible,
+              onOrganize: () => _openOrganizeSheet(
+                folderPaths: selectedFolderPaths,
+                mediaIds: selectedMediaIds,
+              ),
               onRename: _renameSelectedSingle,
               onMove: () => _openDestinationSheet(
                 FolderDestinationMode.move,

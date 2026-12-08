@@ -37,6 +37,8 @@ import {
   RenameFolderInput,
   RenameFolderResult,
   SseEventType,
+  UpdateEntriesMetadataInput,
+  UpdateEntriesMetadataResult,
 } from "@repo/contracts";
 import { sseManager } from "../../../common/sse/sse-manager.js";
 import {
@@ -63,6 +65,7 @@ import {
   copyFolderEntries,
   deleteFolderEntries,
   moveFolderEntries,
+  updateFolderEntriesMetadata,
 } from "../helper/folder-entries.helper.js";
 
 const log = createScopedLogger("FolderService");
@@ -464,6 +467,15 @@ export class FolderService {
     input: DeleteEntriesInput
   ): Promise<DeleteEntriesResult> {
     return deleteFolderEntries(spaceId, input, (libId, subPath) =>
+      this.resolveLibrarySubpath(libId, spaceId, subPath)
+    );
+  }
+
+  public static async updateEntriesMetadata(
+    spaceId: string,
+    input: UpdateEntriesMetadataInput
+  ): Promise<UpdateEntriesMetadataResult> {
+    return updateFolderEntriesMetadata(spaceId, input, (libId, subPath) =>
       this.resolveLibrarySubpath(libId, spaceId, subPath)
     );
   }

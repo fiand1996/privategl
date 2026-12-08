@@ -13,6 +13,7 @@ import {
   MoveEntriesSchema,
   RenameFileSchema,
   RenameFolderSchema,
+  UpdateEntriesMetadataSchema,
 } from "./dto/folder.dto.js";
 
 export const folderOpenApiRoutes: RouteDoc[] = [
@@ -91,6 +92,15 @@ export const folderOpenApiRoutes: RouteDoc[] = [
     spaceScoped: true,
     role: "owner",
     bodySchema: DeleteEntriesSchema,
+  },
+  {
+    method: "post",
+    path: "/folders/entries/metadata",
+    tag: "Folders",
+    summary: "Recursively update favorite, rating, tags, or people for selected folders and media files",
+    spaceScoped: true,
+    role: "editor",
+    bodySchema: UpdateEntriesMetadataSchema,
   },
   {
     method: "post",

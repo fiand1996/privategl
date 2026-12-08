@@ -15,6 +15,7 @@ import {
   type MoveEntriesResult,
   type RenameFileResult,
   type RenameFolderResult,
+  type UpdateEntriesMetadataResult,
 } from "@repo/contracts";
 
 const tempRoot = mkdtempSync(join(tmpdir(), "privategl-folder-fm-"));
@@ -739,5 +740,78 @@ function describeFolderFileManagerSuite(): void {
     assert.equal(confirmedDelete.body.data!.deletedNonMediaCount, 1);
     assert.equal(existsSync(join(libOneRoot, "Archive", "Target")), false);
     assert.equal(existsSync(join(libOneRoot, "Archive", "root_standalone.png")), false);
+  });
+
+  test("recursively updates favorite, rating, people, and tags across selected folders and files (Editor allowed)", async () => {
+    const personRes = await apiJson<{ id: string }>("/people", ownerToken, spaceId, {
+      method: "POST",
+      body: JSON.stringify({ name: "Budi" }),
+    });
+    assert.equal(personRes.status, 201);
+    const personId = personRes.body.data!.id;
+
+    const tagRes = await apiJson<{ id: string }>("/tags", ownerToken, spaceId, {
+      method: "POST",
+      body: JSON.stringify({ name: "trip-highlights" }),
+    });
+    assert.equal(tagRes.status, 201);
+    const tagId = tagRes.body.data!.id;
+
+    const browseMoved = await apiJson<FolderBrowseResponse>(
+      `/folders/browse?libraryId=${libTwoId}&path=MovedBundle`,
+      editorToken,
+      spaceId
+    );
+    const standalone = browseMoved.body.data!.media.find(
+      (m) => m.filename === "root_standalone.png"
+    );
+    assert.ok(standalone);
+
+    // Reject empty metadata payload
+    const emptyMutation = await apiJson(
+      "/folders/entries/metadata",
+      editorToken,
+      spaceId,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          libraryId: libTwoId,
+          folderPaths: ["MovedBundle/Target"],
+        }),
+      }
+    );
+    assert.equal(emptyMutation.status, 400);
+
+    // Editor can recursively organize folder + nested subfolder (deduped) + standalone file
+    const organizeRes = await apiJson<UpdateEntriesMetadataResult>(
+      "/folders/entries/metadata",
+      editorToken,
+      spaceId,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          libraryId: libTwoId,
+          folderPaths: ["MovedBundle/Target", "MovedBundle/Target/Nested"],
+          mediaIds: [standalone.id],
+          isFavorite: true,
+          rating: 5,
+          peopleToAdd: [personId],
+          tagsToAdd: [tagId],
+        }),
+      }
+    );
+    assert.equal(organizeRes.status, 200);
+    assert.equal(organizeRes.body.data!.affectedFoldersCount, 1);
+    assert.equal(organizeRes.body.data!.updatedCount, 4); // 3 recursively in Target + 1 standalone
+
+    // Verify deeply nested file received favorite + rating
+    const deepRow = db
+      .select()
+      .from(mediaItems)
+      .where(eq(mediaItems.filename, "deep.png"))
+      .get();
+    assert.ok(deepRow);
+    assert.equal(deepRow.isFavorite, true);
+    assert.equal(deepRow.rating, 5);
   });
 }

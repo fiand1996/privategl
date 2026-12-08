@@ -16,5 +16,6 @@ folderRouter.patch("/file/rename", requireSpaceRole(SpaceRole.OWNER), FolderCont
 folderRouter.post("/entries/move", requireSpaceRole(SpaceRole.OWNER), FolderController.moveEntries);
 folderRouter.post("/entries/copy", requireSpaceRole(SpaceRole.OWNER), FolderController.copyEntries);
 folderRouter.post("/entries/delete", requireSpaceRole(SpaceRole.OWNER), FolderController.deleteEntries);
+folderRouter.post("/entries/metadata", requireSpaceRole(SpaceRole.EDITOR), FolderController.updateEntriesMetadata);
 folderRouter.post("/entries/download-zip", requireSpaceRole(SpaceRole.VIEWER), FolderController.downloadEntriesZip);
 folderRouter.post("/upload", requireSpaceRole(SpaceRole.EDITOR), FolderController.upload);

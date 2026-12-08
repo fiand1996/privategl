@@ -121,6 +121,12 @@ class _FakeApiClient extends PrivateGlApiClient {
   List<String>? lastDeletedMediaIds;
   bool? lastDeleteNonMedia;
   bool simulateNonMediaDeleteConflict = false;
+  int updateMetadataCalls = 0;
+  List<String>? lastMetadataFolderPaths;
+  List<String>? lastMetadataMediaIds;
+  bool? lastMetadataFavorite;
+  int? lastMetadataRating;
+  List<String>? lastMetadataPeopleToAdd;
   int bulkUpdateCalls = 0;
   List<String>? lastBulkIds;
   bool? lastBulkFavorite;
@@ -384,6 +390,30 @@ class _FakeApiClient extends PrivateGlApiClient {
       deletedNonMediaCount: 0,
       deletedFolderPaths: folderPaths,
       deletedMediaIds: mediaIds,
+    );
+  }
+
+  @override
+  Future<UpdateEntriesMetadataResult> updateFolderEntriesMetadata({
+    required String libraryId,
+    List<String> folderPaths = const [],
+    List<String> mediaIds = const [],
+    bool? isFavorite,
+    int? rating,
+    List<String>? tagsToAdd,
+    List<String>? tagsToRemove,
+    List<String>? peopleToAdd,
+    List<String>? peopleToRemove,
+  }) async {
+    updateMetadataCalls++;
+    lastMetadataFolderPaths = List<String>.from(folderPaths);
+    lastMetadataMediaIds = List<String>.from(mediaIds);
+    lastMetadataFavorite = isFavorite;
+    lastMetadataRating = rating;
+    lastMetadataPeopleToAdd = peopleToAdd == null ? null : List<String>.from(peopleToAdd);
+    return UpdateEntriesMetadataResult(
+      updatedCount: folderPaths.length * 5 + mediaIds.length,
+      affectedFoldersCount: folderPaths.length,
     );
   }
 
@@ -1500,6 +1530,82 @@ void main() {
 
     expect(api.deleteEntriesCalls, 2);
     expect(api.lastDeleteNonMedia, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'FoldersBrowserScreen Organize sheet applies recursive favorite and people across selected folder and files',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      spaceName: 'Family Space',
+      dateLabel: 'Dec 4, 2026',
+      includeItems: true,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const HomeShellScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Folders'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select All'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Organize'), findsOneWidget);
+    await tester.tap(find.text('Organize'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Organize Metadata'), findsOneWidget);
+    expect(find.text('1 folder & 2 files'), findsOneWidget);
+
+    await tester.tap(find.text('Favorite'));
+    await tester.pumpAndSettle();
+
+    expect(api.updateMetadataCalls, 1);
+    expect(api.lastMetadataFolderPaths, ['Trips']);
+    expect(api.lastMetadataMediaIds, ['m_folder_1', 'm_folder_2']);
+    expect(api.lastMetadataFavorite, isTrue);
+
+    // Let SnackBar dismiss so it does not obscure the folder grid tile
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    // Re-select Trips folder only and tag a Person recursively
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(FolderGridTileCard).first);
+    await tester.tap(find.byType(FolderGridTileCard).first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Organize'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vian'), findsOneWidget);
+    await tester.tap(find.text('Vian'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply (1)'));
+    await tester.pumpAndSettle();
+
+    expect(api.updateMetadataCalls, 2);
+    expect(api.lastMetadataFolderPaths, ['Trips']);
+    expect(api.lastMetadataMediaIds, isEmpty);
+    expect(api.lastMetadataPeopleToAdd, ['p1']);
     expect(tester.takeException(), isNull);
   });
 
