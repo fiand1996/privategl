@@ -20,11 +20,24 @@ export interface MlModelsSummary {
   upscale: MlModelInfo;
 }
 
+export interface MlTextFallbackStatus {
+  configured: boolean;
+  serviceUrl: string | null;
+  online: boolean;
+  device: string | null;
+  model: string | null;
+  modelLoaded: boolean;
+  active: boolean;
+  compatibleWithSpace: boolean;
+}
+
 export interface MlEngineStatusResponse {
   enabled: boolean;
   autoProcess: boolean;
   serviceUrl: string;
   online: boolean;
+  semanticSearchAvailable?: boolean;
+  textFallback?: MlTextFallbackStatus;
   device: string | null;
   gpuName: string | null;
   vramAllocatedMb: number | null;

@@ -611,7 +611,7 @@ export const ServerSettingsPanel: React.FC = () => {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant={
                 !mlEnabled
@@ -627,6 +627,12 @@ export const ServerSettingsPanel: React.FC = () => {
                   ? `Online · ${mlStatus.gpuName || mlStatus.device?.toUpperCase() || "Ready"}`
                   : "Offline"}
             </Badge>
+            {mlEnabled && !mlStatus?.online && mlStatus?.textFallback?.active && (
+              <Badge variant="info">
+                Text Fallback ·{" "}
+                {mlStatus.textFallback.device?.toUpperCase() || "CPU"}
+              </Badge>
+            )}
             <button
               type="button"
               onClick={() => void loadMlStatus(true)}
@@ -717,6 +723,46 @@ export const ServerSettingsPanel: React.FC = () => {
                 </span>
               </div>
             </div>
+
+            {mlStatus.textFallback?.configured && (
+              <div className="p-2.5 rounded-xl bg-canvas border border-border-subtle flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <span className="text-[10px] text-content-muted block">
+                    Semantic Text Fallback (Lite ONNX)
+                  </span>
+                  <span
+                    className="font-mono font-semibold text-content-primary truncate block"
+                    title={mlStatus.textFallback.model || undefined}
+                  >
+                    {mlStatus.textFallback.model ||
+                      mlStatus.textFallback.serviceUrl ||
+                      "Configured"}
+                  </span>
+                  {mlStatus.textFallback.online &&
+                    !mlStatus.textFallback.compatibleWithSpace && (
+                      <span className="text-[10px] text-warning block mt-0.5">
+                        Model mismatch with indexed Space embeddings — fallback
+                        skipped
+                      </span>
+                    )}
+                </div>
+                <Badge
+                  variant={
+                    !mlStatus.textFallback.online
+                      ? "warning"
+                      : mlStatus.textFallback.active
+                        ? "info"
+                        : "outline"
+                  }
+                >
+                  {!mlStatus.textFallback.online
+                    ? "Offline"
+                    : mlStatus.textFallback.active
+                      ? `Active · ${mlStatus.textFallback.device?.toUpperCase() || "CPU"}`
+                      : `Standby · ${mlStatus.textFallback.device?.toUpperCase() || "CPU"}`}
+                </Badge>
+              </div>
+            )}
 
             {mlStatus.online && mlStatus.models && (
               <div className="rounded-xl border border-border-subtle bg-canvas/70 p-3 space-y-2.5">

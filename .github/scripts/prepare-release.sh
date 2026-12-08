@@ -5,7 +5,7 @@ set -euo pipefail
 # workflow_dispatch, builds component-scoped release notes, and computes
 # Docker / Mobile metadata for GitHub Actions outputs.
 
-TARGET="${1:?Usage: prepare-release.sh <app|ml|mobile>}"
+TARGET="${1:?Usage: prepare-release.sh <app|ml|ml-lite|mobile>}"
 EVENT_NAME="${GITHUB_EVENT_NAME:?}"
 REF_NAME="${GITHUB_REF_NAME:-}"
 RAW_VERSION="${INPUT_VERSION:-}"
@@ -26,6 +26,12 @@ case "$TARGET" in
     MATCH_PATTERN="ml-v*"
     DEFAULT_TITLE_PREFIX="PrivateGL ML Service"
     PATH_FILTERS=(apps/ml)
+    ;;
+  ml-lite)
+    TAG_PREFIX="ml-lite-v"
+    MATCH_PATTERN="ml-lite-v*"
+    DEFAULT_TITLE_PREFIX="PrivateGL ML Lite Service"
+    PATH_FILTERS=(apps/ml-lite)
     ;;
   mobile)
     TAG_PREFIX="mobile-v"
@@ -143,6 +149,8 @@ NOTES_FILE="${RUNNER_TEMP:-/tmp}/release-notes-${TARGET}.md"
     printf '### 🐳 Docker Image\n```bash\ndocker pull ghcr.io/%s:%s\n```\n\n' "$REPO_LC" "$VERSION"
   elif [[ "$TARGET" == "ml" ]]; then
     printf '### 🧠 Docker Images\n```bash\ndocker pull ghcr.io/%s-ml:%s-cuda\ndocker pull ghcr.io/%s-ml:%s-cpu\n```\n\n' "$REPO_LC" "$VERSION" "$REPO_LC" "$VERSION"
+  elif [[ "$TARGET" == "ml-lite" ]]; then
+    printf '### 🪶 Docker Image (CPU / ARM64 + AMD64)\n```bash\ndocker pull ghcr.io/%s-ml-lite:%s\n```\n\n' "$REPO_LC" "$VERSION"
   else
     printf '### 📱 Android APK Guide\n- **`arm64-v8a`**: Recommended for almost all modern Android devices (smallest size).\n- **`armeabi-v7a`**: Older 32-bit ARM devices.\n- **`universal`**: Fallback APK supporting all ABIs.\n\n'
   fi
@@ -164,6 +172,11 @@ elif [[ "$TARGET" == "ml" ]]; then
     ML_CUDA_TAGS+=$'\n'"ghcr.io/${REPO_LC}-ml:${MAJOR}.${MINOR}-cuda"$'\n'"ghcr.io/${REPO_LC}-ml:${MAJOR}-cuda"$'\n'"ghcr.io/${REPO_LC}-ml:cuda"$'\n'"ghcr.io/${REPO_LC}-ml:${VERSION}"$'\n'"ghcr.io/${REPO_LC}-ml:latest"
     ML_CPU_TAGS+=$'\n'"ghcr.io/${REPO_LC}-ml:${MAJOR}.${MINOR}-cpu"$'\n'"ghcr.io/${REPO_LC}-ml:${MAJOR}-cpu"$'\n'"ghcr.io/${REPO_LC}-ml:cpu"
   fi
+elif [[ "$TARGET" == "ml-lite" ]]; then
+  DOCKER_TAGS="ghcr.io/${REPO_LC}-ml-lite:${VERSION}"$'\n'"ghcr.io/${REPO_LC}-ml-lite:sha-${SHORT_SHA}"
+  if [[ "$IS_PRERELEASE" == "false" ]]; then
+    DOCKER_TAGS+=$'\n'"ghcr.io/${REPO_LC}-ml-lite:${MAJOR}.${MINOR}"$'\n'"ghcr.io/${REPO_LC}-ml-lite:${MAJOR}"$'\n'"ghcr.io/${REPO_LC}-ml-lite:latest"
+  fi
 fi
 
 {
@@ -180,7 +193,7 @@ fi
   echo "is_prerelease=${IS_PRERELEASE}"
   echo "release_title=${DEFAULT_TITLE_PREFIX} v${VERSION}"
   echo "notes_file=${NOTES_FILE}"
-  if [[ "$TARGET" == "app" ]]; then
+  if [[ "$TARGET" == "app" || "$TARGET" == "ml-lite" ]]; then
     echo "docker_tags<<__EOF_TAGS__"
     printf '%s\n' "$DOCKER_TAGS"
     echo "__EOF_TAGS__"

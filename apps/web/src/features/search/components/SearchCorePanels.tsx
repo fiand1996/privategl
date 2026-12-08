@@ -70,19 +70,32 @@ export const SearchTypePanel: React.FC<SearchTypePanelProps> = ({
               <span className="flex items-center gap-1 shrink-0">
                 {opt.id === MediaSearchType.SEMANTIC && mlStatus && (
                   <span
+                    title={
+                      !mlStatus.enabled
+                        ? "Machine Learning is disabled"
+                        : mlStatus.online
+                          ? "Semantic search ready on primary ML service"
+                          : mlStatus.textFallback?.active
+                            ? "Primary ML is offline; Semantic text search active via lightweight CPU fallback"
+                            : "ML service is offline"
+                    }
                     className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
                       !mlStatus.enabled
                         ? "bg-muted text-content-muted"
                         : mlStatus.online
                           ? "bg-success-subtle text-success"
-                          : "bg-warning-subtle text-warning"
+                          : mlStatus.textFallback?.active
+                            ? "bg-info-subtle text-info"
+                            : "bg-warning-subtle text-warning"
                     }`}
                   >
                     {!mlStatus.enabled
                       ? "Off"
                       : mlStatus.online
                         ? "Ready"
-                        : "Offline"}
+                        : mlStatus.textFallback?.active
+                          ? "Lite"
+                          : "Offline"}
                   </span>
                 )}
                 {active && <Check className="h-3.5 w-3.5 text-accent shrink-0" />}

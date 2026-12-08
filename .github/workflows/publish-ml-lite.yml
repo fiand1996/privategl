@@ -1,0 +1,128 @@
+name: Publish ML Lite Service
+
+concurrency:
+  group: publish-ml-lite-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    tags: ["ml-lite-v[0-9]*.[0-9]*.[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "ML Lite SemVer to release (e.g. 1.0.0; auto-tags ml-lite-v<version>)"
+        required: true
+        type: string
+      notes:
+        description: "Optional custom release summary (prepended above auto changelog)"
+        required: false
+        type: string
+      draft:
+        description: "Create GitHub Release as draft for manual review"
+        required: false
+        default: false
+        type: boolean
+
+env:
+  REGISTRY: ghcr.io
+  ML_LITE_IMAGE_NAME: ${{ github.repository }}-ml-lite
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.prep.outputs.tag }}
+      version: ${{ steps.prep.outputs.version }}
+      is_dispatch: ${{ steps.prep.outputs.is_dispatch }}
+      is_draft: ${{ steps.prep.outputs.is_draft }}
+      is_prerelease: ${{ steps.prep.outputs.is_prerelease }}
+      release_title: ${{ steps.prep.outputs.release_title }}
+      docker_tags: ${{ steps.prep.outputs.docker_tags }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate & prepare ML Lite metadata
+        id: prep
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.notes }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: bash .github/scripts/prepare-release.sh ml-lite
+
+  build-ml-lite:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract OCI labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.ML_LITE_IMAGE_NAME }}
+          tags: |
+            type=raw,value=placeholder
+
+      - name: Build and push ML Lite image (amd64 + arm64)
+        uses: docker/build-push-action@v7
+        with:
+          context: ./apps/ml-lite
+          file: ./apps/ml-lite/Dockerfile
+          push: true
+          tags: ${{ needs.prepare.outputs.docker_tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=ml-lite
+          cache-to: type=gha,scope=ml-lite,mode=min
+
+  release:
+    needs: [prepare, build-ml-lite]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Generate ML Lite changelog notes
+        id: notes
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.notes }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+        run: bash .github/scripts/prepare-release.sh ml-lite
+
+      - name: Tag and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.notes.outputs.tag }}
+          RELEASE_TITLE: ${{ steps.notes.outputs.release_title }}
+          NOTES_FILE: ${{ steps.notes.outputs.notes_file }}
+          IS_DISPATCH: ${{ steps.notes.outputs.is_dispatch }}
+          IS_DRAFT: ${{ steps.notes.outputs.is_draft }}
+          IS_PRERELEASE: ${{ steps.notes.outputs.is_prerelease }}
+          MAKE_LATEST: "false"
+        run: bash .github/scripts/publish-github-release.sh
