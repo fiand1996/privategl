@@ -9,6 +9,7 @@ import { db } from "../../../common/db/index.js";
 import { mediaItems } from "../schema/photo.schema.js";
 import { VideoThumbnailService } from "./video-thumbnail.service.js";
 import { resolveDataDir } from "../../../common/config/index.js";
+import type { ThumbnailCacheStats, ThumbnailCacheTierStats } from "@repo/contracts";
 import { createScopedLogger } from "../../../common/logger/index.js";
 import { RAW_EXTENSIONS } from "../../../common/constants/media.constants.js";
 import { withTimeout } from "../../../common/utils/async.utils.js";
@@ -51,6 +52,9 @@ export class ThumbnailService {
   // so auto-scans and on-demand views do not re-attempt unchanged corrupt files.
   private static readonly MAX_FAILURE_CACHE = 20_000;
   private static permanentFailures = new Map<string, string>();
+  private static readonly STATS_CACHE_TTL_MS = 10 * 60 * 1000;
+  private static cachedStats: { snapshot: ThumbnailCacheStats; expiresAt: number } | null = null;
+  private static pendingStatsPromise: Promise<ThumbnailCacheStats> | null = null;
 
   public static buildSourceSignature(sizeBytes: number, mtimeMs: number): string {
     return `${sizeBytes}:${Math.trunc(mtimeMs)}`;
@@ -245,20 +249,18 @@ export class ThumbnailService {
   }
 
   /**
-   * Sweeps data/thumbnails/{small,medium,large}, removes any .webp whose ID
-   * is no longer present in media_items, and prunes empty shard directories.
+   * Walks a thumbnail size root directory in bounded batches with cooperative
+   * event-loop yields so large libraries stay responsive on low-core hosts.
    */
-  public static async cleanupOrphanThumbnails(validMediaIds: Set<string>): Promise<{
-    scannedFiles: number;
-    deletedFiles: number;
-    reclaimedBytes: number;
-  }> {
-    this.ensureDirs();
-    let scannedFiles = 0;
-    let deletedFiles = 0;
-    let reclaimedBytes = 0;
+  private static async walkThumbnailFiles(
+    rootDir: string,
+    onWebpBatch: (files: { fullPath: string; name: string }[]) => Promise<void>,
+    pruneEmpty = false
+  ): Promise<void> {
+    const BATCH_SIZE = 24;
+    let sinceYield = 0;
 
-    const walkAndClean = async (dirPath: string, isSizeRoot: boolean): Promise<void> => {
+    const walk = async (dirPath: string, isSizeRoot: boolean): Promise<void> => {
       let entries;
       try {
         entries = await readdir(dirPath, { withFileTypes: true });
@@ -266,29 +268,29 @@ export class ThumbnailService {
         return;
       }
 
+      const fileBatch: { fullPath: string; name: string }[] = [];
       for (const entry of entries) {
         const fullPath = join(dirPath, entry.name);
         if (entry.isDirectory()) {
-          await walkAndClean(fullPath, false);
+          await walk(fullPath, false);
         } else if (entry.isFile() && entry.name.endsWith(".webp")) {
-          scannedFiles++;
-          const id = basename(entry.name, ".webp");
-          if (!validMediaIds.has(id)) {
-            try {
-              const st = await stat(fullPath);
-              await unlink(fullPath);
-              deletedFiles++;
-              reclaimedBytes += st.size;
-            } catch (err: unknown) {
-              if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
-                log.warn({ fullPath, err }, "Failed removing orphan thumbnail");
-              }
+          fileBatch.push({ fullPath, name: entry.name });
+          if (fileBatch.length >= BATCH_SIZE) {
+            await onWebpBatch(fileBatch.splice(0, fileBatch.length));
+            sinceYield += BATCH_SIZE;
+            if (sinceYield >= 240) {
+              sinceYield = 0;
+              await new Promise<void>((r) => setImmediate(r));
             }
           }
         }
       }
 
-      if (!isSizeRoot) {
+      if (fileBatch.length > 0) {
+        await onWebpBatch(fileBatch);
+      }
+
+      if (pruneEmpty && !isSizeRoot) {
         try {
           const remaining = await readdir(dirPath);
           if (remaining.length === 0) {
@@ -300,9 +302,145 @@ export class ThumbnailService {
       }
     };
 
-    for (const size of THUMBNAIL_SIZES) {
-      await walkAndClean(resolve(this.baseDir, size), true);
+    await walk(rootDir, true);
+  }
+
+  /**
+   * Returns disk usage across small/medium/large thumbnail caches using a
+   * 10-minute in-memory cache and request deduplication to avoid repeated disk walks.
+   */
+  public static async getCacheStats(forceRefresh = false): Promise<ThumbnailCacheStats> {
+    if (!forceRefresh && this.cachedStats && Date.now() < this.cachedStats.expiresAt) {
+      return { ...this.cachedStats.snapshot, cached: true };
     }
+
+    if (this.pendingStatsPromise) {
+      return this.pendingStatsPromise;
+    }
+
+    const scanPromise = (async (): Promise<ThumbnailCacheStats> => {
+      this.ensureDirs();
+      const tiers: ThumbnailCacheTierStats[] = [];
+      let totalBytes = 0;
+      let totalFiles = 0;
+
+      for (const size of THUMBNAIL_SIZES) {
+        let fileCount = 0;
+        let sizeBytes = 0;
+        await this.walkThumbnailFiles(resolve(this.baseDir, size), async (batch) => {
+          const sizes = await Promise.all(
+            batch.map(async ({ fullPath }) => {
+              try {
+                return (await stat(fullPath)).size;
+              } catch {
+                return 0;
+              }
+            })
+          );
+          for (const bytes of sizes) {
+            if (bytes > 0) {
+              fileCount++;
+              sizeBytes += bytes;
+            }
+          }
+        });
+        tiers.push({ size, fileCount, sizeBytes });
+        totalFiles += fileCount;
+        totalBytes += sizeBytes;
+      }
+
+      const snapshot: ThumbnailCacheStats = {
+        totalBytes,
+        totalFiles,
+        tiers,
+        measuredAt: new Date().toISOString(),
+        cached: false,
+      };
+      this.cachedStats = {
+        snapshot,
+        expiresAt: Date.now() + this.STATS_CACHE_TTL_MS,
+      };
+      return snapshot;
+    })().finally(() => {
+      if (this.pendingStatsPromise === scanPromise) {
+        this.pendingStatsPromise = null;
+      }
+    });
+
+    this.pendingStatsPromise = scanPromise;
+    return scanPromise;
+  }
+
+  /**
+   * Sweeps data/thumbnails/{small,medium,large}, removes any .webp whose ID
+   * is no longer present in media_items, prunes empty shard directories, and
+   * refreshes the cached directory size stats in the same pass.
+   */
+  public static async cleanupOrphanThumbnails(validMediaIds: Set<string>): Promise<{
+    scannedFiles: number;
+    deletedFiles: number;
+    reclaimedBytes: number;
+  }> {
+    this.ensureDirs();
+    let scannedFiles = 0;
+    let deletedFiles = 0;
+    let reclaimedBytes = 0;
+    const tiers: ThumbnailCacheTierStats[] = [];
+    let totalKeptFiles = 0;
+    let totalKeptBytes = 0;
+
+    for (const size of THUMBNAIL_SIZES) {
+      let tierFiles = 0;
+      let tierBytes = 0;
+
+      await this.walkThumbnailFiles(
+        resolve(this.baseDir, size),
+        async (batch) => {
+          await Promise.all(
+            batch.map(async ({ fullPath, name }) => {
+              scannedFiles++;
+              const id = basename(name, ".webp");
+              if (!validMediaIds.has(id)) {
+                try {
+                  const st = await stat(fullPath);
+                  await unlink(fullPath);
+                  deletedFiles++;
+                  reclaimedBytes += st.size;
+                } catch (err: unknown) {
+                  if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+                    log.warn({ fullPath, err }, "Failed removing orphan thumbnail");
+                  }
+                }
+                return;
+              }
+              try {
+                const st = await stat(fullPath);
+                tierFiles++;
+                tierBytes += st.size;
+              } catch {
+                // File removed concurrently
+              }
+            })
+          );
+        },
+        true
+      );
+
+      tiers.push({ size, fileCount: tierFiles, sizeBytes: tierBytes });
+      totalKeptFiles += tierFiles;
+      totalKeptBytes += tierBytes;
+    }
+
+    this.cachedStats = {
+      snapshot: {
+        totalBytes: totalKeptBytes,
+        totalFiles: totalKeptFiles,
+        tiers,
+        measuredAt: new Date().toISOString(),
+        cached: false,
+      },
+      expiresAt: Date.now() + this.STATS_CACHE_TTL_MS,
+    };
 
     log.info({ scannedFiles, deletedFiles, reclaimedBytes }, "Completed orphan thumbnail cleanup");
     return { scannedFiles, deletedFiles, reclaimedBytes };

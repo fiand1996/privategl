@@ -43,10 +43,10 @@ export const Input: React.FC<InputProps> = ({
         <input
           id={inputId}
           className={cn(
-            "w-full bg-muted/70 border border-border-subtle rounded-xl px-3.5 py-2.5 text-sm text-content-primary placeholder:text-content-muted transition-colors duration-150 focus:outline-none focus:bg-canvas focus:border-accent disabled:opacity-50",
+            "w-full bg-surface border border-border-default rounded-[14px] px-3.5 py-2.5 text-sm text-content-primary placeholder:text-content-muted transition-colors duration-150 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/50 disabled:opacity-50",
             leftIcon && "pl-10",
             rightElement && "pr-10",
-            error && "border-danger focus:border-danger",
+            error && "border-danger focus:border-danger focus:ring-danger/40",
             className
           )}
           {...props}

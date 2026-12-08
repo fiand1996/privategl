@@ -2,11 +2,11 @@ import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, sep } from "node:path";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { AlbumType, MediaType } from "@repo/contracts";
 import { db } from "../../../common/db/index.js";
 import { createScopedLogger } from "../../../common/logger/index.js";
-import { mapWithConcurrency } from "../../../common/utils/async.utils.js";
+import { mapWithConcurrency, yieldToEventLoop } from "../../../common/utils/async.utils.js";
 import { albums } from "../../albums/schema/album.schema.js";
 import { VectorSearchService } from "../../ml/service/vector-search.service.js";
 import { mediaFaces, people } from "../../people/schema/people.schema.js";
@@ -17,6 +17,7 @@ import { VideoTranscodeService } from "../../photos/service/video-transcode.serv
 
 const log = createScopedLogger("ScannerReconcileHelper");
 const INSPECT_CONCURRENCY = 8;
+const RECONCILE_QUERY_BATCH_SIZE = 1000;
 
 export interface PendingThumbJob {
   mediaId: string;
@@ -148,23 +149,19 @@ export async function reconcileDeletedMedia(
     return 0;
   }
 
-  const dbRows = db
-    .select({
-      id: mediaItems.id,
-      absolutePath: mediaItems.absolutePath,
-      directoryPath: mediaItems.directoryPath,
-      mediaType: mediaItems.mediaType,
-    })
-    .from(mediaItems)
-    .where(eq(mediaItems.libraryId, libraryId))
-    .all();
+  const totalDbCount =
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(mediaItems)
+      .where(eq(mediaItems.libraryId, libraryId))
+      .get()?.count ?? 0;
 
-  if (dbRows.length === 0) return 0;
+  if (totalDbCount === 0) return 0;
 
   // Protect large libraries from catastrophic pruning if a network/USB mount vanished as an empty directory
-  if (runtime.seenMediaIds.size === 0 && dbRows.length >= 50) {
+  if (runtime.seenMediaIds.size === 0 && totalDbCount >= 50) {
     log.warn(
-      { libraryId, dbCount: dbRows.length, rootPath: normalizedRootPath },
+      { libraryId, dbCount: totalDbCount, rootPath: normalizedRootPath },
       "Skipping missing-file reconciliation: entire large library appeared empty (possible unmounted volume)"
     );
     return 0;
@@ -185,9 +182,46 @@ export async function reconcileDeletedMedia(
     return false;
   };
 
-  const candidates = dbRows.filter(
-    (row) => !runtime.seenMediaIds.has(row.id) && !isInsideFailedDir(row.directoryPath)
-  );
+  // Stream library records in bounded keyset pages so reconciliation never loads the entire table into V8 heap
+  type ReconcileCandidate = {
+    id: string;
+    absolutePath: string;
+    directoryPath: string;
+    mediaType: MediaType;
+  };
+  const candidates: ReconcileCandidate[] = [];
+  let lastId: string | null = null;
+
+  while (true) {
+    const batch = db
+      .select({
+        id: mediaItems.id,
+        absolutePath: mediaItems.absolutePath,
+        directoryPath: mediaItems.directoryPath,
+        mediaType: mediaItems.mediaType,
+      })
+      .from(mediaItems)
+      .where(
+        lastId !== null
+          ? and(eq(mediaItems.libraryId, libraryId), gt(mediaItems.id, lastId))
+          : eq(mediaItems.libraryId, libraryId)
+      )
+      .orderBy(asc(mediaItems.id))
+      .limit(RECONCILE_QUERY_BATCH_SIZE)
+      .all();
+
+    if (batch.length === 0) break;
+
+    for (const row of batch) {
+      if (!runtime.seenMediaIds.has(row.id) && !isInsideFailedDir(row.directoryPath)) {
+        candidates.push(row);
+      }
+    }
+
+    if (batch.length < RECONCILE_QUERY_BATCH_SIZE) break;
+    lastId = batch[batch.length - 1]!.id;
+    await yieldToEventLoop(0);
+  }
 
   if (candidates.length === 0) {
     if (runtime.failedDirectories.length === 0) {

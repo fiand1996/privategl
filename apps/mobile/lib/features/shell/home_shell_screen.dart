@@ -170,7 +170,7 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
       },
       child: Scaffold(
       appBar: AppBar(
-        titleSpacing: 16,
+        titleSpacing: 12,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: p.borderSubtle),
@@ -185,9 +185,28 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
               });
             }
           },
-          child: const Padding(
-            padding: EdgeInsets.all(4),
-            child: PrivateGlPinwheelLogo(size: 30),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const PrivateGlPinwheelLogo(size: 28),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'PrivateGL',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      color: p.contentPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [

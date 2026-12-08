@@ -238,7 +238,7 @@ export const AppLayout: React.FC = () => {
         <div
           className={`${
             mobileSearchOpen ? "hidden sm:flex" : "flex"
-          } items-center gap-3 md:w-54 shrink-0`}
+          } items-center gap-2 sm:gap-3 min-w-0 md:w-54 shrink-0`}
         >
           <button
             type="button"
@@ -258,7 +258,7 @@ export const AppLayout: React.FC = () => {
             onClick={() => navigate("/photos")}
             className="flex items-center gap-2 cursor-pointer hover:opacity-85 transition-opacity"
           >
-            <AppLogo size={30} showText={true} hideTextOnMobile={true} />
+            <AppLogo size={30} showText={true} compactOnMobile={true} />
           </button>
         </div>
 
@@ -294,7 +294,7 @@ export const AppLayout: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate("/libraries")}
-              className="flex items-center gap-2 rounded-full bg-accent-subtle px-3.5 py-1.5 text-xs font-medium text-accent cursor-pointer hover:bg-accent/25 transition-colors"
+              className="flex items-center gap-1.5 sm:gap-2 rounded-full bg-accent-subtle px-2.5 sm:px-3.5 py-1.5 text-xs font-medium text-accent cursor-pointer hover:bg-accent/25 transition-colors"
               title={`Scanning ${activeScan.libraryName}: ${activeScan.filesScanned} items`}
             >
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -315,7 +315,7 @@ export const AppLayout: React.FC = () => {
             aria-label="Toggle AI Assistant"
             aria-expanded={assistantOpen || isOnAssistantPage}
             title="AI Assistant (⌘J / Ctrl+J)"
-            className={`h-9 inline-flex items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors cursor-pointer ${
+            className={`h-9 w-9 lg:w-auto lg:px-3 inline-flex items-center justify-center gap-2 rounded-full border text-xs font-medium transition-colors cursor-pointer ${
               assistantOpen || isOnAssistantPage
                 ? "border-accent-border bg-accent-subtle text-accent"
                 : "border-border-default bg-surface text-content-secondary hover:bg-surface-hover hover:text-content-primary"

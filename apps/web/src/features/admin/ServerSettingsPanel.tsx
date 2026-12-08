@@ -3,6 +3,7 @@ import {
   MlEngineStatusResponse,
   normalizeSemverString,
   ReleaseUpdateStatus,
+  ThumbnailCacheStats,
   UserRole,
 } from "@repo/contracts";
 import {
@@ -67,6 +68,8 @@ export const ServerSettingsPanel: React.FC = () => {
   const [cleaningThumbs, setCleaningThumbs] = useState(false);
   const [lastCleanupResult, setLastCleanupResult] =
     useState<CleanupThumbnailsResult | null>(null);
+  const [thumbStats, setThumbStats] = useState<ThumbnailCacheStats | null>(null);
+  const [loadingThumbStats, setLoadingThumbStats] = useState(false);
   const [trashRetentionDays, setTrashRetentionDays] = useState(30);
   const [autoScanIntervalMinutes, setAutoScanIntervalMinutes] = useState(30);
   const [enableFileWatcher, setEnableFileWatcher] = useState(true);
@@ -82,8 +85,9 @@ export const ServerSettingsPanel: React.FC = () => {
   const [resumeInterruptedScansOnBoot, setResumeInterruptedScansOnBoot] =
     useState(true);
   const [checkUpdatesEnabled, setCheckUpdatesEnabled] = useState(true);
-  const [updateStatus, setUpdateStatus] =
-    useState<ReleaseUpdateStatus | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<ReleaseUpdateStatus | null>(
+    null,
+  );
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const loadMlStatus = async (forceRefresh = false) => {
@@ -106,6 +110,20 @@ export const ServerSettingsPanel: React.FC = () => {
       setUpdateStatus(status);
     } catch {
       // Silent offline fallback
+    }
+  };
+
+  const loadThumbStats = async (forceRefresh = false) => {
+    setLoadingThumbStats(true);
+    try {
+      const stats = await api.libraries.getThumbnailStats(forceRefresh);
+      setThumbStats(stats);
+    } catch {
+      if (forceRefresh) {
+        toastError("Failed to measure thumbnail directory size");
+      }
+    } finally {
+      setLoadingThumbStats(false);
     }
   };
 
@@ -132,10 +150,13 @@ export const ServerSettingsPanel: React.FC = () => {
       .catch(() => {});
     void loadMlStatus();
     void loadUpdateStatus(false);
+    if (user?.role === UserRole.ADMIN) {
+      void loadThumbStats(false);
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [user?.role]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -197,6 +218,7 @@ export const ServerSettingsPanel: React.FC = () => {
     try {
       const res = await api.libraries.cleanupOrphanThumbnails();
       setLastCleanupResult(res);
+      await loadThumbStats(false);
       toastSuccess(
         res.deletedFiles > 0
           ? `Cleaned ${res.deletedFiles} orphan thumbnails (${formatBytesShort(res.reclaimedBytes)} freed)`
@@ -222,82 +244,10 @@ export const ServerSettingsPanel: React.FC = () => {
             <span>Server Settings</span>
           </>
         }
-        description="Core media indexing engine, thumbnail pipelines, worker queues, and Machine Learning configuration."
+        description="Media scanning & worker tuning, thumbnail cache, Machine Learning engine, trash retention, and update notifications."
       />
 
-      {/* Section 1: Trash & Retention Policy */}
-      <Card className="p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-border-subtle pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-danger-subtle text-danger flex items-center justify-center">
-              <Trash2 className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-content-primary">
-                Trash & Auto-Purge Retention Policy
-              </h3>
-              <p className="text-xs text-content-muted">
-                Configure how long trashed media stays recoverable before
-                permanent deletion from disk
-              </p>
-            </div>
-          </div>
-          <Badge variant={trashRetentionDays > 0 ? "warning" : "outline"}>
-            {trashRetentionDays > 0
-              ? `${trashRetentionDays} Days`
-              : "Manual Only"}
-          </Badge>
-        </div>
-
-        <div className="space-y-3 text-xs">
-          <div className="flex flex-wrap gap-2">
-            {RETENTION_PRESETS.map((preset) => {
-              const active = trashRetentionDays === preset.days;
-              return (
-                <button
-                  key={preset.days}
-                  type="button"
-                  onClick={() => setTrashRetentionDays(preset.days)}
-                  className={`px-3 py-1.5 rounded-full font-medium border transition-colors cursor-pointer ${
-                    active
-                      ? "bg-accent text-accent-foreground border-accent"
-                      : "bg-canvas text-content-secondary border-border-default hover:text-content-primary hover:bg-surface-hover"
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
-            <label
-              htmlFor="trashRetentionCustom"
-              className="font-semibold text-content-secondary"
-            >
-              Custom Retention (Days):
-            </label>
-            <input
-              id="trashRetentionCustom"
-              type="number"
-              min={0}
-              max={3650}
-              value={trashRetentionDays}
-              onChange={(e) =>
-                setTrashRetentionDays(Math.max(0, Number(e.target.value)))
-              }
-              className="w-28 font-mono text-sm bg-canvas border border-border-default rounded-lg px-3 py-1.5 text-content-primary focus:outline-none focus:border-accent"
-            />
-            <span className="text-[11px] text-content-muted">
-              Set to <code className="font-mono text-content-primary">0</code>{" "}
-              to disable auto-purge. Permanent deletion unlinks original files
-              on disk + cached thumbnails.
-            </span>
-          </div>
-        </div>
-      </Card>
-
-      {/* Section 2: Auto-Scan & Background Library Sync */}
+      {/* Section 1: Auto-Scan & Background Library Sync */}
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-border-subtle pb-3">
           <div className="flex items-center gap-2.5">
@@ -377,77 +327,7 @@ export const ServerSettingsPanel: React.FC = () => {
         </div>
       </Card>
 
-      {/* Section 3: Thumbnail & Cache Maintenance */}
-      <Card className="p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-border-subtle pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-warning-subtle text-warning flex items-center justify-center">
-              <Layers className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-content-primary">
-                Thumbnail &amp; Cache Maintenance
-              </h3>
-              <p className="text-xs text-content-muted">
-                Multi-tier WebP previews (250px small, 800px medium, 1600px
-                large) via Sharp
-              </p>
-            </div>
-          </div>
-          <Badge variant="default">WebP Cache</Badge>
-        </div>
-
-        <div className="space-y-1.5 text-xs max-w-md">
-          <div className="flex justify-between items-center">
-            <span className="font-semibold text-content-secondary">
-              WebP Compression Quality
-            </span>
-            <span className="font-mono font-bold text-accent">
-              {webpQuality}%
-            </span>
-          </div>
-          <input
-            type="range"
-            min={50}
-            max={100}
-            value={webpQuality}
-            onChange={(e) => setWebpQuality(Number(e.target.value))}
-            className="w-full accent-accent cursor-pointer"
-          />
-          <p className="text-[10px] text-content-subtle">
-            Balance between thumbnail sharpness and disk cache usage
-            (recommended: 80%).
-          </p>
-        </div>
-
-        {user?.role === UserRole.ADMIN && (
-          <div className="pt-3 border-t border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs">
-              <p className="font-semibold text-content-primary">
-                Orphan Thumbnail Cache Cleanup
-              </p>
-              <p className="text-[11px] text-content-muted mt-0.5">
-                {lastCleanupResult
-                  ? `Last run: scanned ${lastCleanupResult.scannedFiles.toLocaleString()} files, removed ${lastCleanupResult.deletedFiles.toLocaleString()} orphans (${formatBytesShort(lastCleanupResult.reclaimedBytes)} freed).`
-                  : "Sweep data/thumbnails/ and remove leftover WebP files from deleted Spaces or Libraries."}
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              isLoading={cleaningThumbs}
-              onClick={() => void handleCleanupThumbnails()}
-              className="flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shrink-0"
-            >
-              <Trash2 className="h-3.5 w-3.5 text-danger" />
-              Clean Orphan Thumbnails
-            </Button>
-          </div>
-        )}
-      </Card>
-
-      {/* Section 3: Background Jobs & Worker Queue */}
+      {/* Section 2: Scanner & Background Worker Tuning */}
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
           <div className="flex items-center gap-2.5">
@@ -575,7 +455,140 @@ export const ServerSettingsPanel: React.FC = () => {
         </label>
       </Card>
 
-      {/* Section 5: Machine Learning Engine (Global Controls) */}
+      {/* Section 3: Thumbnail & Cache Maintenance */}
+      <Card className="p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-warning-subtle text-warning flex items-center justify-center">
+              <Layers className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-content-primary">
+                Thumbnail &amp; Cache Maintenance
+              </h3>
+              <p className="text-xs text-content-muted">
+                Multi-tier WebP previews (360px small, 800px medium, 1600px
+                large) via Sharp
+              </p>
+            </div>
+          </div>
+          <Badge variant="default">
+            {thumbStats
+              ? formatBytesShort(thumbStats.totalBytes)
+              : "WebP Cache"}
+          </Badge>
+        </div>
+
+        {user?.role === UserRole.ADMIN && (
+          <div className="rounded-xl border border-border-subtle bg-canvas p-3.5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="font-semibold text-content-primary block">
+                  Thumbnail Storage Footprint
+                </span>
+                <span className="text-[11px] text-content-muted">
+                  {thumbStats
+                    ? `${formatBytesShort(thumbStats.totalBytes)} across ${thumbStats.totalFiles.toLocaleString()} cached files`
+                    : loadingThumbStats
+                      ? "Measuring data/thumbnails/..."
+                      : "Size measurement unavailable"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {thumbStats && (
+                  <span className="text-[10px] text-content-subtle">
+                    {thumbStats.cached ? "Cached · " : "Updated "}
+                    {new Date(thumbStats.measuredAt).toLocaleTimeString()}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void loadThumbStats(true)}
+                  disabled={loadingThumbStats}
+                  title="Rescan thumbnail cache directory"
+                  className="h-7 w-7 rounded-full border border-border-subtle bg-surface flex items-center justify-center text-content-muted hover:text-content-primary cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${loadingThumbStats ? "animate-spin" : ""}`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {thumbStats && (
+              <div className="grid grid-cols-3 gap-2 pt-0.5">
+                {thumbStats.tiers.map((tier) => (
+                  <div
+                    key={tier.size}
+                    className="rounded-lg border border-border-subtle bg-surface px-2.5 py-2 min-w-0"
+                  >
+                    <div className="text-[10px] uppercase tracking-wider text-content-muted">
+                      {tier.size}
+                    </div>
+                    <div className="font-mono text-xs font-semibold text-content-primary truncate">
+                      {formatBytesShort(tier.sizeBytes)}
+                    </div>
+                    <div className="text-[10px] text-content-subtle truncate">
+                      {tier.fileCount.toLocaleString()} files
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="space-y-1.5 text-xs max-w-md">
+          <div className="flex justify-between items-center">
+            <span className="font-semibold text-content-secondary">
+              WebP Compression Quality
+            </span>
+            <span className="font-mono font-bold text-accent">
+              {webpQuality}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={50}
+            max={100}
+            value={webpQuality}
+            onChange={(e) => setWebpQuality(Number(e.target.value))}
+            className="w-full accent-accent cursor-pointer"
+          />
+          <p className="text-[10px] text-content-subtle">
+            Balance between thumbnail sharpness and disk cache usage
+            (recommended: 80%).
+          </p>
+        </div>
+
+        {user?.role === UserRole.ADMIN && (
+          <div className="pt-3 border-t border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs">
+              <p className="font-semibold text-content-primary">
+                Orphan Thumbnail Cache Cleanup
+              </p>
+              <p className="text-[11px] text-content-muted mt-0.5">
+                {lastCleanupResult
+                  ? `Last run: scanned ${lastCleanupResult.scannedFiles.toLocaleString()} files, removed ${lastCleanupResult.deletedFiles.toLocaleString()} orphans (${formatBytesShort(lastCleanupResult.reclaimedBytes)} freed).`
+                  : "Sweep data/thumbnails/ and remove leftover WebP files from deleted Spaces or Libraries."}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              isLoading={cleaningThumbs}
+              onClick={() => void handleCleanupThumbnails()}
+              className="flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shrink-0"
+            >
+              <Trash2 className="h-3.5 w-3.5 text-danger" />
+              Clean Orphan Thumbnails
+            </Button>
+          </div>
+        )}
+      </Card>
+
+      {/* Section 4: Machine Learning Engine (Global Controls) */}
       <Card className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
           <div className="flex items-center gap-2.5">
@@ -635,7 +648,8 @@ export const ServerSettingsPanel: React.FC = () => {
                 Enable Machine Learning
               </span>
               <span className="text-[11px] text-content-muted">
-                Allow Semantic / Visual Search and Machine Learning indexing across Spaces
+                Allow Semantic / Visual Search and Machine Learning indexing
+                across Spaces
               </span>
             </div>
             <input
@@ -721,7 +735,10 @@ export const ServerSettingsPanel: React.FC = () => {
                         label: "Semantic Search",
                         info: mlStatus.models.embedding,
                       },
-                      { label: "Face Recognition", info: mlStatus.models.faces },
+                      {
+                        label: "Face Recognition",
+                        info: mlStatus.models.faces,
+                      },
                       { label: "OCR Text", info: mlStatus.models.ocr },
                       {
                         label: "Illustration Tagging",
@@ -832,7 +849,79 @@ export const ServerSettingsPanel: React.FC = () => {
         )}
       </Card>
 
-      {/* Section 5: System Updates (GitHub Releases) */}
+      {/* Section 5: Trash & Retention Policy */}
+      <Card className="p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-danger-subtle text-danger flex items-center justify-center">
+              <Trash2 className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-content-primary">
+                Trash & Auto-Purge Retention Policy
+              </h3>
+              <p className="text-xs text-content-muted">
+                Configure how long trashed media stays recoverable before
+                permanent deletion from disk
+              </p>
+            </div>
+          </div>
+          <Badge variant={trashRetentionDays > 0 ? "warning" : "outline"}>
+            {trashRetentionDays > 0
+              ? `${trashRetentionDays} Days`
+              : "Manual Only"}
+          </Badge>
+        </div>
+
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap gap-2">
+            {RETENTION_PRESETS.map((preset) => {
+              const active = trashRetentionDays === preset.days;
+              return (
+                <button
+                  key={preset.days}
+                  type="button"
+                  onClick={() => setTrashRetentionDays(preset.days)}
+                  className={`px-3 py-1.5 rounded-full font-medium border transition-colors cursor-pointer ${
+                    active
+                      ? "bg-accent text-accent-foreground border-accent"
+                      : "bg-canvas text-content-secondary border-border-default hover:text-content-primary hover:bg-surface-hover"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
+            <label
+              htmlFor="trashRetentionCustom"
+              className="font-semibold text-content-secondary"
+            >
+              Custom Retention (Days):
+            </label>
+            <input
+              id="trashRetentionCustom"
+              type="number"
+              min={0}
+              max={3650}
+              value={trashRetentionDays}
+              onChange={(e) =>
+                setTrashRetentionDays(Math.max(0, Number(e.target.value)))
+              }
+              className="w-28 font-mono text-sm bg-canvas border border-border-default rounded-lg px-3 py-1.5 text-content-primary focus:outline-none focus:border-accent"
+            />
+            <span className="text-[11px] text-content-muted">
+              Set to <code className="font-mono text-content-primary">0</code>{" "}
+              to disable auto-purge. Permanent deletion unlinks original files
+              on disk + cached thumbnails.
+            </span>
+          </div>
+        </div>
+      </Card>
+
+      {/* Section 6: System Updates (GitHub Releases) */}
       <Card className="p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-border-subtle pb-3">
           <div className="flex items-center gap-2.5">
@@ -844,8 +933,8 @@ export const ServerSettingsPanel: React.FC = () => {
                 Release Update Notifications
               </h3>
               <p className="text-xs text-content-muted">
-                Periodically check GitHub Releases and notify administrators when
-                a newer PrivateGL version is available
+                Periodically check GitHub Releases and notify administrators
+                when a newer PrivateGL version is available
               </p>
             </div>
           </div>
@@ -874,15 +963,15 @@ export const ServerSettingsPanel: React.FC = () => {
               onChange={(e) => setCheckUpdatesEnabled(e.target.checked)}
               className="rounded border-border-default bg-canvas text-accent focus:ring-accent"
             />
-            <span>
-              Check GitHub Releases automatically for new versions (Admins only)
-            </span>
+            <span>Check GitHub Releases automatically for new versions</span>
           </label>
 
           {updateStatus && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-border-subtle bg-canvas p-3">
               <div>
-                <span className="text-content-muted block">Running Version</span>
+                <span className="text-content-muted block">
+                  Running Version
+                </span>
                 <span className="font-mono font-semibold text-content-primary">
                   v{normalizeSemverString(updateStatus.currentVersion)}
                 </span>

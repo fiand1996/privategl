@@ -1,20 +1,172 @@
+import type { Queue } from "bullmq";
 import { CONFIG } from "../../../common/config/index.js";
 import { sqlite } from "../../../common/db/index.js";
+import { ServiceUnavailableError } from "../../../common/errors/index.js";
 import { createScopedLogger } from "../../../common/logger/index.js";
-import { getRedisConnection } from "../../../common/queue/index.js";
+import {
+  getRedisConnection,
+  ML_PROCESSING_QUEUE,
+  mlQueue,
+  THUMBNAIL_PROCESSING_QUEUE,
+  thumbnailQueue,
+} from "../../../common/queue/index.js";
+import { withTimeout } from "../../../common/utils/async.utils.js";
+import { AutoScanService } from "../../libraries/service/auto-scan.service.js";
+import { ScannerService } from "../../libraries/service/scanner.service.js";
 import { SettingsService } from "../../settings/service/settings.service.js";
 import {
   compareSemver,
   isComparableVersion,
   normalizeSemverString,
+  SystemQueueAction,
+  SystemQueueId,
   type HealthCheckResult,
+  type QueueFailedJobSummary,
+  type QueueMonitorStatus,
   type ReleaseUpdateStatus,
   type ServiceHealthStatus,
+  type SystemJobsOverview,
+  type SystemQueueActionResult,
 } from "@repo/contracts";
 
 const log = createScopedLogger("HealthService");
 const UPDATE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const UPDATE_FAILURE_COOLDOWN_MS = 15 * 60 * 1000;
+const REDIS_CHECK_TIMEOUT_MS = 1500;
+const MAX_RECENT_FAILED_JOBS = 5;
+
+interface QueueDescriptor {
+  id: SystemQueueId;
+  name: string;
+  queue: Queue;
+}
+
+const QUEUE_REGISTRY: Record<SystemQueueId, QueueDescriptor> = {
+  [SystemQueueId.THUMBNAIL]: {
+    id: SystemQueueId.THUMBNAIL,
+    name: THUMBNAIL_PROCESSING_QUEUE,
+    queue: thumbnailQueue,
+  },
+  [SystemQueueId.ML]: {
+    id: SystemQueueId.ML,
+    name: ML_PROCESSING_QUEUE,
+    queue: mlQueue,
+  },
+};
+
+const QUEUE_ACTION_HANDLERS: Record<
+  SystemQueueAction,
+  (queue: Queue) => Promise<number>
+> = {
+  [SystemQueueAction.PAUSE]: async (queue) => {
+    await queue.pause();
+    return 0;
+  },
+  [SystemQueueAction.RESUME]: async (queue) => {
+    await queue.resume();
+    return 0;
+  },
+  [SystemQueueAction.RETRY_FAILED]: async (queue) => {
+    const failedJobs = await queue.getFailed(0, 199);
+    let retried = 0;
+    for (const job of failedJobs) {
+      try {
+        await job.retry();
+        retried++;
+      } catch (err) {
+        log.warn({ err, jobId: job.id }, "Failed to retry queued job");
+      }
+    }
+    return retried;
+  },
+  [SystemQueueAction.CLEAN_FAILED]: async (queue) => {
+    const removed = await queue.clean(0, 1000, "failed");
+    return removed.length;
+  },
+};
+
+function emptyQueueStatus(descriptor: QueueDescriptor): QueueMonitorStatus {
+  return {
+    id: descriptor.id,
+    name: descriptor.name,
+    redisAvailable: false,
+    paused: false,
+    counts: {
+      active: 0,
+      waiting: 0,
+      delayed: 0,
+      failed: 0,
+    },
+    recentFailed: [],
+  };
+}
+
+async function isRedisReachable(timeoutMs = REDIS_CHECK_TIMEOUT_MS): Promise<boolean> {
+  const redis = getRedisConnection();
+  const pong = await withTimeout(
+    redis.ping().catch(() => null),
+    timeoutMs,
+    null,
+  );
+  return pong === "PONG";
+}
+
+async function inspectQueue(
+  descriptor: QueueDescriptor,
+  redisAvailable: boolean,
+): Promise<QueueMonitorStatus> {
+  if (!redisAvailable) {
+    return emptyQueueStatus(descriptor);
+  }
+
+  const [counts, paused, failedJobs] = await Promise.all([
+    withTimeout(
+      descriptor.queue
+        .getJobCounts("active", "waiting", "delayed", "failed")
+        .catch(() => null),
+      REDIS_CHECK_TIMEOUT_MS,
+      null,
+    ),
+    withTimeout(
+      descriptor.queue.isPaused().catch(() => false),
+      REDIS_CHECK_TIMEOUT_MS,
+      false,
+    ),
+    withTimeout(
+      descriptor.queue
+        .getFailed(0, MAX_RECENT_FAILED_JOBS - 1)
+        .catch(() => []),
+      REDIS_CHECK_TIMEOUT_MS,
+      [],
+    ),
+  ]);
+
+  if (!counts) {
+    return emptyQueueStatus(descriptor);
+  }
+
+  const recentFailed: QueueFailedJobSummary[] = failedJobs.map((job) => ({
+    id: String(job.id ?? ""),
+    name: job.name,
+    failedReason: job.failedReason ?? "Unknown error",
+    attemptsMade: job.attemptsMade ?? 0,
+    timestamp: job.finishedOn ?? job.processedOn ?? job.timestamp ?? Date.now(),
+  }));
+
+  return {
+    id: descriptor.id,
+    name: descriptor.name,
+    redisAvailable: true,
+    paused,
+    counts: {
+      active: counts.active ?? 0,
+      waiting: counts.waiting ?? 0,
+      delayed: counts.delayed ?? 0,
+      failed: counts.failed ?? 0,
+    },
+    recentFailed,
+  };
+}
 
 interface GitHubLatestReleasePayload {
   tag_name?: string;
@@ -248,5 +400,56 @@ export class HealthService {
           }
         : this.emptyUpdateStatus(true);
     }
+  }
+
+  static async getJobsOverview(): Promise<SystemJobsOverview> {
+    const [redisAvailable, settings] = await Promise.all([
+      isRedisReachable(),
+      SettingsService.getSettings(),
+    ]);
+
+    const descriptors = Object.values(QUEUE_REGISTRY);
+    const queues = await Promise.all(
+      descriptors.map((descriptor) => inspectQueue(descriptor, redisAvailable)),
+    );
+
+    return {
+      queues,
+      activeScans: ScannerService.getActiveScans(),
+      maintenance: {
+        autoScanIntervalMinutes: settings.autoScanIntervalMinutes,
+        enableFileWatcher: settings.enableFileWatcher,
+        watchedLibrariesCount: AutoScanService.getWatchedLibrariesCount(),
+        trashRetentionDays: settings.trashRetentionDays,
+        resumeInterruptedScansOnBoot: settings.resumeInterruptedScansOnBoot,
+      },
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  static async runQueueAction(
+    queueId: SystemQueueId,
+    action: SystemQueueAction,
+  ): Promise<SystemQueueActionResult> {
+    const descriptor = QUEUE_REGISTRY[queueId];
+    const redisAvailable = await isRedisReachable();
+    if (!redisAvailable) {
+      throw new ServiceUnavailableError(
+        "Redis is offline; queue actions are unavailable.",
+      );
+    }
+
+    const handler = QUEUE_ACTION_HANDLERS[action];
+    const affectedCount = await handler(descriptor.queue);
+    const queue = await inspectQueue(descriptor, true);
+
+    log.info({ queueId, action, affectedCount }, "Executed queue monitor action");
+
+    return {
+      queueId,
+      action,
+      affectedCount,
+      queue,
+    };
   }
 }

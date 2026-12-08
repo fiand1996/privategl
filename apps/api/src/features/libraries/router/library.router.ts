@@ -17,6 +17,11 @@ libraryRouter.get(
   requireRole([UserRole.ADMIN]),
   LibraryController.browseFilesystem
 );
+libraryRouter.get(
+  "/thumbnails/stats",
+  requireRole([UserRole.ADMIN]),
+  LibraryController.getThumbnailCacheStats
+);
 libraryRouter.post(
   "/thumbnails/cleanup",
   requireRole([UserRole.ADMIN]),

@@ -13,17 +13,17 @@ export const Badge: React.FC<BadgeProps> = ({
 }) => {
   const styles = {
     default: "bg-muted text-content-secondary border-transparent",
-    success: "bg-success-subtle text-success border-success-border",
-    warning: "bg-warning-subtle text-warning border-warning-border",
-    danger: "bg-danger-subtle text-danger border-danger-border",
-    info: "bg-info-subtle text-info border-info-border",
-    outline: "bg-transparent text-content-muted border-border-default",
+    success: "bg-success-subtle text-success border-transparent",
+    warning: "bg-warning-subtle text-warning border-transparent",
+    danger: "bg-danger-subtle text-danger border-transparent",
+    info: "bg-info-subtle text-info border-transparent",
+    outline: "bg-transparent text-content-secondary border-border-default",
   }[variant];
 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border",
+        "inline-flex items-center gap-1.5 px-2 py-[3px] rounded-full text-[11px] font-semibold leading-none border",
         styles,
         className
       )}

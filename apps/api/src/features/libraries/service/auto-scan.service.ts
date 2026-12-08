@@ -55,6 +55,10 @@ export class AutoScanService {
     await this.syncWatchers();
   }
 
+  public static getWatchedLibrariesCount(): number {
+    return this.watchers.size;
+  }
+
   public static stop(): void {
     this.started = false;
 

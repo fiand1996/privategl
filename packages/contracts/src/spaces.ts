@@ -38,6 +38,20 @@ export interface CleanupThumbnailsResult {
   reclaimedBytes: number;
 }
 
+export interface ThumbnailCacheTierStats {
+  size: "small" | "medium" | "large";
+  fileCount: number;
+  sizeBytes: number;
+}
+
+export interface ThumbnailCacheStats {
+  totalBytes: number;
+  totalFiles: number;
+  tiers: ThumbnailCacheTierStats[];
+  measuredAt: string;
+  cached: boolean;
+}
+
 export interface RegenerateThumbnailsResult {
   queuedCount: number;
   deletedCount: number;

@@ -33,6 +33,7 @@ import type {
   BrowseFilesystemResponse,
   BulkUpdateMediaInput,
   CleanupThumbnailsResult,
+  ThumbnailCacheStats,
   CreateApiKeyInput,
   CreateApiKeyResult,
   CreateAssistantProviderInput,
@@ -94,6 +95,10 @@ import type {
   SpaceAssistantPolicy,
   SpaceRecord,
   SseEventType,
+  SystemJobsOverview,
+  SystemQueueAction,
+  SystemQueueActionResult,
+  SystemQueueId,
   TagRecord,
   TestAssistantProviderInput,
   TestAssistantProviderResult,
@@ -410,6 +415,9 @@ export const api = {
       api.get<ReleaseUpdateStatus>(
         refresh ? "/health/update?refresh=true" : "/health/update",
       ),
+    getJobs: () => api.get<SystemJobsOverview>("/health/jobs"),
+    runQueueAction: (queueId: SystemQueueId, action: SystemQueueAction) =>
+      api.post<SystemQueueActionResult>(`/health/jobs/${queueId}/${action}`),
   },
 
   settings: {
@@ -627,6 +635,11 @@ export const api = {
       api.post<{ message: string }>(`/libraries/${id}/scan`, input),
     regenerateThumbnails: (id: string) =>
       api.post<RegenerateThumbnailsResult>(`/libraries/${id}/thumbnails/regenerate`),
+    getThumbnailStats: (refresh = false) =>
+      api.get<ThumbnailCacheStats>(
+        "/libraries/thumbnails/stats",
+        refresh ? { refresh: "true" } : undefined,
+      ),
     cleanupOrphanThumbnails: () =>
       api.post<CleanupThumbnailsResult>("/libraries/thumbnails/cleanup"),
   },

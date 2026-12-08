@@ -68,14 +68,14 @@ export const AdminView: React.FC = () => {
       icon: Users,
     },
     {
-      id: "settings",
-      label: "Server Settings",
-      icon: Sliders,
-    },
-    {
       id: "sso",
       label: "SSO / OIDC",
       icon: KeyRound,
+    },
+    {
+      id: "settings",
+      label: "Server Settings",
+      icon: Sliders,
     },
     {
       id: "assistant",
@@ -108,7 +108,7 @@ export const AdminView: React.FC = () => {
                 Administration
               </h1>
               <p className="text-xs text-content-muted">
-                Manage system health, user accounts, server settings, SSO, AI providers, and database backups
+                Manage system health, user accounts, SSO, server settings, AI providers, and database backups
               </p>
             </div>
           </div>

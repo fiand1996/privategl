@@ -18,6 +18,13 @@ export const libraryOpenApiRoutes: RouteDoc[] = [
     querySchema: BrowseFilesystemSchema,
   },
   {
+    method: "get",
+    path: "/libraries/thumbnails/stats",
+    tag: "Libraries",
+    summary: "Get cached thumbnail directory size and file count breakdown (Admin only)",
+    role: "admin",
+  },
+  {
     method: "post",
     path: "/libraries/thumbnails/cleanup",
     tag: "Libraries",
