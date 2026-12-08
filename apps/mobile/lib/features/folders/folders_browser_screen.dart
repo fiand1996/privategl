@@ -22,10 +22,12 @@ class FoldersBrowserScreen extends ConsumerStatefulWidget {
   const FoldersBrowserScreen({
     super.key,
     this.initialLibraryId,
+    this.initialPath,
     this.embedded = false,
   });
 
   final String? initialLibraryId;
+  final String? initialPath;
   final bool embedded;
 
   @override
@@ -120,13 +122,14 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
       final libs = await api.listLibraries();
       if (!mounted || seq != _loadSeq) return;
       final selected = widget.initialLibraryId ?? libs.firstOrNull?.id;
+      final targetPath = widget.initialPath ?? '';
       setState(() {
         _libraries = libs;
         _selectedLibraryId = selected;
-        _currentPath = '';
+        _currentPath = targetPath;
       });
       if (selected != null) {
-        await _loadFolder(path: '');
+        await _loadFolder(path: targetPath);
       } else {
         setState(() => _loading = false);
       }

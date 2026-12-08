@@ -11,7 +11,12 @@ export const libraryRouter = Router();
 
 libraryRouter.use(requireAuthOrApiKey);
 
-// Global server maintenance (Admin only)
+// Global server maintenance & directory picker (Admin only)
+libraryRouter.get(
+  "/browse-fs",
+  requireRole([UserRole.ADMIN]),
+  LibraryController.browseFilesystem
+);
 libraryRouter.post(
   "/thumbnails/cleanup",
   requireRole([UserRole.ADMIN]),

@@ -1,14 +1,16 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../../../common/db/index.js";
+import { resolveDataDir } from "../../../common/config/index.js";
 import { libraries, LibraryDbRecord } from "../schema/library.schema.js";
 import { mediaItems } from "../../photos/schema/photo.schema.js";
 import { ThumbnailService } from "../../photos/service/thumbnail.service.js";
 import { VideoThumbnailService } from "../../photos/service/video-thumbnail.service.js";
 import { thumbnailQueue } from "../../../common/queue/index.js";
 import {
+  BrowseFilesystemResponse,
   CleanupThumbnailsResult,
   LibraryRecord,
   LibraryStorageStats,
@@ -17,13 +19,16 @@ import {
   UpdateLibraryInput,
   ScanStatus,
   MediaType,
+  UserRole,
 } from "@repo/contracts";
 import {
   NotFoundError,
   BadRequestError,
   ConflictError,
+  ForbiddenError,
 } from "../../../common/errors/index.js";
 import { createScopedLogger } from "../../../common/logger/index.js";
+import { browseServerFilesystem } from "../helper/library-fs.helper.js";
 
 const log = createScopedLogger("LibraryService");
 
@@ -140,10 +145,36 @@ export class LibraryService {
     return this.formatLibrary(r, thumbStat);
   }
 
-  public static async create(spaceId: string, input: CreateLibraryInput): Promise<LibraryRecord> {
-    const resolvedPath = resolve(input.path.trim());
-    if (!existsSync(resolvedPath)) {
-      throw new BadRequestError(`Directory path does not exist on disk: ${resolvedPath}`);
+  public static browseFilesystem(targetPath?: string): Promise<BrowseFilesystemResponse> {
+    return browseServerFilesystem(targetPath);
+  }
+
+  public static async create(
+    spaceId: string,
+    input: CreateLibraryInput,
+    userRole: UserRole = UserRole.USER
+  ): Promise<LibraryRecord> {
+    const requestedPath = input.path?.trim();
+    const id = randomUUID();
+    let resolvedPath: string;
+
+    if (requestedPath) {
+      if (userRole !== UserRole.ADMIN) {
+        throw new ForbiddenError(
+          "Only server administrators can attach external filesystem directories"
+        );
+      }
+      resolvedPath = resolve(requestedPath);
+      if (!existsSync(resolvedPath)) {
+        throw new BadRequestError(`Directory path does not exist on disk: ${resolvedPath}`);
+      }
+      if (!statSync(resolvedPath).isDirectory()) {
+        throw new BadRequestError(`Target path is not a directory: ${resolvedPath}`);
+      }
+    } else {
+      // Non-admin users (or admins creating a private managed library) get an isolated Space directory
+      resolvedPath = resolve(join(resolveDataDir("libraries"), spaceId, id));
+      mkdirSync(resolvedPath, { recursive: true });
     }
 
     const existing = db
@@ -156,7 +187,6 @@ export class LibraryService {
       throw new ConflictError(`Directory path is already registered in this Space: ${resolvedPath}`);
     }
 
-    const id = randomUUID();
     db.insert(libraries)
       .values({
         id,

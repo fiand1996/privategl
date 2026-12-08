@@ -2,12 +2,21 @@ import { z } from "zod";
 import { pathParam, type RouteDoc } from "../../common/openapi/helpers.js";
 import { LibraryRecordSchema } from "../../common/openapi/response-schemas.js";
 import {
+  BrowseFilesystemSchema,
   CreateLibrarySchema,
   TriggerScanSchema,
   UpdateLibrarySchema,
 } from "./dto/library.dto.js";
 
 export const libraryOpenApiRoutes: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/libraries/browse-fs",
+    tag: "Libraries",
+    summary: "Browse host/container filesystem directories for library selection (Admin only)",
+    role: "admin",
+    querySchema: BrowseFilesystemSchema,
+  },
   {
     method: "post",
     path: "/libraries/thumbnails/cleanup",

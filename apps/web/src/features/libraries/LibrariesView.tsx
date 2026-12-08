@@ -8,11 +8,13 @@ import {
   ScanType,
   SpaceRole,
   SseEventType,
+  UserRole,
 } from "@repo/contracts";
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  FolderOpen,
   FolderPlus,
   FolderSync,
   HardDrive,
@@ -37,7 +39,9 @@ import { ML_MODULES, ML_MODULE_BY_ID } from "../../common/constants/ml-modules";
 import { useToast } from "../../common/context/ToastContext";
 import { useSSE } from "../../common/hooks/useSSE";
 import { api } from "../../common/lib/api-client";
+import { useAuth } from "../../context/AuthContext";
 import { useSpace } from "../../context/SpaceContext";
+import { ServerDirectoryPickerModal } from "./components/ServerDirectoryPickerModal";
 
 function formatMlQueueToast(res: MlTriggerIndexResponse): string {
   const parts: string[] = [];
@@ -73,7 +77,9 @@ export const LibrariesView: React.FC = () => {
     success: toastSuccess,
     info: toastInfo,
   } = useToast();
+  const { user } = useAuth();
   const { activeSpace, activeSpaceId, refreshSpaces } = useSpace();
+  const isAdmin = user?.role === UserRole.ADMIN;
   const canManage = !activeSpace || activeSpace.role === SpaceRole.OWNER;
   const canRunMl =
     !activeSpace ||
@@ -102,6 +108,7 @@ export const LibrariesView: React.FC = () => {
   const [path, setPath] = useState("");
   const [autoScan, setAutoScan] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [dirPickerOpen, setDirPickerOpen] = useState(false);
 
   // Delete & Regenerate State
   const [deleteTarget, setDeleteTarget] = useState<LibraryRecord | null>(null);
@@ -245,6 +252,7 @@ export const LibrariesView: React.FC = () => {
     setName("");
     setPath("");
     setAutoScan(false);
+    setDirPickerOpen(false);
     setLibraryModalOpen(true);
   };
 
@@ -259,9 +267,10 @@ export const LibrariesView: React.FC = () => {
   const handleSaveLibrary = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
-    if (!trimmedName || (!editingTarget && !path.trim())) {
+    const trimmedPath = path.trim();
+    if (!trimmedName || (!editingTarget && isAdmin && !trimmedPath)) {
       toastError(
-        editingTarget
+        editingTarget || !isAdmin
           ? "Please provide a library name"
           : "Please provide both name and filesystem path",
       );
@@ -284,10 +293,14 @@ export const LibrariesView: React.FC = () => {
       } else {
         await api.libraries.create({
           name: trimmedName,
-          path: path.trim(),
+          ...(isAdmin && trimmedPath ? { path: trimmedPath } : {}),
           autoScan,
         });
-        toastSuccess("Library path registered successfully");
+        toastSuccess(
+          isAdmin
+            ? "Library path registered successfully"
+            : "Managed library created for this Space",
+        );
         setLibraryModalOpen(false);
         setName("");
         setPath("");
@@ -409,7 +422,7 @@ export const LibrariesView: React.FC = () => {
         {canManage && (
           <Button onClick={openAddModal} className="self-start sm:self-auto">
             <FolderPlus className="h-4 w-4" />
-            <span>Add Library Path</span>
+            <span>{isAdmin ? "Add Library Path" : "Create Library"}</span>
           </Button>
         )}
       </div>
@@ -488,10 +501,18 @@ export const LibrariesView: React.FC = () => {
       ) : libraries.length === 0 ? (
         <EmptyState
           icon={<HardDrive className="h-6 w-6" />}
-          title="No library paths registered yet"
-          description="Add your first local photo/video directory path (e.g. /Users/name/Pictures) to begin indexing."
-          actionLabel="Add Library Path"
-          onAction={openAddModal}
+          title="No libraries registered yet"
+          description={
+            isAdmin
+              ? "Add your first local photo/video directory path (e.g. /Users/name/Pictures) or pick a mounted folder to begin indexing."
+              : canManage
+                ? "Create a managed library in this Space so you can upload and organize photos & videos."
+                : "No libraries have been added to this Space yet."
+          }
+          actionLabel={
+            canManage ? (isAdmin ? "Add Library Path" : "Create Library") : undefined
+          }
+          onAction={canManage ? openAddModal : undefined}
         />
       ) : (
         <div className="space-y-4">
@@ -567,9 +588,11 @@ export const LibrariesView: React.FC = () => {
 
                       <div className="flex items-center gap-2 text-xs font-mono text-content-secondary bg-canvas/60 px-2.5 py-1 rounded-md border border-border-subtle w-full min-w-0">
                         <span className="text-content-subtle select-none shrink-0">
-                          PATH:
+                          {isAdmin ? "PATH:" : "STORAGE:"}
                         </span>
-                        <span className="truncate min-w-0">{lib.path}</span>
+                        <span className="truncate min-w-0">
+                          {isAdmin ? lib.path : "Space Managed Library"}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -929,11 +952,19 @@ export const LibrariesView: React.FC = () => {
         onClose={() => {
           if (!isSubmitting) setLibraryModalOpen(false);
         }}
-        title={editingTarget ? "Edit Library" : "Add Local Library Directory"}
+        title={
+          editingTarget
+            ? "Edit Library"
+            : isAdmin
+              ? "Add Local Library Directory"
+              : "Create Space Library"
+        }
         description={
           editingTarget
             ? "Rename this library or toggle automatic scanning. Directory path cannot be changed after registration."
-            : undefined
+            : isAdmin
+              ? "Select or enter an absolute directory path on the server. All members of this Space can view media inside it."
+              : "Creates an isolated managed folder for this Space so you can upload and organize media."
         }
       >
         <form onSubmit={handleSaveLibrary} className="space-y-4">
@@ -945,22 +976,50 @@ export const LibrariesView: React.FC = () => {
             required
           />
 
-          <Input
-            label="Filesystem Directory Path (Absolute)"
-            placeholder="e.g. /Users/vian/Pictures or /Volumes/Photos"
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            disabled={Boolean(editingTarget)}
-            required={!editingTarget}
-            className={
-              editingTarget ? "font-mono text-xs cursor-not-allowed" : undefined
-            }
-            helperText={
-              editingTarget
-                ? "Read-only after creation so indexed media, thumbnails, and albums stay intact."
-                : undefined
-            }
-          />
+          {isAdmin ? (
+            <div className="space-y-1.5">
+              <div className="flex items-end gap-2">
+                <div className="flex-1 min-w-0">
+                  <Input
+                    label="Filesystem Directory Path (Absolute)"
+                    placeholder="e.g. /Users/vian/Pictures or /photos"
+                    value={path}
+                    onChange={(e) => setPath(e.target.value)}
+                    disabled={Boolean(editingTarget)}
+                    required={!editingTarget && isAdmin}
+                    className={
+                      editingTarget
+                        ? "font-mono text-xs cursor-not-allowed"
+                        : "font-mono text-xs"
+                    }
+                  />
+                </div>
+                {!editingTarget && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setDirPickerOpen(true)}
+                    disabled={isSubmitting}
+                    className="shrink-0"
+                  >
+                    <FolderOpen className="h-4 w-4" />
+                    <span>Browse</span>
+                  </Button>
+                )}
+              </div>
+              <p className="text-[11px] text-content-muted">
+                {editingTarget
+                  ? "Read-only after creation so indexed media, thumbnails, and albums stay intact."
+                  : "Browse server directories or paste an absolute mounted path."}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-border-subtle bg-surface px-3.5 py-2.5 text-xs text-content-secondary">
+              {editingTarget
+                ? "Managed library storage location is locked after creation."
+                : "This library will be provisioned automatically inside isolated Space storage—ready for Web & Mobile uploads without host path configuration."}
+            </div>
+          )}
 
           <div className="flex items-center gap-2 text-xs text-content-secondary pt-1">
             <input
@@ -996,6 +1055,22 @@ export const LibrariesView: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ServerDirectoryPickerModal
+        isOpen={dirPickerOpen}
+        initialPath={path}
+        onClose={() => setDirPickerOpen(false)}
+        onSelect={(selectedPath) => {
+          setPath(selectedPath);
+          if (!name.trim()) {
+            const segments = selectedPath.split(/[\\/]/).filter(Boolean);
+            const fallbackName = segments[segments.length - 1];
+            if (fallbackName) {
+              setName(fallbackName);
+            }
+          }
+        }}
+      />
 
       {/* Delete Confirmation */}
       <ConfirmDialog

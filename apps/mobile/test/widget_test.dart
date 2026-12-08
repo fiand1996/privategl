@@ -28,6 +28,7 @@ import 'package:privategl/features/auth/login_screen.dart';
 import 'package:privategl/features/explore/duplicates_screen.dart';
 import 'package:privategl/features/explore/person_detail_screen.dart';
 import 'package:privategl/features/explore/unassigned_faces_screen.dart';
+import 'package:privategl/features/libraries/libraries_screen.dart';
 import 'package:privategl/features/lightbox/lightbox_screen.dart';
 import 'package:privategl/features/lightbox/widgets/video_seek_controls.dart';
 import 'package:privategl/features/settings/settings_screen.dart';
@@ -233,6 +234,50 @@ class _FakeApiClient extends PrivateGlApiClient {
           itemCount: 5,
         ),
       ];
+
+  String? lastCreatedLibraryName;
+  String? lastCreatedLibraryPath;
+
+  @override
+  Future<BrowseFilesystemResponse> browseServerFilesystem({
+    String? path,
+  }) async {
+    return const BrowseFilesystemResponse(
+      currentPath: '/photos',
+      parentPath: '/',
+      breadcrumbs: [
+        BrowseFilesystemBreadcrumb(name: '/', path: '/'),
+        BrowseFilesystemBreadcrumb(name: 'photos', path: '/photos'),
+      ],
+      shortcuts: [
+        FilesystemShortcut(label: 'Root (/)', path: '/'),
+        FilesystemShortcut(label: '/photos', path: '/photos'),
+      ],
+      directories: [
+        FilesystemDirectoryEntry(name: 'Family', path: '/photos/Family'),
+      ],
+    );
+  }
+
+  @override
+  Future<LibraryRecord> createLibrary({
+    required String name,
+    String? path,
+    bool autoScan = false,
+  }) async {
+    lastCreatedLibraryName = name;
+    lastCreatedLibraryPath = path;
+    return LibraryRecord(
+      id: 'lib_new',
+      spaceId: 'sp_1',
+      name: name,
+      path: path ?? '/app/data/libraries/sp_1/lib_new',
+      isEnabled: true,
+      autoScan: autoScan,
+      scanStatus: ScanStatus.idle,
+      itemCount: 0,
+    );
+  }
 
   @override
   Future<void> bulkUpdateMedia({
@@ -554,6 +599,21 @@ class _AuthenticatedAuthNotifier extends AuthNotifier {
           username: 'vian',
           email: 'vian@example.com',
           role: UserRole.admin,
+          status: UserStatus.active,
+        ),
+      );
+}
+
+class _NonAdminAuthNotifier extends AuthNotifier {
+  @override
+  AuthState build() => const AuthState(
+        phase: AuthPhase.authenticated,
+        serverUrl: 'http://localhost:3312',
+        user: AuthUser(
+          id: 'u2',
+          username: 'member',
+          email: 'member@example.com',
+          role: UserRole.user,
           status: UserStatus.active,
         ),
       );
@@ -1961,6 +2021,137 @@ void main() {
     await tester.pumpAndSettle();
     expect(lastChangedMs, isNotNull);
     expect(lastSeekEndMs, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('MediaItemRecord.parentFolderPath extracts parent directory cleanly', () {
+    final nested = MediaItemRecord.fromJson({
+      'id': 'm_nested',
+      'libraryId': 'lib_1',
+      'filename': 'cake.png',
+      'relativePath': '誕生日パーティ/2026 🎉/cake.png',
+      'directoryPath': '/photos/誕生日パーティ/2026 🎉',
+      'mediaType': 'photo',
+      'mimeType': 'image/png',
+      'sizeBytes': 1024,
+      'fileCreatedAt': '2026-12-01T10:00:00.000Z',
+      'hasThumbnail': true,
+      'updatedAt': '2026-12-01T10:00:00.000Z',
+    });
+    expect(nested.parentFolderPath, '誕生日パーティ/2026 🎉');
+
+    final rootItem = MediaItemRecord.fromJson({
+      'id': 'm_root',
+      'libraryId': 'lib_1',
+      'filename': 'cover.jpg',
+      'relativePath': 'cover.jpg',
+      'mediaType': 'photo',
+      'mimeType': 'image/jpeg',
+      'sizeBytes': 1024,
+      'fileCreatedAt': '2026-12-01T10:00:00.000Z',
+      'hasThumbnail': true,
+      'updatedAt': '2026-12-01T10:00:00.000Z',
+    });
+    expect(rootItem.parentFolderPath, '');
+  });
+
+  testWidgets(
+      'LibrariesScreen shows server path & Browse picker for Admin',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _MemoryTokenStorage();
+    final adminApi = _FakeApiClient(storage: storage);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(adminApi),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const LibrariesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('/photos'), findsOneWidget);
+    await tester.tap(find.byTooltip('Add Library Path'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add Library Path'), findsOneWidget);
+    final browseInDialog = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Browse'),
+    );
+    expect(browseInDialog, findsOneWidget);
+
+    await tester.tap(browseInDialog);
+    await tester.pumpAndSettle();
+    expect(find.text('Browse Server Directory'), findsOneWidget);
+    expect(find.text('Family'), findsOneWidget);
+
+    await tester.tap(find.text('Use This Directory'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    expect(adminApi.lastCreatedLibraryPath, '/photos');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'LibrariesScreen masks server path & creates managed library for Non-Admin',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _MemoryTokenStorage();
+    final userApi = _FakeApiClient(storage: storage);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(userApi),
+          authProvider.overrideWith(_NonAdminAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const LibrariesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Space Managed Library'), findsOneWidget);
+    expect(find.text('/photos'), findsNothing);
+
+    await tester.tap(find.byTooltip('Create Library'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create Space Library'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Browse'),
+      ),
+      findsNothing,
+    );
+
+    await tester.enterText(find.byType(TextField).first, 'Phone Uploads');
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    expect(userApi.lastCreatedLibraryName, 'Phone Uploads');
+    expect(userApi.lastCreatedLibraryPath, isNull);
     expect(tester.takeException(), isNull);
   });
 }

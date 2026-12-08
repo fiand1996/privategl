@@ -7,6 +7,7 @@ import {
   Crop,
   Download,
   Focus,
+  FolderOpen,
   Heart,
   Info,
   Keyboard,
@@ -57,6 +58,7 @@ interface LightboxTopBarProps {
   onZoomIn: () => void;
   onSetRating: (stars: number) => void;
   onFindSimilar: () => void;
+  onOpenInFolders: () => void;
   onToggleRegionMode: () => void;
   onAskAssistant: () => void;
   onToggleMlMenu: () => void;
@@ -100,6 +102,7 @@ export const LightboxTopBar: React.FC<LightboxTopBarProps> = ({
   onZoomIn,
   onSetRating,
   onFindSimilar,
+  onOpenInFolders,
   onToggleRegionMode,
   onAskAssistant,
   onToggleMlMenu,
@@ -304,6 +307,18 @@ export const LightboxTopBar: React.FC<LightboxTopBarProps> = ({
           title="Search Similar by Region / Object"
         >
           <Focus className="h-4 w-4" />
+        </button>
+      )}
+
+      {/* Open Containing Folder */}
+      {photo.libraryId && (
+        <button
+          type="button"
+          onClick={onOpenInFolders}
+          className="hidden sm:flex h-9 w-9 rounded-full items-center justify-center text-content-secondary hover:text-accent hover:bg-accent-subtle transition-colors cursor-pointer"
+          title="Open in Folders"
+        >
+          <FolderOpen className="h-4 w-4" />
         </button>
       )}
 
