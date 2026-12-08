@@ -5,7 +5,9 @@ import {
   MlSearchByRegionRequest,
   MlTriggerIndexResponse,
 } from "@repo/contracts";
+import { CONFIG } from "../../../common/config/index.js";
 import type { MlEnqueueItem } from "../helper/ml-target.helper.js";
+import type { MlContinueWaveJobData } from "../workers/ml.worker.js";
 import { MlBatchProcessorService } from "./ml-batch-processor.service.js";
 import { MlOfflineError } from "./ml-client.service.js";
 import { MlQueueService } from "./ml-queue.service.js";
@@ -29,9 +31,15 @@ export class MlService {
 
   public static enqueueSpacePending(
     spaceId: string,
-    limit = 5000
+    limit = CONFIG.ML_INDEX_WAVE_SIZE
   ): Promise<MlTriggerIndexResponse> {
     return MlQueueService.enqueueSpacePending(spaceId, limit);
+  }
+
+  public static continueSpacePendingWave(
+    data: MlContinueWaveJobData
+  ): Promise<void> {
+    return MlQueueService.continueSpacePendingWave(data);
   }
 
   public static reindexSpace(

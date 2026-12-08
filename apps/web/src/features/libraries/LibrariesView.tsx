@@ -856,6 +856,14 @@ export const LibrariesView: React.FC = () => {
                         toastError(
                           "Enable an ML profile in this Space's settings first",
                         );
+                      } else if (res.skippedOffline) {
+                        toastError(
+                          "ML service is offline — start the ML service first",
+                        );
+                      } else if (res.alreadyRunning) {
+                        toastInfo(
+                          "ML indexing is already running for this Space",
+                        );
                       } else if (
                         res.queuedCount === 0 &&
                         res.facesQueuedCount === 0 &&
@@ -865,6 +873,10 @@ export const LibrariesView: React.FC = () => {
                       ) {
                         toastSuccess(
                           "All active media in this Space are already indexed",
+                        );
+                      } else if (res.hasMore) {
+                        toastSuccess(
+                          `Queued first wave (${formatMlQueueToast(res)}); remaining pending items will continue automatically`,
                         );
                       } else {
                         toastSuccess(`Queued ${formatMlQueueToast(res)} items`);
@@ -1184,11 +1196,21 @@ export const LibrariesView: React.FC = () => {
                     toastError(
                       "Enable at least one ML module in Space settings first",
                     );
+                  } else if (res.skippedOffline) {
+                    toastError(
+                      "ML service is offline — start the ML service first",
+                    );
+                  } else if (res.alreadyRunning) {
+                    toastInfo(
+                      "ML indexing is already starting for this Space",
+                    );
                   } else {
                     const summary = formatMlQueueToast(res);
                     toastSuccess(
                       summary
-                        ? `Re-indexing queued: ${summary}`
+                        ? res.hasMore
+                          ? `Re-indexing started (${summary}); remaining waves will continue automatically`
+                          : `Re-indexing queued: ${summary}`
                         : "ML status reset; no active items to queue",
                     );
                   }
