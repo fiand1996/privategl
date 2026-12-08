@@ -60,6 +60,7 @@ class SpaceNotifier extends Notifier<SpaceState> {
     state = state.copyWith(loading: true);
     try {
       final list = await api.listSpaces();
+      if (!ref.mounted) return;
       final storedId = api.activeSpaceId;
       SpaceRecord? active;
       if (storedId != null) {
@@ -74,9 +75,11 @@ class SpaceNotifier extends Notifier<SpaceState> {
       if (active != null) {
         api.setActiveSpaceId(active.id);
         await storage.saveActiveSpaceId(active.id);
+        if (!ref.mounted) return;
       }
       state = SpaceState(spaces: list, activeSpace: active, loading: false);
     } catch (_) {
+      if (!ref.mounted) return;
       state = state.copyWith(loading: false);
     }
   }

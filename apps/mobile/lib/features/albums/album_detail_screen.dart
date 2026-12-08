@@ -80,6 +80,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (_timelineKey.currentState?.selectionMode == true) {
+          _timelineKey.currentState?.clearSelection();
+          return;
+        }
         Navigator.of(context).pop(_mutated);
       },
       child: Scaffold(

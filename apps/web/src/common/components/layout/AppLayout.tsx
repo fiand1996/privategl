@@ -26,6 +26,7 @@ import { useSpace } from "../../../context/SpaceContext";
 import { GlobalSearchBar } from "../../../features/search/components/GlobalSearchBar";
 import { useSSE } from "../../hooks/useSSE";
 import { useScrollRestoration } from "../../hooks/useScrollRestoration";
+import { markRestorationCachesDirty } from "../../hooks/useViewRestoration";
 import { api } from "../../lib/api-client";
 import { AppLogo } from "../app/Logo";
 import {
@@ -205,9 +206,20 @@ export const AppLayout: React.FC = () => {
       [SseEventType.SCAN_COMPLETED]: (data: unknown) => {
         const scan = data as ScanProgressEventData;
         if (scan.spaceId && activeSpaceId && scan.spaceId !== activeSpaceId) return;
+        markRestorationCachesDirty(scan.spaceId ?? activeSpaceId);
         setActiveScan({ ...scan, isFinished: true });
         void loadLibraryStats();
         setTimeout(() => setActiveScan(null), 4000);
+      },
+      [SseEventType.MEDIA_UPDATED]: (data: unknown) => {
+        const evt = data as { spaceId?: string };
+        if (evt?.spaceId && activeSpaceId && evt.spaceId !== activeSpaceId) return;
+        markRestorationCachesDirty(evt?.spaceId ?? activeSpaceId);
+      },
+      [SseEventType.MEDIA_DELETED]: (data: unknown) => {
+        const evt = data as { spaceId?: string };
+        if (evt?.spaceId && activeSpaceId && evt.spaceId !== activeSpaceId) return;
+        markRestorationCachesDirty(evt?.spaceId ?? activeSpaceId);
       },
       [SseEventType.SCAN_FAILED]: (data: unknown) => {
         const scan = data as ScanProgressEventData;

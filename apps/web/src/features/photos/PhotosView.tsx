@@ -34,6 +34,12 @@ import {
 } from "./components/MediaDateGroupHeader";
 import { useToast } from "../../common/context/ToastContext";
 import { executeMlReindex } from "./utils/ml-reindex";
+import {
+  BoundedLruMap,
+  registerRestorationClearListener,
+  registerRestorationDirtyListener,
+  restoreScrollElementResilient,
+} from "../../common/hooks/useViewRestoration";
 import { useMediaSseSync } from "./hooks/useMediaSseSync";
 import { api, getStoredSpaceId } from "../../common/lib/api-client";
 import { useSpace } from "../../context/SpaceContext";
@@ -56,7 +62,7 @@ import {
   triggerSelectedZipDownload,
 } from "./components/MediaSelectionBar";
 
-// Memory cache to keep timeline groups, active filters & scroll position across route navigation
+// Bounded memory cache to keep timeline groups, active filters & scroll position across route navigation
 interface TimelineCache {
   spaceId: string | null;
   favoriteOnly: boolean;
@@ -68,8 +74,19 @@ interface TimelineCache {
   hasMore: boolean;
   totalItems: number;
   scrollY: number;
+  dirty?: boolean;
 }
-let timelineCache: TimelineCache | null = null;
+const timelineCacheMap = new BoundedLruMap<TimelineCache>(6);
+
+registerRestorationClearListener(() => {
+  timelineCacheMap.clear();
+});
+
+registerRestorationDirtyListener((spaceId) => {
+  timelineCacheMap.updateAll((entry) =>
+    !spaceId || entry.spaceId === spaceId ? { ...entry, dirty: true } : entry,
+  );
+});
 
 export const PhotosView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -85,46 +102,63 @@ export const PhotosView: React.FC = () => {
 
   // Filters
   const searchFilter = searchParams.get("search") || "";
+  const cacheKey = `${currentSpaceId ?? "default"}:${searchFilter}`;
+  const cachedTimeline = timelineCacheMap.get(cacheKey);
+  const isPop = navType === "POP";
 
-  // Initialize with cached state only if returning via Back/Forward within the same Space & search
-  const canHydrateFromCache =
-    navType === "POP" &&
-    timelineCache !== null &&
-    timelineCache.spaceId === currentSpaceId &&
-    timelineCache.searchFilter === searchFilter &&
-    timelineCache.groups.length > 0;
+  // Hydrate immediately on Back/Forward (restoring filters + scroll) or on tab revisit with default filters
+  const canHydrateFromCache = Boolean(
+    cachedTimeline &&
+      cachedTimeline.groups.length > 0 &&
+      (isPop ||
+        (!cachedTimeline.favoriteOnly &&
+          !cachedTimeline.videoOnly &&
+          cachedTimeline.minRating === null)),
+  );
 
   const [favoriteOnly, setFavoriteOnly] = useState(() =>
-    canHydrateFromCache && timelineCache ? timelineCache.favoriteOnly : false,
+    isPop && canHydrateFromCache && cachedTimeline
+      ? cachedTimeline.favoriteOnly
+      : false,
   );
   const [videoOnly, setVideoOnly] = useState(() =>
-    canHydrateFromCache && timelineCache ? timelineCache.videoOnly : false,
+    isPop && canHydrateFromCache && cachedTimeline
+      ? cachedTimeline.videoOnly
+      : false,
   );
   const [minRating, setMinRating] = useState<number | null>(() =>
-    canHydrateFromCache && timelineCache ? timelineCache.minRating : null,
+    isPop && canHydrateFromCache && cachedTimeline
+      ? cachedTimeline.minRating
+      : null,
   );
 
   const currentFilterKey = `${currentSpaceId ?? ""}:${favoriteOnly}:${videoOnly}:${minRating ?? ""}:${searchFilter}`;
   const hydratedFilterKeyRef = useRef<string | null>(
     canHydrateFromCache ? currentFilterKey : null,
   );
+  const needsDirtyRevalidateRef = useRef(
+    Boolean(canHydrateFromCache && cachedTimeline?.dirty),
+  );
+  const restoredScrollYRef = useRef<number>(
+    isPop && canHydrateFromCache && cachedTimeline ? cachedTimeline.scrollY : 0,
+  );
 
   const [groups, setGroups] = useState<MediaTimelineGroup[]>(() => {
-    return canHydrateFromCache && timelineCache ? timelineCache.groups : [];
+    return canHydrateFromCache && cachedTimeline ? cachedTimeline.groups : [];
   });
   const groupsRef = useRef<MediaTimelineGroup[]>(groups);
   groupsRef.current = groups;
   const [totalItems, setTotalItems] = useState(() => {
-    return canHydrateFromCache && timelineCache ? timelineCache.totalItems : 0;
+    return canHydrateFromCache && cachedTimeline ? cachedTimeline.totalItems : 0;
   });
   const [loading, setLoading] = useState(() => {
     return !canHydrateFromCache;
   });
   const [nextCursor, setNextCursor] = useState<string | null>(() => {
-    return canHydrateFromCache && timelineCache ? timelineCache.nextCursor : null;
+    return canHydrateFromCache && cachedTimeline ? cachedTimeline.nextCursor : null;
   });
   const [hasMore, setHasMore] = useState(() => {
-    return canHydrateFromCache && timelineCache ? timelineCache.hasMore : false;
+    return canHydrateFromCache && cachedTimeline ? cachedTimeline.hasMore : false;
   });
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -190,7 +224,8 @@ export const PhotosView: React.FC = () => {
           setTotalItems(res.totalItems);
         }
 
-        timelineCache = {
+        const prevCached = timelineCacheMap.peek(cacheKey);
+        timelineCacheMap.set(cacheKey, {
           spaceId: currentSpaceId,
           favoriteOnly,
           videoOnly,
@@ -202,11 +237,12 @@ export const PhotosView: React.FC = () => {
           totalItems:
             !cursor || res.totalItems >= 0
               ? res.totalItems
-              : (timelineCache?.totalItems ?? 0),
-          scrollY: containerRef.current?.scrollTop ?? timelineCache?.scrollY ?? 0,
-        };
+              : (prevCached?.totalItems ?? 0),
+          scrollY: containerRef.current?.scrollTop ?? prevCached?.scrollY ?? 0,
+          dirty: false,
+        });
       } catch {
-        if (requestId === latestRequestIdRef.current) {
+        if (requestId === latestRequestIdRef.current && !silent) {
           toastError("Failed to load photos timeline");
         }
       } finally {
@@ -216,28 +252,26 @@ export const PhotosView: React.FC = () => {
         }
       }
     },
-    [currentSpaceId, searchFilter, favoriteOnly, videoOnly, minRating, toastError],
+    [cacheKey, currentSpaceId, searchFilter, favoriteOnly, videoOnly, minRating, toastError],
   );
 
-  // Restore scroll position after mount if returning via Back button
+  // Restore scroll position resiliently after mount if returning via Back/Forward
   useEffect(() => {
-    if (canHydrateFromCache && timelineCache && containerRef.current) {
-      const savedY = timelineCache.scrollY;
-      if (savedY > 0) {
-        const rafId = requestAnimationFrame(() => {
-          if (containerRef.current) {
-            containerRef.current.scrollTop = savedY;
-          }
-        });
-        return () => cancelAnimationFrame(rafId);
-      }
+    const savedY = restoredScrollYRef.current;
+    if (canHydrateFromCache && savedY > 0 && containerRef.current) {
+      return restoreScrollElementResilient(containerRef.current, savedY);
     }
     return undefined;
   }, [canHydrateFromCache]);
 
-  // Initial load & filter reload (skip only the initial hydrated POP state; always fetch on filter changes)
+  // Initial load & filter reload (skip initial hydrated cache unless dirty or filter changed)
   useEffect(() => {
     if (hydratedFilterKeyRef.current === currentFilterKey) {
+      hydratedFilterKeyRef.current = null;
+      if (needsDirtyRevalidateRef.current) {
+        needsDirtyRevalidateRef.current = false;
+        void loadTimeline(undefined, true);
+      }
       return;
     }
     hydratedFilterKeyRef.current = null;
@@ -379,8 +413,9 @@ export const PhotosView: React.FC = () => {
   // Infinite scroll trigger & position caching
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-    if (timelineCache) {
-      timelineCache.scrollY = scrollTop;
+    const cached = timelineCacheMap.peek(cacheKey);
+    if (cached) {
+      cached.scrollY = scrollTop;
     }
     if (activeDateRafRef.current === null) {
       activeDateRafRef.current = requestAnimationFrame(() => {
@@ -418,19 +453,24 @@ export const PhotosView: React.FC = () => {
     setSelectedIds(new Set());
   };
 
-  const removeIdsFromView = useCallback((ids: string[]) => {
-    const removed = new Set(ids);
-    setGroups((prev) => {
-      const next = removeMediaIdsFromGroups(prev, removed);
-      if (timelineCache) timelineCache.groups = next;
-      return next;
-    });
-    setTotalItems((n) => {
-      const nextCount = Math.max(0, n - ids.length);
-      if (timelineCache) timelineCache.totalItems = nextCount;
-      return nextCount;
-    });
-  }, []);
+  const removeIdsFromView = useCallback(
+    (ids: string[]) => {
+      const removed = new Set(ids);
+      setGroups((prev) => {
+        const next = removeMediaIdsFromGroups(prev, removed);
+        const cached = timelineCacheMap.peek(cacheKey);
+        if (cached) cached.groups = next;
+        return next;
+      });
+      setTotalItems((n) => {
+        const nextCount = Math.max(0, n - ids.length);
+        const cached = timelineCacheMap.peek(cacheKey);
+        if (cached) cached.totalItems = nextCount;
+        return nextCount;
+      });
+    },
+    [cacheKey],
+  );
 
   useMediaSseSync({
     activeSpaceId: currentSpaceId,
@@ -456,7 +496,8 @@ export const PhotosView: React.FC = () => {
       if (matchingItems.length > 0) {
         setGroups((prev) => {
           const next = replaceMediaItemsInGroups(prev, matchingItems);
-          if (timelineCache) timelineCache.groups = next;
+          const cached = timelineCacheMap.peek(cacheKey);
+          if (cached) cached.groups = next;
           return next;
         });
       }
@@ -533,7 +574,8 @@ export const PhotosView: React.FC = () => {
                   ),
           }))
           .filter((g) => g.items.length > 0);
-        if (timelineCache) timelineCache.groups = next;
+        const cached = timelineCacheMap.peek(cacheKey);
+        if (cached) cached.groups = next;
         return next;
       });
       toastSuccess(
@@ -566,7 +608,8 @@ export const PhotosView: React.FC = () => {
                 : g.items.map((i) => (idSet.has(i.id) ? { ...i, rating } : i)),
           }))
           .filter((g) => g.items.length > 0);
-        if (timelineCache) timelineCache.groups = next;
+        const cached = timelineCacheMap.peek(cacheKey);
+        if (cached) cached.groups = next;
         return next;
       });
       toastSuccess(
@@ -939,7 +982,8 @@ export const PhotosView: React.FC = () => {
                 ...g,
                 items: g.items.map((i) => (i.id === updated.id ? updated : i)),
               }));
-              if (timelineCache) timelineCache.groups = next;
+              const cached = timelineCacheMap.peek(cacheKey);
+        if (cached) cached.groups = next;
               return next;
             });
             setLightboxPhoto(updated);
@@ -960,7 +1004,8 @@ export const PhotosView: React.FC = () => {
                 if (g.items.some((i) => i.id === created.id)) return g;
                 return { ...g, items: [created, ...g.items] };
               });
-              if (timelineCache) timelineCache.groups = next;
+              const cached = timelineCacheMap.peek(cacheKey);
+        if (cached) cached.groups = next;
               return next;
             });
             setTotalItems((n) => n + 1);

@@ -19,8 +19,13 @@ import { EmptyState } from "../../common/components/ui/EmptyState";
 import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useToast } from "../../common/context/ToastContext";
 import { usePageTitle } from "../../common/hooks/usePageTitle";
-import { useViewRestoration } from "../../common/hooks/useViewRestoration";
-import { api } from "../../common/lib/api-client";
+import {
+  BoundedLruMap,
+  registerRestorationClearListener,
+  registerRestorationDirtyListener,
+} from "../../common/hooks/useViewRestoration";
+import { api, getStoredSpaceId } from "../../common/lib/api-client";
+import { useMediaSseSync } from "../photos/hooks/useMediaSseSync";
 import { getErrorMessage } from "../../common/lib/errors";
 import { useSpace } from "../../context/SpaceContext";
 import { AddToVirtualAlbumModal } from "../albums/components/AddToVirtualAlbumModal";
@@ -52,10 +57,38 @@ import {
   getInitialFolderViewMode,
 } from "./utils/folderFormatters";
 
+const MAX_FOLDER_CACHE_ENTRIES = 20;
+const folderBrowseCache = new BoundedLruMap<FoldersViewCache>(MAX_FOLDER_CACHE_ENTRIES);
+const folderLibrariesCache = new BoundedLruMap<LibraryRecord[]>(4);
+
+registerRestorationClearListener(() => {
+  folderBrowseCache.clear();
+  folderLibrariesCache.clear();
+});
+
+registerRestorationDirtyListener((spaceId) => {
+  const prefix = `${spaceId || "default"}:`;
+  folderBrowseCache.updateAll((entry) =>
+    !spaceId || entry.queryKey.startsWith(prefix)
+      ? { ...entry, dirty: true }
+      : entry,
+  );
+});
+
+const VALID_FOLDER_SORTS = new Set<string>(Object.values(FolderSortOption));
+
+function parseFolderSortParam(raw: string | null): FolderSortOption {
+  if (raw && VALID_FOLDER_SORTS.has(raw)) {
+    return raw as FolderSortOption;
+  }
+  return FolderSortOption.NAME_ASC;
+}
+
 export const FoldersView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { error: toastError, success: toastSuccess } = useToast();
-  const { activeSpace } = useSpace();
+  const { activeSpace, activeSpaceId } = useSpace();
+  const spaceScope = activeSpaceId || getStoredSpaceId() || "default";
   const isSpaceOwner = !activeSpace || activeSpace.role === SpaceRole.OWNER;
   const canEditMedia =
     !activeSpace ||
@@ -64,46 +97,28 @@ export const FoldersView: React.FC = () => {
 
   const urlLibId = searchParams.get("libraryId") || "";
   const urlPath = searchParams.get("path") || "";
+  const urlSort = parseFolderSortParam(searchParams.get("sort"));
+  const urlQuery = searchParams.get("q") || "";
 
-  const [libraries, setLibraries] = useState<LibraryRecord[]>([]);
+  const [libraries, setLibraries] = useState<LibraryRecord[]>(
+    () => folderLibrariesCache.get(spaceScope) ?? [],
+  );
   const activeLibraryId = urlLibId || libraries[0]?.id || "";
-  const navKey = `${activeLibraryId}:${urlPath}`;
+  const navKey = `${spaceScope}:${activeLibraryId}:${urlPath}`;
 
-  const {
-    state: restoredState,
-    setState: setRestoredState,
-    isRestored,
-  } = useViewRestoration<FoldersViewCache | null>(null);
-
-  const restoredStateRef = useRef(restoredState);
-  restoredStateRef.current = restoredState;
-
-  const canRestoreCurrentNav = Boolean(
-    isRestored &&
-      restoredState &&
-      restoredState.queryKey.startsWith(`${navKey}:`),
-  );
-
-  // File Manager toolbar state (server-backed sort + debounced search)
+  // File Manager toolbar state (URL-derived so Back/Forward history is synchronous)
   const [viewMode, setViewMode] = useState<FolderViewMode>(getInitialFolderViewMode);
-  const [sortOption, setSortOption] = useState<FolderSortOption>(() =>
-    canRestoreCurrentNav && restoredState?.sort
-      ? restoredState.sort
-      : FolderSortOption.NAME_ASC,
-  );
-  const [filterText, setFilterText] = useState(() =>
-    canRestoreCurrentNav && restoredState?.query ? restoredState.query : "",
-  );
-  const [debouncedQuery, setDebouncedQuery] = useState(() =>
-    canRestoreCurrentNav && restoredState?.query ? restoredState.query : "",
-  );
+  const sortOption = urlSort;
+  const debouncedQuery = urlQuery.trim();
+  const [filterText, setFilterText] = useState(urlQuery);
 
   const currentQueryKey = `${navKey}:${sortOption}:${debouncedQuery}`;
-  const hasMatchingCache =
-    isRestored && restoredState?.queryKey === currentQueryKey;
+  const initialCached = activeLibraryId
+    ? folderBrowseCache.get(currentQueryKey)
+    : undefined;
 
   const [browseData, setBrowseData] = useState<FolderBrowseResponse | null>(
-    () => (hasMatchingCache && restoredState ? restoredState.data : null),
+    () => initialCached?.data ?? null,
   );
   const browseDataRef = useRef<FolderBrowseResponse | null>(browseData);
   browseDataRef.current = browseData;
@@ -113,8 +128,10 @@ export const FoldersView: React.FC = () => {
       : null,
   );
 
-  const [loadingLibs, setLoadingLibs] = useState(true);
-  const [loadingBrowse, setLoadingBrowse] = useState(!hasMatchingCache);
+  const [loadingLibs, setLoadingLibs] = useState(
+    () => (folderLibrariesCache.peek(spaceScope)?.length ?? 0) === 0,
+  );
+  const [loadingBrowse, setLoadingBrowse] = useState(() => !initialCached);
   const [loadingMoreMedia, setLoadingMoreMedia] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
@@ -165,18 +182,28 @@ export const FoldersView: React.FC = () => {
     }
   };
 
-  // Load libraries once
+  // Load libraries once per space (hydrate immediately from cache when returning)
   useEffect(() => {
     let mounted = true;
+    const cachedLibs = folderLibrariesCache.get(spaceScope);
+    if (cachedLibs && cachedLibs.length > 0) {
+      setLibraries(cachedLibs);
+      setLoadingLibs(false);
+    } else {
+      setLoadingLibs(true);
+    }
+
     api.libraries
       .list()
       .then((libs) => {
-        if (mounted) {
-          setLibraries(libs);
-        }
+        if (!mounted) return;
+        folderLibrariesCache.set(spaceScope, libs);
+        setLibraries(libs);
       })
       .catch(() => {
-        if (mounted) toastError("Failed to load libraries");
+        if (mounted && !cachedLibs?.length) {
+          toastError("Failed to load libraries");
+        }
       })
       .finally(() => {
         if (mounted) setLoadingLibs(false);
@@ -184,19 +211,49 @@ export const FoldersView: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [toastError]);
+  }, [spaceScope, toastError]);
+
+  const lastSyncedQueryUrlRef = useRef(`${navKey}::${urlQuery}`);
+
+  // Keep input text synced when navigating via links or browser Back/Forward
+  useEffect(() => {
+    const key = `${navKey}::${urlQuery}`;
+    if (key === lastSyncedQueryUrlRef.current) return;
+    lastSyncedQueryUrlRef.current = key;
+    setFilterText(urlQuery);
+  }, [navKey, urlQuery]);
+
+  const updateToolbarUrlParams = useCallback(
+    (nextSort: FolderSortOption, nextQuery: string) => {
+      const nextParams: Record<string, string> = {};
+      if (activeLibraryId) nextParams.libraryId = activeLibraryId;
+      if (urlPath) nextParams.path = urlPath;
+      if (nextSort !== FolderSortOption.NAME_ASC) nextParams.sort = nextSort;
+      const trimmedQ = nextQuery.trim();
+      if (trimmedQ) nextParams.q = trimmedQ;
+
+      lastSyncedQueryUrlRef.current = `${navKey}::${trimmedQ}`;
+      setSearchParams(nextParams, { replace: true });
+    },
+    [activeLibraryId, navKey, setSearchParams, urlPath],
+  );
 
   useEffect(() => {
     const trimmed = filterText.trim();
+    if (trimmed === debouncedQuery) return;
     if (!trimmed) {
-      setDebouncedQuery("");
+      updateToolbarUrlParams(sortOption, "");
       return;
     }
     const timer = window.setTimeout(() => {
-      setDebouncedQuery(trimmed);
+      updateToolbarUrlParams(sortOption, trimmed);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [filterText]);
+  }, [debouncedQuery, filterText, sortOption, updateToolbarUrlParams]);
+
+  const handleSortChange = (nextSort: FolderSortOption) => {
+    updateToolbarUrlParams(nextSort, filterText);
+  };
 
   const loadFolder = useCallback(
     async (
@@ -230,15 +287,16 @@ export const FoldersView: React.FC = () => {
         });
         if (seq !== requestSeqRef.current) return;
 
-        const queryKey = `${libId}:${path}:${activeSort}:${activeQ}`;
+        const queryKey = `${spaceScope}:${libId}:${path}:${activeSort}:${activeQ}`;
         if (cursor) {
           setBrowseData((prev) => {
             if (!prev) {
-              setRestoredState({
+              folderBrowseCache.set(queryKey, {
                 queryKey,
                 sort: activeSort,
                 query: activeQ,
                 data: res,
+                dirty: false,
               });
               return res;
             }
@@ -251,28 +309,30 @@ export const FoldersView: React.FC = () => {
               nextCursor: res.nextCursor,
               hasMore: res.hasMore,
             };
-            setRestoredState({
+            folderBrowseCache.set(queryKey, {
               queryKey,
               sort: activeSort,
               query: activeQ,
               data: updated,
+              dirty: false,
             });
             return updated;
           });
         } else {
           setBrowseData(res);
-          setRestoredState({
+          folderBrowseCache.set(queryKey, {
             queryKey,
             sort: activeSort,
             query: activeQ,
             data: res,
+            dirty: false,
           });
         }
       } catch {
         if (seq !== requestSeqRef.current) return;
         if (cursor) {
           setLoadMoreError(true);
-        } else {
+        } else if (!options?.silent) {
           toastError("Failed to browse directory");
         }
       } finally {
@@ -282,13 +342,10 @@ export const FoldersView: React.FC = () => {
         }
       }
     },
-    [setRestoredState, toastError],
+    [spaceScope, toastError],
   );
 
-  // Sync browseData when activeLibraryId, urlPath, sortOption, or debouncedQuery changes
-  const fetchedKeyRef = useRef<string | null>(
-    hasMatchingCache ? currentQueryKey : null,
-  );
+  // Hydrate instantly from bounded LRU cache or fetch if missing/dirty
   const prevNavKeyRef = useRef(navKey);
 
   useEffect(() => {
@@ -299,27 +356,27 @@ export const FoldersView: React.FC = () => {
       prevNavKeyRef.current = navKey;
       setSelectedIds(new Set());
       lastSelectedIdRef.current = null;
-      setFilterText("");
-      setDebouncedQuery("");
-      setBrowseData(null);
       setLightboxPhoto(null);
       setLoadMoreError(false);
-      if (debouncedQuery) {
-        return;
-      }
     }
 
-    const cached = restoredStateRef.current;
-    if (
-      cached?.queryKey === currentQueryKey &&
-      fetchedKeyRef.current === currentQueryKey
-    ) {
+    const cached = folderBrowseCache.get(currentQueryKey);
+    if (cached) {
       setBrowseData(cached.data);
       setLoadingBrowse(false);
+      if (cached.dirty) {
+        void loadFolder(activeLibraryId, urlPath, {
+          silent: true,
+          sort: sortOption,
+          q: debouncedQuery,
+        });
+      }
       return;
     }
 
-    fetchedKeyRef.current = currentQueryKey;
+    if (navChanged) {
+      setBrowseData(null);
+    }
     void loadFolder(activeLibraryId, urlPath, {
       silent: !navChanged && Boolean(browseDataRef.current),
       sort: sortOption,
@@ -466,9 +523,24 @@ export const FoldersView: React.FC = () => {
     }
   };
 
-  // Mutate local browseData cleanly & keep cache synced
+  // Mutate local browseData cleanly & sync across all LRU cached folder snapshots
   const updateBrowseMedia = useCallback(
     (updater: (media: MediaItemRecord[]) => MediaItemRecord[]) => {
+      folderBrowseCache.updateAll((entry) => {
+        if (!entry.queryKey.startsWith(`${spaceScope}:`)) return entry;
+        const nextMedia = updater(entry.data.media);
+        if (nextMedia === entry.data.media) return entry;
+        const delta = nextMedia.length - entry.data.media.length;
+        return {
+          ...entry,
+          data: {
+            ...entry.data,
+            media: nextMedia,
+            totalMedia: Math.max(0, entry.data.totalMedia + delta),
+          },
+        };
+      });
+
       setBrowseData((prev) => {
         if (!prev) return prev;
         const nextMedia = updater(prev.media);
@@ -478,11 +550,17 @@ export const FoldersView: React.FC = () => {
           media: nextMedia,
           totalMedia: Math.max(0, prev.totalMedia + delta),
         };
-        setRestoredState({ queryKey: currentQueryKey, data: updated });
+        folderBrowseCache.set(currentQueryKey, {
+          queryKey: currentQueryKey,
+          sort: sortOption,
+          query: debouncedQuery,
+          data: updated,
+          dirty: false,
+        });
         return updated;
       });
     },
-    [currentQueryKey, setRestoredState],
+    [currentQueryKey, debouncedQuery, sortOption, spaceScope],
   );
 
   const removeMediaIds = useCallback(
@@ -497,6 +575,34 @@ export const FoldersView: React.FC = () => {
     },
     [updateBrowseMedia],
   );
+
+  useMediaSseSync({
+    activeSpaceId,
+    items: browseData?.media ?? [],
+    viewMode: "library",
+    listenScanEvents: true,
+    onPatchItems: (updatedItems) => {
+      const byId = new Map(updatedItems.map((item) => [item.id, item]));
+      updateBrowseMedia((media) =>
+        media.map((m) => byId.get(m.id) ?? m),
+      );
+    },
+    onRemoveIds: (ids) => removeMediaIds(Array.from(ids)),
+    onReload: () => {
+      folderBrowseCache.updateAll((entry) =>
+        entry.queryKey.startsWith(`${spaceScope}:`)
+          ? { ...entry, dirty: true }
+          : entry,
+      );
+      if (activeLibraryId) {
+        void loadFolder(activeLibraryId, urlPath, {
+          silent: true,
+          sort: sortOption,
+          q: debouncedQuery,
+        });
+      }
+    },
+  });
 
   // Single-item actions
   const handleToggleFavorite = async (
@@ -595,7 +701,13 @@ export const FoldersView: React.FC = () => {
           folders: nextFolders,
           totalFolders: Math.max(0, nextFolders.length),
         };
-        setRestoredState({ queryKey: currentQueryKey, data: updated });
+        folderBrowseCache.set(currentQueryKey, {
+          queryKey: currentQueryKey,
+          sort: sortOption,
+          query: debouncedQuery,
+          data: updated,
+          dirty: false,
+        });
         return updated;
       });
       setDeleteFolderTarget(null);
@@ -666,7 +778,13 @@ export const FoldersView: React.FC = () => {
           folders: nextFolders,
           totalFolders: nextFolders.length,
         };
-        setRestoredState({ queryKey: currentQueryKey, data: updated });
+        folderBrowseCache.set(currentQueryKey, {
+          queryKey: currentQueryKey,
+          sort: sortOption,
+          query: debouncedQuery,
+          data: updated,
+          dirty: false,
+        });
         return updated;
       });
       setMkdirOpen(false);
@@ -686,7 +804,7 @@ export const FoldersView: React.FC = () => {
 
       const targetLibId = activeLibraryId;
       const targetSubPath = urlPath;
-      const targetKey = `${targetLibId}:${targetSubPath}`;
+      const targetKey = `${spaceScope}:${targetLibId}:${targetSubPath}`;
 
       const entries = fileArray.map((file, idx) => ({
         id: `${Date.now()}-${idx}-${file.name}`,
@@ -756,13 +874,18 @@ export const FoldersView: React.FC = () => {
             sort: sortOption,
             q: debouncedQuery,
           });
+        } else {
+          const prefix = `${targetKey}:`;
+          folderBrowseCache.updateAll((entry) =>
+            entry.queryKey.startsWith(prefix) ? { ...entry, dirty: true } : entry,
+          );
         }
       }
       if (failCount > 0) {
         toastError(`${failCount} file(s) failed to upload`);
       }
     },
-    [activeLibraryId, urlPath, navKey, sortOption, debouncedQuery, loadFolder, toastSuccess, toastError],
+    [activeLibraryId, spaceScope, urlPath, navKey, sortOption, debouncedQuery, loadFolder, toastSuccess, toastError],
   );
 
   if (loadingLibs) {
@@ -862,7 +985,7 @@ export const FoldersView: React.FC = () => {
         }}
         onTriggerUpload={() => fileInputRef.current?.click()}
         onFilterTextChange={setFilterText}
-        onSortChange={setSortOption}
+        onSortChange={handleSortChange}
         onChangeViewMode={handleChangeViewMode}
       />
 

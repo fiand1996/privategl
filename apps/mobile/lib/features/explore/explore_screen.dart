@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/explore_models.dart';
+import '../../core/models/sse_models.dart';
+import '../../core/network/sse_service.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../collections/media_collection_screen.dart';
@@ -32,10 +36,37 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   String? _lastSpaceId;
   bool _initialLoadDispatched = false;
   int _loadSeq = 0;
+  StreamSubscription<SseEvent>? _sseSub;
+  Timer? _sseReloadTimer;
+  bool _pendingIncludeMoments = false;
 
   @override
   void initState() {
     super.initState();
+    _sseSub = ref.read(sseProvider.notifier).events.listen((evt) {
+      if (!mounted) return;
+      final activeSpaceId = ref.read(spaceProvider).activeSpace?.id;
+      if (evt.spaceId != null &&
+          activeSpaceId != null &&
+          evt.spaceId != activeSpaceId) {
+        return;
+      }
+      final includeMoments = evt.event == SseEventType.mediaUpdated ||
+          evt.event == SseEventType.mediaDeleted ||
+          evt.event == SseEventType.scanCompleted;
+      final tagOrPeopleOnly = evt.event == SseEventType.tagUpdated ||
+          evt.event == SseEventType.peopleUpdated ||
+          evt.event == SseEventType.mlUpdated;
+      if (!includeMoments && !tagOrPeopleOnly) return;
+      if (includeMoments) _pendingIncludeMoments = true;
+      _sseReloadTimer?.cancel();
+      _sseReloadTimer = Timer(const Duration(milliseconds: 500), () {
+        if (!mounted) return;
+        final withMoments = _pendingIncludeMoments;
+        _pendingIncludeMoments = false;
+        _load(silent: true, includeMoments: withMoments);
+      });
+    });
     final spaceState = ref.read(spaceProvider);
     final initialSpaceId = spaceState.activeSpace?.id;
     if (initialSpaceId != null) {
@@ -48,7 +79,14 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     }
   }
 
-  Future<void> _load({bool silent = false}) async {
+  @override
+  void dispose() {
+    _sseSub?.cancel();
+    _sseReloadTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false, bool includeMoments = true}) async {
     final seq = ++_loadSeq;
     if (!silent || _summary == null) {
       setState(() {
@@ -60,16 +98,20 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       final api = ref.read(apiClientProvider);
       await api.ensureFreshSession();
       final summaryFuture = api.getExploreSummary();
-      final momentsFuture = api.listMoments().then<MomentsListResponse?>(
-        (v) => v,
-        onError: (_) => null,
-      );
+      final momentsFuture = includeMoments
+          ? api.listMoments().then<MomentsListResponse?>(
+              (v) => v,
+              onError: (_) => null,
+            )
+          : Future<MomentsListResponse?>.value(null);
       final summary = await summaryFuture;
       final momentsRes = await momentsFuture;
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _summary = summary;
-        _moments = momentsRes?.moments ?? const [];
+        if (momentsRes != null) {
+          _moments = momentsRes.moments;
+        }
         _loading = false;
         _error = null;
       });

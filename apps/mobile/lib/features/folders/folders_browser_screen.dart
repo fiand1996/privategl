@@ -16,6 +16,7 @@ import '../../core/theme/app_tokens.dart';
 import '../lightbox/lightbox_screen.dart';
 import '../spaces/space_provider.dart';
 import '../timeline/timeline_provider.dart';
+import 'folder_cache_provider.dart';
 import 'widgets/folder_explorer_items.dart';
 
 class FoldersBrowserScreen extends ConsumerStatefulWidget {
@@ -32,12 +33,15 @@ class FoldersBrowserScreen extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<FoldersBrowserScreen> createState() =>
-      _FoldersBrowserScreenState();
+      FoldersBrowserScreenState();
 }
 
-class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
+class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
+  final _gridScrollCtrl = ScrollController();
+  final _listScrollCtrl = ScrollController();
+  final List<({String libraryId, String path})> _pathHistory = [];
   Timer? _searchDebounce;
   bool _searchExpanded = false;
 
@@ -67,6 +71,8 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   @override
   void initState() {
     super.initState();
+    _gridScrollCtrl.addListener(_onScrollChanged);
+    _listScrollCtrl.addListener(_onScrollChanged);
     _sseSub = ref.read(sseProvider.notifier).events.listen((evt) {
       if (!mounted) return;
       final activeSpaceId = ref.read(spaceProvider).activeSpace?.id;
@@ -102,12 +108,90 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
 
   @override
   void dispose() {
+    _saveCurrentScrollOffset();
     _sseSub?.cancel();
     _sseReloadTimer?.cancel();
     _searchDebounce?.cancel();
+    _gridScrollCtrl.removeListener(_onScrollChanged);
+    _listScrollCtrl.removeListener(_onScrollChanged);
+    _gridScrollCtrl.dispose();
+    _listScrollCtrl.dispose();
     _searchFocus.dispose();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  ScrollController get _activeScrollCtrl =>
+      _gridView ? _gridScrollCtrl : _listScrollCtrl;
+
+  String _cacheKeyFor({
+    String? libraryId,
+    String? path,
+    FolderSortOption? sort,
+    String? search,
+  }) {
+    final spaceId = ref.read(spaceProvider).activeSpace?.id ?? 'default';
+    return FolderCacheNotifier.buildKey(
+      spaceId: spaceId,
+      libraryId: libraryId ?? _selectedLibraryId ?? '',
+      path: path ?? _currentPath,
+      sort: sort ?? _sortOption,
+      search: search ?? _searchCtrl.text,
+    );
+  }
+
+  void _onScrollChanged() {
+    final ctrl = _activeScrollCtrl;
+    if (!ctrl.hasClients || _selectedLibraryId == null) return;
+    ref
+        .read(folderCacheProvider.notifier)
+        .saveScrollOffset(_cacheKeyFor(), ctrl.offset);
+  }
+
+  void _saveCurrentScrollOffset() {
+    final ctrl = _activeScrollCtrl;
+    if (!ctrl.hasClients || _selectedLibraryId == null) return;
+    ref
+        .read(folderCacheProvider.notifier)
+        .saveScrollOffset(_cacheKeyFor(), ctrl.offset);
+  }
+
+  void _restoreScrollOffset(double targetOffset) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctrl = _activeScrollCtrl;
+      if (!ctrl.hasClients) return;
+      final clamped = targetOffset.clamp(0.0, ctrl.position.maxScrollExtent);
+      ctrl.jumpTo(clamped);
+    });
+  }
+
+  /// Handles hardware Back button / swipe-back inside Folders:
+  /// 1) Close open search bar, 2) Exit multi-select, 3) Return to previous
+  /// folder in session history or parent directory.
+  bool handleBackPress() {
+    if (_searchExpanded) {
+      _closeSearch();
+      return true;
+    }
+    if (_selectionMode || _selectedIds.isNotEmpty) {
+      _clearSelection();
+      return true;
+    }
+    if (_pathHistory.isNotEmpty) {
+      final prev = _pathHistory.removeLast();
+      _navigateToPath(
+        prev.path,
+        libraryId: prev.libraryId,
+        recordHistory: false,
+      );
+      return true;
+    }
+    if (_currentPath.isNotEmpty) {
+      _navigateUp(recordHistory: false);
+      return true;
+    }
+    return false;
   }
 
   Future<void> _bootstrap() async {
@@ -129,7 +213,11 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         _currentPath = targetPath;
       });
       if (selected != null) {
-        await _loadFolder(path: targetPath);
+        await _navigateToPath(
+          targetPath,
+          libraryId: selected,
+          recordHistory: false,
+        );
       } else {
         setState(() => _loading = false);
       }
@@ -142,13 +230,82 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
   }
 
+  Future<void> _navigateToPath(
+    String path, {
+    String? libraryId,
+    bool recordHistory = true,
+    bool forceReload = false,
+  }) async {
+    final nextLibId = libraryId ?? _selectedLibraryId;
+    if (nextLibId == null) return;
+
+    _saveCurrentScrollOffset();
+
+    final prevLibId = _selectedLibraryId;
+    final prevPath = _currentPath;
+    final locationChanged = prevLibId != nextLibId || prevPath != path;
+
+    if (recordHistory && locationChanged && prevLibId != null) {
+      _pathHistory.add((libraryId: prevLibId, path: prevPath));
+      if (_pathHistory.length > 40) {
+        _pathHistory.removeAt(0);
+      }
+    }
+
+    if (locationChanged) {
+      _searchDebounce?.cancel();
+      _searchCtrl.clear();
+    }
+
+    final key = _cacheKeyFor(
+      libraryId: nextLibId,
+      path: path,
+      search: locationChanged ? '' : _searchCtrl.text,
+    );
+    final cached = forceReload
+        ? null
+        : ref.read(folderCacheProvider.notifier).get(key);
+
+    if (cached != null) {
+      setState(() {
+        _selectedLibraryId = nextLibId;
+        _currentPath = path;
+        if (locationChanged) _searchExpanded = false;
+        _selectedIds.clear();
+        _selectionMode = false;
+        _breadcrumbs = cached.breadcrumbs;
+        _folders = cached.folders;
+        _media = cached.media;
+        _cursor = cached.nextCursor;
+        _hasMore = cached.hasMore;
+        _loading = false;
+        _loadingMore = false;
+        _error = null;
+      });
+      _restoreScrollOffset(cached.scrollOffset);
+      if (cached.dirty) {
+        await _loadFolder(libraryId: nextLibId, path: path, silent: true);
+      }
+      return;
+    }
+
+    if (prevLibId != nextLibId) {
+      setState(() => _selectedLibraryId = nextLibId);
+    }
+    await _loadFolder(libraryId: nextLibId, path: path);
+    if (locationChanged) {
+      _restoreScrollOffset(0);
+    }
+  }
+
   Future<void> _loadFolder({
+    String? libraryId,
     String? path,
     bool append = false,
     bool silent = false,
   }) async {
-    final libraryId = _selectedLibraryId;
-    if (libraryId == null) return;
+    final targetLibraryId = libraryId ?? _selectedLibraryId;
+    if (targetLibraryId == null) return;
 
     final nextPath = path ?? _currentPath;
     final int seq;
@@ -158,13 +315,15 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
       setState(() => _loadingMore = true);
     } else {
       seq = ++_loadSeq;
-      final pathChanged = nextPath != _currentPath;
+      final pathChanged =
+          nextPath != _currentPath || targetLibraryId != _selectedLibraryId;
       if (pathChanged) {
         _searchDebounce?.cancel();
         _searchCtrl.clear();
       }
       if (!silent || pathChanged) {
         setState(() {
+          _selectedLibraryId = targetLibraryId;
           _currentPath = nextPath;
           if (pathChanged) _searchExpanded = false;
           _selectedIds.clear();
@@ -178,12 +337,13 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     try {
       final api = ref.read(apiClientProvider);
       await api.ensureFreshSession();
+      final queryText = _searchCtrl.text.trim();
       final res = await api.browseFolders(
-            libraryId: libraryId,
+            libraryId: targetLibraryId,
             path: nextPath,
             cursor: append ? _cursor : null,
             sort: _sortOption,
-            search: _searchCtrl.text.trim(),
+            search: queryText,
           );
       if (!mounted || seq != _loadSeq) return;
       setState(() {
@@ -209,6 +369,26 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         _loadingMore = false;
         _error = null;
       });
+      final ctrl = _activeScrollCtrl;
+      final offset = ctrl.hasClients ? ctrl.offset : 0.0;
+      ref.read(folderCacheProvider.notifier).put(
+            _cacheKeyFor(
+              libraryId: targetLibraryId,
+              path: nextPath,
+              search: queryText,
+            ),
+            FolderCacheEntry(
+              libraryId: targetLibraryId,
+              path: nextPath,
+              breadcrumbs: res.breadcrumbs,
+              folders: res.folders,
+              media: _media,
+              nextCursor: res.nextCursor,
+              hasMore: res.hasMore,
+              scrollOffset: append ? offset : 0.0,
+              dirty: false,
+            ),
+          );
     } catch (e) {
       if (!mounted || seq != _loadSeq) return;
       if (silent && (_folders.isNotEmpty || _media.isNotEmpty)) {
@@ -226,12 +406,15 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
   }
 
-  void _navigateUp() {
+  void _navigateUp({bool recordHistory = true}) {
     if (_breadcrumbs.length <= 1) {
-      _loadFolder(path: '');
+      _navigateToPath('', recordHistory: recordHistory);
       return;
     }
-    _loadFolder(path: _breadcrumbs[_breadcrumbs.length - 2].path);
+    _navigateToPath(
+      _breadcrumbs[_breadcrumbs.length - 2].path,
+      recordHistory: recordHistory,
+    );
   }
 
   void _onSearchChanged(String _) {
@@ -297,10 +480,11 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
             name: name,
           );
       if (mounted) {
+        ref.read(folderCacheProvider.notifier).markLibraryDirty(libraryId);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Created folder "$name"')),
         );
-        await _loadFolder();
+        await _loadFolder(silent: true);
       }
     } catch (e) {
       if (mounted) {
@@ -339,10 +523,11 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
           .read(apiClientProvider)
           .deleteFolder(libraryId: libraryId, path: folder.path);
       if (mounted) {
+        ref.read(folderCacheProvider.notifier).markLibraryDirty(libraryId);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Deleted folder "${folder.name}"')),
         );
-        await _loadFolder();
+        await _loadFolder(silent: true);
       }
     } catch (e) {
       if (mounted) {
@@ -367,10 +552,11 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
             files: files,
           );
       if (mounted) {
+        ref.read(folderCacheProvider.notifier).markLibraryDirty(libraryId);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Uploaded ${files.length} file(s)')),
         );
-        await _loadFolder();
+        await _loadFolder(silent: true);
         await ref.read(timelineProvider.notifier).loadInitial(silent: true);
       }
     } catch (e) {
@@ -390,6 +576,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
       setState(() {
         _media = _media.map((e) => e.id == updated.id ? updated : e).toList();
       });
+      ref.read(folderCacheProvider.notifier).patchMedia(updated);
       ref.read(timelineProvider.notifier).patchItem(updated);
     } catch (e) {
       if (mounted) {
@@ -414,6 +601,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
       setState(() {
         _media = _media.where((e) => e.id != item.id).toList();
       });
+      ref.read(folderCacheProvider.notifier).removeMediaIds([item.id]);
       ref.read(timelineProvider.notifier).removeItem(item.id);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -447,7 +635,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
               title: Text('Open "${folder.name}"'),
               onTap: () {
                 Navigator.of(ctx).pop();
-                _loadFolder(path: folder.path);
+                _navigateToPath(folder.path);
               },
             ),
             ListTile(
@@ -598,6 +786,9 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
             .toList();
         _clearSelection();
       });
+      for (final item in _media.where((e) => idSet.contains(e.id))) {
+        ref.read(folderCacheProvider.notifier).patchMedia(item);
+      }
       await ref.read(timelineProvider.notifier).loadInitial(silent: true);
     } catch (e) {
       if (mounted) {
@@ -626,6 +817,9 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
             .toList();
         _clearSelection();
       });
+      for (final item in _media.where((e) => idSet.contains(e.id))) {
+        ref.read(folderCacheProvider.notifier).patchMedia(item);
+      }
       await ref.read(timelineProvider.notifier).loadInitial(silent: true);
     } catch (e) {
       if (mounted) {
@@ -653,6 +847,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         _media = _media.where((e) => !idSet.contains(e.id)).toList();
         _clearSelection();
       });
+      ref.read(folderCacheProvider.notifier).removeMediaIds(ids);
       await ref.read(timelineProvider.notifier).loadInitial(silent: true);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -691,8 +886,9 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         _media = _media.where((e) => !movedSet.contains(e.id)).toList();
         _clearSelection();
       });
+      ref.read(folderCacheProvider.notifier).removeMediaIds(res.movedIds);
       await ref.read(timelineProvider.notifier).loadInitial(silent: true);
-      await _loadFolder();
+      await _loadFolder(silent: true);
     }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -775,6 +971,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
               setState(() {
                 _media = _media.where((e) => e.id != updated.id).toList();
               });
+              ref.read(folderCacheProvider.notifier).removeMediaIds([updated.id]);
               ref.read(timelineProvider.notifier).removeItem(updated.id);
               return;
             }
@@ -782,12 +979,14 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
               _media =
                   _media.map((e) => e.id == updated.id ? updated : e).toList();
             });
+            ref.read(folderCacheProvider.notifier).patchMedia(updated);
             ref.read(timelineProvider.notifier).patchItem(updated);
           },
           onItemRemoved: (id) {
             setState(() {
               _media = _media.where((e) => e.id != id).toList();
             });
+            ref.read(folderCacheProvider.notifier).removeMediaIds([id]);
             ref.read(timelineProvider.notifier).removeItem(id);
           },
         ),
@@ -804,6 +1003,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     if (activeSpace != null && activeSpace.id != _lastSpaceId) {
       _lastSpaceId = activeSpace.id;
       _initialLoadDispatched = true;
+      _pathHistory.clear();
       _libraries = const [];
       _selectedLibraryId = null;
       _currentPath = '';
@@ -846,13 +1046,8 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                   label: Text(lib.name),
                   selected: lib.id == _selectedLibraryId,
                   onSelected: (_) {
-                    _searchDebounce?.cancel();
-                    _searchCtrl.clear();
-                    setState(() {
-                      _selectedLibraryId = lib.id;
-                      _searchExpanded = false;
-                    });
-                    _loadFolder(path: '');
+                    if (lib.id == _selectedLibraryId) return;
+                    _navigateToPath('', libraryId: lib.id);
                   },
                 );
               },
@@ -868,7 +1063,8 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                 IconButton(
                   tooltip: 'Up one folder',
                   icon: const Icon(Icons.arrow_upward, size: 18),
-                  onPressed: _currentPath.isEmpty ? null : _navigateUp,
+                  onPressed:
+                      _currentPath.isEmpty ? null : () => _navigateUp(),
                 ),
                 Expanded(
                   child: SizedBox(
@@ -881,7 +1077,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                           label: const Text('Root'),
                           onPressed: _currentPath.isEmpty
                               ? null
-                              : () => _loadFolder(path: ''),
+                              : () => _navigateToPath(''),
                         ),
                         for (final crumb in _breadcrumbs) ...[
                           Padding(
@@ -896,7 +1092,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                             label: Text(crumb.name),
                             onPressed: crumb.path == _currentPath
                                 ? null
-                                : () => _loadFolder(path: crumb.path),
+                                : () => _navigateToPath(crumb.path),
                           ),
                         ],
                       ],
@@ -1102,6 +1298,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                   )
                                 : _gridView
                                     ? CustomScrollView(
+                                        controller: _gridScrollCtrl,
                                         physics:
                                             const AlwaysScrollableScrollPhysics(),
                                         slivers: [
@@ -1136,9 +1333,8 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                       disabled: isSelecting,
                                                       onTap: isSelecting
                                                           ? null
-                                                          : () => _loadFolder(
-                                                                path:
-                                                                    folder.path,
+                                                          : () => _navigateToPath(
+                                                                folder.path,
                                                               ),
                                                       onLongPress: isSelecting
                                                           ? null
@@ -1203,6 +1399,7 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                         ],
                                       )
                                     : ListView.separated(
+                                        controller: _listScrollCtrl,
                                         physics:
                                             const AlwaysScrollableScrollPhysics(),
                                         padding: EdgeInsets.only(
@@ -1239,8 +1436,8 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                               api: api,
                                               onTap: isSelecting
                                                   ? null
-                                                  : () => _loadFolder(
-                                                        path: folder.path,
+                                                  : () => _navigateToPath(
+                                                        folder.path,
                                                       ),
                                               onLongPress: isSelecting
                                                   ? null
@@ -1363,9 +1560,17 @@ class _FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     );
 
     if (widget.embedded) return bodyContent;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Folders')),
-      body: bodyContent,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (handleBackPress()) return;
+        Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Folders')),
+        body: bodyContent,
+      ),
     );
   }
 }

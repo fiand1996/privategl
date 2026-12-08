@@ -14,7 +14,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useNavigationType } from "react-router-dom";
 import {
   computeVisibleTiles,
   fitBoundsToCenterZoom,
@@ -33,7 +33,11 @@ import { Skeleton } from "../../common/components/ui/Skeleton";
 import { useAppearance } from "../../common/context/AppearanceContext";
 import { useToast } from "../../common/context/ToastContext";
 import { useSSE } from "../../common/hooks/useSSE";
-import { api } from "../../common/lib/api-client";
+import {
+  BoundedLruMap,
+  registerRestorationClearListener,
+} from "../../common/hooks/useViewRestoration";
+import { api, getStoredSpaceId } from "../../common/lib/api-client";
 import { useSpace } from "../../context/SpaceContext";
 import { LightboxModal } from "../photos/LightboxModal";
 import { JustifiedMediaGrid } from "../photos/components/JustifiedMediaGrid";
@@ -50,32 +54,76 @@ function formatClusterCount(count: number): string {
   return String(count);
 }
 
+interface MapViewCache {
+  center: { latitude: number; longitude: number };
+  zoom: number;
+  hasAutoFitted: boolean;
+  clusters: MapClusterItem[];
+  totalGeotagged: number;
+  overallBounds: MapBounds | null;
+  activeCluster: MapClusterItem | null;
+  clusterGroups: MediaTimelineGroup[];
+  clusterTotal: number;
+  clusterCursor: string | null;
+  clusterHasMore: boolean;
+}
+
+const mapViewCache = new BoundedLruMap<MapViewCache>(4);
+
+registerRestorationClearListener(() => {
+  mapViewCache.clear();
+});
+
 export const MapView: React.FC = () => {
   const navigate = useNavigate();
+  const navType = useNavigationType();
   const { settings } = useAppearance();
   const { error: toastError, success: toastSuccess } = useToast();
   const { activeSpace, activeSpaceId } = useSpace();
+  const spaceScope = activeSpaceId || getStoredSpaceId() || "default";
+  const cachedMap = navType === "POP" ? mapViewCache.get(spaceScope) : undefined;
   const isDark = isResolvedDarkTheme(settings.theme);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [viewportSize, setViewportSize] = useState({ width: 1024, height: 680 });
 
-  const [center, setCenter] = useState({ latitude: 0, longitude: 10 });
-  const [zoom, setZoom] = useState(3);
-  const [hasAutoFitted, setHasAutoFitted] = useState(false);
+  const [center, setCenter] = useState(
+    () => cachedMap?.center ?? { latitude: 0, longitude: 10 },
+  );
+  const [zoom, setZoom] = useState(() => cachedMap?.zoom ?? 3);
+  const [hasAutoFitted, setHasAutoFitted] = useState(
+    () => cachedMap?.hasAutoFitted ?? false,
+  );
 
-  const [clusters, setClusters] = useState<MapClusterItem[]>([]);
-  const [totalGeotagged, setTotalGeotagged] = useState(0);
-  const [overallBounds, setOverallBounds] = useState<MapBounds | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [clusters, setClusters] = useState<MapClusterItem[]>(
+    () => cachedMap?.clusters ?? [],
+  );
+  const [totalGeotagged, setTotalGeotagged] = useState(
+    () => cachedMap?.totalGeotagged ?? 0,
+  );
+  const [overallBounds, setOverallBounds] = useState<MapBounds | null>(
+    () => cachedMap?.overallBounds ?? null,
+  );
+  const [loading, setLoading] = useState(() => !cachedMap);
   const [failedTiles, setFailedTiles] = useState<Set<string>>(new Set());
 
   // Cluster Photos Modal state
-  const [activeCluster, setActiveCluster] = useState<MapClusterItem | null>(null);
-  const [clusterGroups, setClusterGroups] = useState<MediaTimelineGroup[]>([]);
-  const [clusterTotal, setClusterTotal] = useState(0);
-  const [clusterCursor, setClusterCursor] = useState<string | null>(null);
-  const [clusterHasMore, setClusterHasMore] = useState(false);
+  const [activeCluster, setActiveCluster] = useState<MapClusterItem | null>(
+    () => cachedMap?.activeCluster ?? null,
+  );
+  const [clusterGroups, setClusterGroups] = useState<MediaTimelineGroup[]>(
+    () => cachedMap?.clusterGroups ?? [],
+  );
+  const [clusterTotal, setClusterTotal] = useState(
+    () => cachedMap?.clusterTotal ?? 0,
+  );
+  const [clusterCursor, setClusterCursor] = useState<string | null>(
+    () => cachedMap?.clusterCursor ?? null,
+  );
+  const [clusterHasMore, setClusterHasMore] = useState(
+    () => cachedMap?.clusterHasMore ?? false,
+  );
+  const skipInitialClusterFetchRef = useRef(Boolean(cachedMap));
   const [clusterLoading, setClusterLoading] = useState(false);
   const [clusterLoadingMore, setClusterLoadingMore] = useState(false);
   const [clusterSelectedIds, setClusterSelectedIds] = useState<Set<string>>(new Set());
@@ -162,8 +210,44 @@ export const MapView: React.FC = () => {
     [hasAutoFitted, toastError, viewportSize.height, viewportSize.width]
   );
 
+  // Persist map viewport & open cluster state into Space-scoped cache
+  useEffect(() => {
+    if (loading) return;
+    mapViewCache.set(spaceScope, {
+      center,
+      zoom,
+      hasAutoFitted,
+      clusters,
+      totalGeotagged,
+      overallBounds,
+      activeCluster,
+      clusterGroups,
+      clusterTotal,
+      clusterCursor,
+      clusterHasMore,
+    });
+  }, [
+    activeCluster,
+    center,
+    clusterCursor,
+    clusterGroups,
+    clusterHasMore,
+    clusterTotal,
+    clusters,
+    hasAutoFitted,
+    loading,
+    overallBounds,
+    spaceScope,
+    totalGeotagged,
+    zoom,
+  ]);
+
   // Initial load & debounced reload on pan/zoom
   useEffect(() => {
+    if (skipInitialClusterFetchRef.current) {
+      skipInitialClusterFetchRef.current = false;
+      return;
+    }
     if (!hasAutoFitted) {
       void fetchClusters(zoom);
       return;

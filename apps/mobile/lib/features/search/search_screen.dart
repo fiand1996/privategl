@@ -17,33 +17,65 @@ import '../../core/utils/timeline_group_utils.dart';
 import '../spaces/space_provider.dart';
 import '../timeline/timeline_provider.dart';
 import 'search_filter_state.dart';
+import 'search_session_provider.dart';
 import 'widgets/search_filter_sheets.dart';
 
-class SearchPage extends StatelessWidget {
+class SearchPage extends StatefulWidget {
   const SearchPage({super.key, this.initialFilters});
 
   final SearchFilterState? initialFilters;
 
   @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  final _screenKey = GlobalKey<SearchScreenState>();
+  bool _selecting = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Search')),
-      body: SearchScreen(initialFilters: initialFilters),
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_selecting) {
+          _screenKey.currentState?.clearSelection();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Search')),
+        body: SearchScreen(
+          key: _screenKey,
+          initialFilters: widget.initialFilters,
+          onSelectionModeChanged: (selecting) {
+            if (mounted && selecting != _selecting) {
+              setState(() => _selecting = selecting);
+            }
+          },
+        ),
+      ),
     );
   }
 }
 
 class SearchScreen extends ConsumerStatefulWidget {
-  const SearchScreen({super.key, this.initialFilters});
+  const SearchScreen({
+    super.key,
+    this.initialFilters,
+    this.onSelectionModeChanged,
+  });
 
   final SearchFilterState? initialFilters;
+  final ValueChanged<bool>? onSelectionModeChanged;
 
   @override
-  ConsumerState<SearchScreen> createState() => _SearchScreenState();
+  ConsumerState<SearchScreen> createState() => SearchScreenState();
 }
 
-class _SearchScreenState extends ConsumerState<SearchScreen> {
+class SearchScreenState extends ConsumerState<SearchScreen> {
   final _queryCtrl = TextEditingController();
+  final _resultsScrollCtrl = ScrollController();
   Timer? _debounce;
   int _requestSeq = 0;
 
@@ -51,6 +83,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   String? _lastSpaceId;
   bool _initialLoadDispatched = false;
   int _metaSeq = 0;
+
+  bool get _persistSession => widget.initialFilters == null;
 
   // Metadata for discovery & cascading filters
   ExploreSummaryResponse? _summary;
@@ -78,10 +112,40 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _filters = widget.initialFilters ?? const SearchFilterState();
-    _queryCtrl.text = _filters.query;
+    _resultsScrollCtrl.addListener(_onResultsScroll);
     final spaceState = ref.read(spaceProvider);
     final initialSpaceId = spaceState.activeSpace?.id;
+    final session = _persistSession ? ref.read(searchSessionProvider) : null;
+    final canRestoreSession = session != null && session.spaceId == initialSpaceId;
+
+    if (canRestoreSession) {
+      _filters = session.filters;
+      _groups = session.groups;
+      _totalItems = session.totalItems;
+      _cursor = session.nextCursor;
+      _hasMore = session.hasMore;
+      if (session.hasMetadata) {
+        _summary = session.summary;
+        _people = session.people;
+        _gearOptions = session.gearOptions;
+        _locationOptions = session.locationOptions;
+        _mlStatus = session.mlStatus;
+      }
+      if (session.scrollOffset > 0 && _groups.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_resultsScrollCtrl.hasClients) return;
+          final target = session.scrollOffset.clamp(
+            0.0,
+            _resultsScrollCtrl.position.maxScrollExtent,
+          );
+          _resultsScrollCtrl.jumpTo(target);
+        });
+      }
+    } else {
+      _filters = widget.initialFilters ?? const SearchFilterState();
+    }
+
+    _queryCtrl.text = _filters.query;
     if (initialSpaceId != null) {
       _lastSpaceId = initialSpaceId;
       _initialLoadDispatched = true;
@@ -92,16 +156,41 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
   }
 
+  void _onResultsScroll() {
+    if (!_persistSession || !_resultsScrollCtrl.hasClients) return;
+    ref
+        .read(searchSessionProvider.notifier)
+        .saveScrollOffset(_resultsScrollCtrl.offset);
+  }
+
   Future<void> _loadInitialForSpace() async {
-    await _loadMetadata();
-    if (_filters.hasAnyCriteria && mounted) {
-      await _runSearch();
+    final session = _persistSession ? ref.read(searchSessionProvider) : null;
+    final hasCachedMeta = session != null &&
+        session.spaceId == _lastSpaceId &&
+        session.hasMetadata &&
+        !session.dirty;
+    if (!hasCachedMeta) {
+      await _loadMetadata();
+    }
+    if (!mounted) return;
+    if (_filters.hasAnyCriteria) {
+      final hasCachedResults = session != null &&
+          session.spaceId == _lastSpaceId &&
+          _groups.isNotEmpty;
+      if (!hasCachedResults) {
+        await _runSearch();
+      } else if (session.dirty) {
+        await _runSearch(silent: true);
+      }
     }
   }
 
   @override
   void dispose() {
+    _onResultsScroll();
     _debounce?.cancel();
+    _resultsScrollCtrl.removeListener(_onResultsScroll);
+    _resultsScrollCtrl.dispose();
     _queryCtrl.dispose();
     super.dispose();
   }
@@ -139,6 +228,31 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       _locationOptions = results[3] as MediaLocationFilterOptionsResponse;
       _mlStatus = results[4] as MlEngineStatusResponse?;
     });
+    if (_persistSession) {
+      ref.read(searchSessionProvider.notifier).saveMetadata(
+            spaceId: _lastSpaceId,
+            summary: _summary!,
+            people: _people,
+            gearOptions: _gearOptions,
+            locationOptions: _locationOptions,
+            mlStatus: _mlStatus,
+          );
+    }
+  }
+
+  void _syncSessionResults() {
+    if (!_persistSession) return;
+    final offset =
+        _resultsScrollCtrl.hasClients ? _resultsScrollCtrl.offset : 0.0;
+    ref.read(searchSessionProvider.notifier).saveResults(
+          spaceId: _lastSpaceId,
+          filters: _filters,
+          groups: _groups,
+          totalItems: _totalItems,
+          nextCursor: _cursor,
+          hasMore: _hasMore,
+          scrollOffset: offset,
+        );
   }
 
   void _applyFilters(
@@ -162,6 +276,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _selectedIds.clear();
       }
     });
+    widget.onSelectionModeChanged?.call(_selectionMode);
+    if (!next.hasAnyCriteria && _persistSession) {
+      ref.read(searchSessionProvider.notifier).clearCriteria();
+    }
     if (next.hasAnyCriteria && runImmediately) {
       _runSearch();
     }
@@ -181,20 +299,21 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _applyFilters(const SearchFilterState(), runImmediately: false);
   }
 
-  Future<void> _runSearch({bool append = false}) async {
+  Future<void> _runSearch({bool append = false, bool silent = false}) async {
     if (!_filters.hasAnyCriteria) return;
 
     final reqId = append ? _requestSeq : ++_requestSeq;
     if (append) {
       if (_loadingMore || !_hasMore || _cursor == null) return;
       setState(() => _loadingMore = true);
-    } else {
+    } else if (!silent || _groups.isEmpty) {
       setState(() {
         _searching = true;
         _error = null;
         _selectionMode = false;
         _selectedIds.clear();
       });
+      widget.onSelectionModeChanged?.call(false);
     }
 
     try {
@@ -243,6 +362,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _searching = false;
         _loadingMore = false;
       });
+      _syncSessionResults();
     } catch (e) {
       if (!mounted || reqId != _requestSeq) return;
       setState(() {
@@ -266,6 +386,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         _selectedIds.add(item.id);
       }
     });
+    widget.onSelectionModeChanged?.call(_selectionMode);
   }
 
   void _enterSelectionWith(MediaItemRecord item) {
@@ -274,13 +395,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       _selectionMode = true;
       _selectedIds.add(item.id);
     });
+    widget.onSelectionModeChanged?.call(true);
   }
 
-  void _clearSelection() {
+  void clearSelection() {
     setState(() {
       _selectionMode = false;
       _selectedIds.clear();
     });
+    widget.onSelectionModeChanged?.call(false);
   }
 
   void _selectAllLoaded() {
@@ -292,6 +415,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ..clear()
         ..addAll(loaded.map((e) => e.id));
     });
+    widget.onSelectionModeChanged?.call(true);
   }
 
   Future<void> _saveAsSmartAlbum() async {
@@ -363,8 +487,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ref.read(timelineProvider.notifier).patchItem(updated);
           }
         }
-        _clearSelection();
+        clearSelection();
       });
+      _syncSessionResults();
       if (message != null && mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(message)));
@@ -412,8 +537,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           _groups = removeTimelineItemFromGroups(_groups, id);
           if (_totalItems > 0) _totalItems--;
         }
-        _clearSelection();
+        clearSelection();
       });
+      _syncSessionResults();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -703,6 +829,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                     Expanded(
                                       child: GroupedMediaTimeline(
                                         groups: _groups,
+                                        controller: _resultsScrollCtrl,
                                         loadingMore: _loadingMore,
                                         selectionMode: _selectionMode,
                                         selectedIds: _selectedIds,
@@ -712,7 +839,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                             selectedItems.isNotEmpty ? 96 : 24,
                                         onLoadMore: () =>
                                             _runSearch(append: true),
-                                        onRefresh: () => _runSearch(),
+                                        onRefresh: () =>
+                                            _runSearch(silent: true),
                                         onItemUpdated: (updated) {
                                           final remove = updated.isTrashed ||
                                               (updated.isArchived &&
@@ -731,6 +859,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                               _totalItems--;
                                             }
                                           });
+                                          _syncSessionResults();
                                           ref
                                               .read(timelineProvider.notifier)
                                               .patchItem(updated);
@@ -744,6 +873,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                             );
                                             if (_totalItems > 0) _totalItems--;
                                           });
+                                          _syncSessionResults();
                                           ref
                                               .read(timelineProvider.notifier)
                                               .removeItem(id);
@@ -769,7 +899,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               canEdit: canEdit,
               isOwner: isOwner,
               allSelectedAreFavorite: selectedItems.every((e) => e.isFavorite),
-              onDeselect: _clearSelection,
+              onDeselect: clearSelection,
               onSelectAll: _selectAllLoaded,
               onFavorite: () => _runBulkUpdate(
                 isFavorite: !selectedItems.every((e) => e.isFavorite),
@@ -781,7 +911,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   api,
                   _selectedIds.toList(),
                 );
-                if (ok && mounted) _clearSelection();
+                if (ok && mounted) clearSelection();
               },
               onPeople: () async {
                 final ok = await showBulkPeopleSheet(
@@ -790,7 +920,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   _selectedIds.toList(),
                 );
                 if (ok && mounted) {
-                  _clearSelection();
+                  clearSelection();
                   await _runSearch();
                 }
               },
@@ -801,7 +931,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   _selectedIds.toList(),
                 );
                 if (ok && mounted) {
-                  _clearSelection();
+                  clearSelection();
                   await _runSearch();
                 }
               },
@@ -812,7 +942,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   mediaIds: _selectedIds.toList(),
                 );
                 if (res != null && mounted) {
-                  _clearSelection();
+                  clearSelection();
                   await _runSearch();
                 }
               },
