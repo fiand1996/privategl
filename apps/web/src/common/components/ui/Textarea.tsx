@@ -20,7 +20,7 @@ export const Textarea: React.FC<TextareaProps> = ({
   return (
     <div className="w-full space-y-1.5">
       {label && (
-        <label htmlFor={textareaId} className="block text-xs font-semibold text-content-secondary uppercase tracking-wider">
+        <label htmlFor={textareaId} className="block text-xs font-medium text-content-secondary">
           {label}
         </label>
       )}
@@ -28,8 +28,8 @@ export const Textarea: React.FC<TextareaProps> = ({
       <textarea
         id={textareaId}
         className={cn(
-          "w-full bg-canvas border border-border-default rounded-xl p-3.5 text-sm text-content-primary placeholder:text-content-muted transition duration-150 focus:outline-none focus:border-accent disabled:opacity-50",
-          error && "border-danger focus:border-danger",
+          "w-full bg-surface border border-border-default rounded-[14px] p-3.5 text-sm text-content-primary placeholder:text-content-muted transition-colors duration-150 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/50 disabled:opacity-50",
+          error && "border-danger focus:border-danger focus:ring-danger/40",
           className
         )}
         {...props}

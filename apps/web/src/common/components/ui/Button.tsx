@@ -18,7 +18,7 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseStyles =
-    "inline-flex items-center justify-center font-medium transition-colors duration-150 cursor-pointer select-none disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-border";
+    "inline-flex items-center justify-center font-medium transition-all duration-150 cursor-pointer select-none active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-border";
 
   const variantStyles = {
     primary:
@@ -26,20 +26,20 @@ export const Button: React.FC<ButtonProps> = ({
     secondary:
       "bg-muted hover:bg-muted-hover text-content-primary font-medium",
     outline:
-      "bg-transparent hover:bg-surface-hover text-content-primary border border-border-default hover:border-border-hover",
+      "bg-transparent hover:bg-accent/10 text-accent border border-border-default hover:border-accent-border font-medium",
     ghost:
-      "bg-transparent hover:bg-surface-hover text-content-secondary hover:text-content-primary",
+      "bg-transparent hover:bg-surface-hover text-content-secondary hover:text-content-primary font-medium",
     danger:
-      "bg-danger-subtle hover:bg-danger text-danger hover:text-content-inverse border border-danger-border font-semibold",
+      "bg-danger-subtle hover:bg-danger/22 text-danger font-semibold",
     subtle:
       "bg-accent-subtle hover:bg-accent/25 text-accent font-medium",
   }[variant];
 
   const sizeStyles = {
-    sm: "px-3.5 py-1.5 text-xs rounded-full gap-1.5",
-    md: "px-5 py-2 text-sm rounded-full gap-2",
-    lg: "px-6 py-2.5 text-base rounded-full gap-2.5",
-    icon: "p-2 rounded-full text-sm",
+    sm: "min-h-8 px-3.5 py-1.5 text-xs rounded-full gap-1.5",
+    md: "min-h-10 px-5 py-2 text-sm rounded-full gap-2",
+    lg: "min-h-11 px-6 py-2.5 text-sm rounded-full gap-2.5",
+    icon: "h-9 w-9 p-0 rounded-full text-sm",
   }[size];
 
   return (
