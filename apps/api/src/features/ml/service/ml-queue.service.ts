@@ -22,6 +22,7 @@ import { mediaEmbeddings } from "../schema/ml.schema.js";
 import {
   cancelMlOfflineRecovery,
   ML_CONTINUE_WAVE_JOB,
+  setMlQueueManuallyPaused,
   type MlContinueWaveJobData,
   type MlWaveCursors,
 } from "../workers/ml.worker.js";
@@ -70,6 +71,7 @@ function emptyTriggerResponse(
 }
 
 async function ensureQueueResumedForTrigger(): Promise<void> {
+  setMlQueueManuallyPaused(false);
   cancelMlOfflineRecovery();
   try {
     if (await mlQueue.isPaused()) {
@@ -77,6 +79,17 @@ async function ensureQueueResumedForTrigger(): Promise<void> {
     }
   } catch {}
 }
+
+function isSpaceWaveRunJob(
+  job: { name?: string; data?: unknown } | undefined,
+  spaceId: string
+): boolean {
+  const data = job?.data as { spaceId?: string; runId?: string } | undefined;
+  if (!data || data.spaceId !== spaceId) return false;
+  return job?.name === ML_CONTINUE_WAVE_JOB || Boolean(data.runId);
+}
+
+const QUEUE_SCAN_PAGE_SIZE = 500;
 
 export class MlQueueService {
   private static readonly latestRunBySpace = new Map<string, string>();
@@ -106,12 +119,27 @@ export class MlQueueService {
 
   private static async hasActiveSpaceIndexing(spaceId: string): Promise<boolean> {
     try {
-      const jobs = await mlQueue.getJobs(["waiting", "active", "delayed"], 0, 1000);
-      return jobs.some((job) => {
-        const data = job?.data as { spaceId?: string; runId?: string } | undefined;
-        if (!data || data.spaceId !== spaceId) return false;
-        return job.name === ML_CONTINUE_WAVE_JOB || Boolean(data.runId);
-      });
+      // Check small in-flight sets first before paginating the waiting list
+      const inFlightJobs = await mlQueue.getJobs(["active", "delayed"], 0, -1);
+      if (inFlightJobs.some((job) => isSpaceWaveRunJob(job, spaceId))) {
+        return true;
+      }
+
+      for (let start = 0; ; start += QUEUE_SCAN_PAGE_SIZE) {
+        const waitingPage = await mlQueue.getJobs(
+          ["waiting"],
+          start,
+          start + QUEUE_SCAN_PAGE_SIZE - 1,
+          true
+        );
+        if (waitingPage.some((job) => isSpaceWaveRunJob(job, spaceId))) {
+          return true;
+        }
+        if (waitingPage.length < QUEUE_SCAN_PAGE_SIZE) {
+          break;
+        }
+      }
+      return false;
     } catch (err) {
       log.warn({ spaceId, err }, "Failed to inspect existing ML queue jobs");
       return false;
@@ -120,16 +148,13 @@ export class MlQueueService {
 
   private static async cancelSpaceRunJobs(spaceId: string): Promise<void> {
     try {
-      const jobs = await mlQueue.getJobs(["waiting", "delayed"], 0, 1000);
+      const jobs = await mlQueue.getJobs(["waiting", "delayed"], 0, -1);
       for (const job of jobs) {
-        const data = job?.data as { spaceId?: string; runId?: string } | undefined;
-        if (!data || data.spaceId !== spaceId) continue;
-        if (job.name === ML_CONTINUE_WAVE_JOB || Boolean(data.runId)) {
-          try {
-            await job.remove();
-          } catch {
-            // Job may have moved to active/completed concurrently
-          }
+        if (!isSpaceWaveRunJob(job, spaceId)) continue;
+        try {
+          await job.remove();
+        } catch {
+          // Job may have moved to active/completed concurrently
         }
       }
     } catch (err) {
@@ -1105,11 +1130,12 @@ export class MlQueueService {
   }
 
   public static async pauseQueue(): Promise<void> {
-    cancelMlOfflineRecovery();
+    setMlQueueManuallyPaused(true);
     await mlQueue.pause();
   }
 
   public static async resumeQueue(): Promise<void> {
+    setMlQueueManuallyPaused(false);
     cancelMlOfflineRecovery();
     await mlQueue.resume();
   }

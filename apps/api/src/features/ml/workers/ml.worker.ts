@@ -42,6 +42,7 @@ export type MlWorkerJobData = MlBatchJobData | MlContinueWaveJobData;
 
 let offlineRecoveryTimer: ReturnType<typeof setInterval> | null = null;
 let autoPausedForOffline = false;
+let manuallyPaused = false;
 let offlineRecoveryStartedAt: number | null = null;
 let recoveryCheckInFlight = false;
 
@@ -55,6 +56,13 @@ export function cancelMlOfflineRecovery(): void {
   }
 }
 
+export function setMlQueueManuallyPaused(paused: boolean): void {
+  manuallyPaused = paused;
+  if (paused) {
+    cancelMlOfflineRecovery();
+  }
+}
+
 export function isMlOfflineRecoveryActive(): boolean {
   return autoPausedForOffline && offlineRecoveryTimer !== null;
 }
@@ -62,6 +70,11 @@ export function isMlOfflineRecoveryActive(): boolean {
 export function scheduleMlOfflineRecovery(
   intervalMs = OFFLINE_RECOVERY_INTERVAL_MS
 ): boolean {
+  if (manuallyPaused) {
+    cancelMlOfflineRecovery();
+    return false;
+  }
+
   const timeoutMs = CONFIG.ML_OFFLINE_RECOVERY_TIMEOUT_MS;
   if (timeoutMs <= 0) {
     cancelMlOfflineRecovery();
