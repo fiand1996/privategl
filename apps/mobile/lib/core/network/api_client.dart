@@ -986,6 +986,43 @@ class PrivateGlApiClient {
     return DeleteEntriesResult.fromJson(data);
   }
 
+  Future<UpdateEntriesMetadataResult> updateFolderEntriesMetadata({
+    required String libraryId,
+    List<String> folderPaths = const [],
+    List<String> mediaIds = const [],
+    bool? isFavorite,
+    int? rating,
+    List<String>? tagsToAdd,
+    List<String>? tagsToRemove,
+    List<String>? peopleToAdd,
+    List<String>? peopleToRemove,
+  }) async {
+    final body = <String, dynamic>{
+      'libraryId': libraryId,
+      'folderPaths': folderPaths,
+      'mediaIds': mediaIds,
+    };
+    if (isFavorite != null) body['isFavorite'] = isFavorite;
+    if (rating != null) body['rating'] = rating;
+    if (tagsToAdd != null && tagsToAdd.isNotEmpty) {
+      body['tagsToAdd'] = tagsToAdd;
+    }
+    if (tagsToRemove != null && tagsToRemove.isNotEmpty) {
+      body['tagsToRemove'] = tagsToRemove;
+    }
+    if (peopleToAdd != null && peopleToAdd.isNotEmpty) {
+      body['peopleToAdd'] = peopleToAdd;
+    }
+    if (peopleToRemove != null && peopleToRemove.isNotEmpty) {
+      body['peopleToRemove'] = peopleToRemove;
+    }
+    final data = await _post<Map<String, dynamic>>(
+      '/folders/entries/metadata',
+      data: body,
+    );
+    return UpdateEntriesMetadataResult.fromJson(data);
+  }
+
   Future<File> downloadFolderEntriesZip({
     required String libraryId,
     List<String> folderPaths = const [],

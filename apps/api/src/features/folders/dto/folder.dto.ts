@@ -104,3 +104,15 @@ export const DownloadEntriesZipSchema = z.object({
   mediaIds: z.preprocess(parseStringArrayField, z.array(z.string().min(1))).optional().default([]),
   archiveName: z.string().trim().max(120).optional(),
 });
+
+export const UpdateEntriesMetadataSchema = z.object({
+  libraryId: z.string().min(1, "Library ID is required"),
+  folderPaths: z.array(z.string().min(1)).optional().default([]),
+  mediaIds: z.array(z.string().min(1)).optional().default([]),
+  isFavorite: z.boolean().optional(),
+  rating: z.number().int().min(0).max(5).optional(),
+  tagsToAdd: z.array(z.string().min(1)).optional(),
+  tagsToRemove: z.array(z.string().min(1)).optional(),
+  peopleToAdd: z.array(z.string().min(1)).optional(),
+  peopleToRemove: z.array(z.string().min(1)).optional(),
+});
