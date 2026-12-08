@@ -15,6 +15,9 @@ class _AppHttpOverrides extends HttpOverrides {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 2500
+    ..maximumSizeBytes = 256 << 20;
   HttpOverrides.global = _AppHttpOverrides();
   runApp(const ProviderScope(child: PrivateGlMobileApp()));
 }

@@ -79,6 +79,10 @@ class FolderGridTileCard extends StatelessWidget {
                             httpHeaders: api.authHeaders,
                             memCacheWidth: 360,
                             fit: BoxFit.cover,
+                            useOldImageOnUrlChange: true,
+                            fadeInDuration: Duration.zero,
+                            fadeOutDuration: Duration.zero,
+                            placeholderFadeInDuration: Duration.zero,
                           ),
                           DecoratedBox(
                             decoration: BoxDecoration(
@@ -255,6 +259,10 @@ class FolderMediaGridCard extends StatelessWidget {
                       httpHeaders: api.authHeaders,
                       memCacheWidth: 360,
                       fit: BoxFit.cover,
+                      useOldImageOnUrlChange: true,
+                      fadeInDuration: Duration.zero,
+                      fadeOutDuration: Duration.zero,
+                      placeholderFadeInDuration: Duration.zero,
                     ),
                     if (isSelected)
                       Container(color: p.accent.withValues(alpha: 0.18)),
@@ -477,6 +485,10 @@ class FolderListRow extends StatelessWidget {
                       httpHeaders: api.authHeaders,
                       memCacheWidth: 160,
                       fit: BoxFit.cover,
+                      useOldImageOnUrlChange: true,
+                      fadeInDuration: Duration.zero,
+                      fadeOutDuration: Duration.zero,
+                      placeholderFadeInDuration: Duration.zero,
                     ),
                     if (!isFolder && (selectionMode || isSelected))
                       Container(

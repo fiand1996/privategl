@@ -108,7 +108,15 @@ class _MediaCollectionScreenState extends ConsumerState<MediaCollectionScreen> {
     final isOwner = activeSpace?.role == SpaceRole.owner;
     final isTrash = widget.view == MediaTimelineView.trash;
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_selecting) {
+          _timelineKey.currentState?.clearSelection();
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(
           _totalItems > 0 ? '${widget.title} ($_totalItems)' : widget.title,
@@ -180,6 +188,7 @@ class _MediaCollectionScreenState extends ConsumerState<MediaCollectionScreen> {
               personId: widget.personId,
               similarToId: widget.similarToId,
             ),
+      ),
       ),
     );
   }

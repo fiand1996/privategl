@@ -1,33 +1,33 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
-
-// In-memory cache for scroll positions keyed by route pathname + search
-const scrollPositions = new Map<string, number>();
+import { getStoredSpaceId } from "../lib/api-client";
+import {
+  getSavedScrollPosition,
+  restoreScrollElementResilient,
+  setSavedScrollPosition,
+} from "./useViewRestoration";
 
 /**
- * Hook to automatically save and restore scroll position for inner scrollable containers.
- * Restores position when user navigates back/forward (POP action).
+ * Automatically saves and restores scroll position for inner scrollable
+ * containers (`AppLayout`), waiting for lazy `<Suspense>` children and async
+ * cached layout before applying the saved offset on Back/Forward navigation.
  */
 export function useScrollRestoration<T extends HTMLElement = HTMLDivElement>() {
   const location = useLocation();
   const navType = useNavigationType();
   const ref = useRef<T>(null);
-  const key = `${location.pathname}${location.search}`;
+  const spaceScope = getStoredSpaceId() || "default";
+  const key = `${spaceScope}::${location.pathname}${location.search}`;
 
-  // Restore scroll position on mount or key change
+  // Restore scroll position on mount or route key change
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el) return undefined;
 
     if (navType === "POP") {
-      const savedY = scrollPositions.get(key);
+      const savedY = getSavedScrollPosition(key);
       if (typeof savedY === "number" && savedY > 0) {
-        const rafId = requestAnimationFrame(() => {
-          if (ref.current) {
-            ref.current.scrollTop = savedY;
-          }
-        });
-        return () => cancelAnimationFrame(rafId);
+        return restoreScrollElementResilient(el, savedY);
       }
       return undefined;
     }
@@ -39,7 +39,7 @@ export function useScrollRestoration<T extends HTMLElement = HTMLDivElement>() {
   // Save scroll position on scroll
   const handleScroll = () => {
     if (ref.current) {
-      scrollPositions.set(key, ref.current.scrollTop);
+      setSavedScrollPosition(key, ref.current.scrollTop);
     }
   };
 

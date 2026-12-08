@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,6 +30,8 @@ class HomeShellScreen extends ConsumerStatefulWidget {
 
 class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
     with WidgetsBindingObserver {
+  final _timelineKey = GlobalKey<TimelineScreenState>();
+  final _foldersKey = GlobalKey<FoldersBrowserScreenState>();
   int _tabIndex = 0;
   final Set<int> _activatedTabs = {0};
   String? _lastSpaceId;
@@ -132,7 +135,7 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
         username.isNotEmpty ? username[0].toUpperCase() : 'A';
 
     final tabs = [
-      const TimelineScreen(),
+      TimelineScreen(key: _timelineKey),
       _activatedTabs.contains(1)
           ? const ExploreScreen()
           : const SizedBox.shrink(),
@@ -140,11 +143,32 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
           ? const AlbumsScreen()
           : const SizedBox.shrink(),
       _activatedTabs.contains(3)
-          ? const FoldersBrowserScreen(embedded: true)
+          ? FoldersBrowserScreen(key: _foldersKey, embedded: true)
           : const SizedBox.shrink(),
     ];
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_tabIndex == 0 &&
+            (_timelineKey.currentState?.handleBackPress() ?? false)) {
+          return;
+        }
+        if (_tabIndex == 3 &&
+            (_foldersKey.currentState?.handleBackPress() ?? false)) {
+          return;
+        }
+        if (_tabIndex != 0) {
+          setState(() {
+            _tabIndex = 0;
+            _activatedTabs.add(0);
+          });
+          return;
+        }
+        SystemNavigator.pop();
+      },
+      child: Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
         bottom: PreferredSize(
@@ -333,6 +357,7 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
             label: 'Folders',
           ),
         ],
+      ),
       ),
     );
   }

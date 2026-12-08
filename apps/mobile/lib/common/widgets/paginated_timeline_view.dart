@@ -47,6 +47,7 @@ class PaginatedTimelineView extends ConsumerStatefulWidget {
 }
 
 class PaginatedTimelineViewState extends ConsumerState<PaginatedTimelineView> {
+  final _scrollCtrl = ScrollController();
   List<MediaTimelineGroup> _groups = const [];
   String? _cursor;
   bool _hasMore = false;
@@ -124,6 +125,12 @@ class PaginatedTimelineViewState extends ConsumerState<PaginatedTimelineView> {
   void initState() {
     super.initState();
     Future.microtask(() => reload());
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> reload() => _load(append: false);
@@ -524,6 +531,7 @@ class PaginatedTimelineViewState extends ConsumerState<PaginatedTimelineView> {
       children: [
         GroupedMediaTimeline(
           groups: _groups,
+          controller: _scrollCtrl,
           loadingMore: _loadingMore,
           selectionMode: widget.enableSelection && _selectionMode,
           selectedIds: widget.enableSelection ? _selectedIds : const {},

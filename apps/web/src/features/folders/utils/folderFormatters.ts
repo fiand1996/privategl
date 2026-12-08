@@ -9,6 +9,7 @@ export interface FoldersViewCache {
   sort?: FolderSortOption;
   query?: string;
   data: FolderBrowseResponse;
+  dirty?: boolean;
 }
 
 export interface FolderUploadQueueItem {

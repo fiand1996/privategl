@@ -66,7 +66,10 @@ class MediaGridTile extends ConsumerWidget {
                 httpHeaders: api.authHeaders,
                 memCacheWidth: 360,
                 fit: BoxFit.cover,
-                fadeInDuration: const Duration(milliseconds: 120),
+                useOldImageOnUrlChange: true,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                placeholderFadeInDuration: Duration.zero,
                 placeholder: (ctx, url) => Container(color: p.surface),
                 errorWidget: (ctx, url, err) => Container(
                   color: p.surface,

@@ -39,6 +39,7 @@ import 'package:privategl/core/utils/timeline_group_utils.dart';
 import 'package:privategl/features/auth/auth_provider.dart';
 import 'package:privategl/features/map/geo_math.dart';
 import 'package:privategl/features/server_setup/server_setup_screen.dart';
+import 'package:privategl/features/folders/folder_cache_provider.dart';
 import 'package:privategl/features/shell/home_shell_screen.dart';
 import 'package:privategl/features/timeline/timeline_provider.dart';
 
@@ -2154,4 +2155,314 @@ void main() {
     expect(userApi.lastCreatedLibraryPath, isNull);
     expect(tester.takeException(), isNull);
   });
+
+  test('FolderCacheNotifier enforces bounded LRU eviction and syncs mutations',
+      () async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(storage: storage);
+    final container = ProviderContainer(
+      overrides: [
+        secureStorageProvider.overrideWithValue(storage),
+        apiClientProvider.overrideWithValue(api),
+        authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+        uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final cache = container.read(folderCacheProvider.notifier);
+    MediaItemRecord makeItem(String id, {bool fav = false}) =>
+        MediaItemRecord.fromJson({
+          'id': id,
+          'libraryId': 'lib_1',
+          'filename': '$id.jpg',
+          'mediaType': 'photo',
+          'mimeType': 'image/jpeg',
+          'sizeBytes': 1024,
+          'fileCreatedAt': '2026-12-01T10:00:00.000Z',
+          'hasThumbnail': false,
+          'isFavorite': fav,
+          'updatedAt': '2026-12-01T10:00:00.000Z',
+        });
+
+    for (var i = 0; i < FolderCacheNotifier.maxEntries + 2; i++) {
+      final key = FolderCacheNotifier.buildKey(
+        spaceId: 'sp_1',
+        libraryId: 'lib_1',
+        path: 'dir_$i',
+        sort: FolderSortOption.nameAsc,
+      );
+      cache.put(
+        key,
+        FolderCacheEntry(
+          libraryId: 'lib_1',
+          path: 'dir_$i',
+          breadcrumbs: const [],
+          folders: const [],
+          media: [makeItem('m_$i')],
+          nextCursor: null,
+          hasMore: false,
+        ),
+      );
+    }
+
+    // Oldest 2 entries evicted beyond maxEntries (16)
+    expect(
+      cache.get(
+        FolderCacheNotifier.buildKey(
+          spaceId: 'sp_1',
+          libraryId: 'lib_1',
+          path: 'dir_0',
+          sort: FolderSortOption.nameAsc,
+        ),
+      ),
+      isNull,
+    );
+    expect(
+      cache.get(
+        FolderCacheNotifier.buildKey(
+          spaceId: 'sp_1',
+          libraryId: 'lib_1',
+          path: 'dir_1',
+          sort: FolderSortOption.nameAsc,
+        ),
+      ),
+      isNull,
+    );
+
+    // Touch dir_2 so dir_3 becomes LRU, then insert dir_extra
+    final key2 = FolderCacheNotifier.buildKey(
+      spaceId: 'sp_1',
+      libraryId: 'lib_1',
+      path: 'dir_2',
+      sort: FolderSortOption.nameAsc,
+    );
+    expect(cache.get(key2), isNotNull);
+
+    cache.put(
+      FolderCacheNotifier.buildKey(
+        spaceId: 'sp_1',
+        libraryId: 'lib_1',
+        path: 'dir_extra',
+        sort: FolderSortOption.nameAsc,
+      ),
+      FolderCacheEntry(
+        libraryId: 'lib_1',
+        path: 'dir_extra',
+        breadcrumbs: const [],
+        folders: const [],
+        media: [makeItem('m_extra')],
+        nextCursor: null,
+        hasMore: false,
+      ),
+    );
+    expect(cache.get(key2), isNotNull);
+    expect(
+      cache.get(
+        FolderCacheNotifier.buildKey(
+          spaceId: 'sp_1',
+          libraryId: 'lib_1',
+          path: 'dir_3',
+          sort: FolderSortOption.nameAsc,
+        ),
+      ),
+      isNull,
+    );
+
+    // Patch and remove propagate across remaining cached entries
+    cache.patchMedia(makeItem('m_2', fav: true));
+    expect(cache.get(key2)!.media.single.isFavorite, isTrue);
+
+    cache.removeMediaIds(['m_2']);
+    expect(cache.get(key2)!.media, isEmpty);
+    await Future<void>.delayed(Duration.zero);
+  });
+
+  testWidgets(
+      'HomeShell Back clears folder selection, pops cached folder without refetch, and switches back to Photos',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FolderFlowFakeApiClient(
+      storage: storage,
+      spaceName: 'Family Space',
+      dateLabel: 'Dec 4, 2026',
+      includeItems: true,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const HomeShellScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Folders'));
+    await tester.pumpAndSettle();
+    expect(api.browseFoldersCalls, 1);
+    expect(find.text('Trips'), findsOneWidget);
+
+    // Navigate into Trips subfolder
+    await tester.ensureVisible(find.byType(FolderGridTileCard).first);
+    await tester.tap(find.byType(FolderGridTileCard).first);
+    await tester.pumpAndSettle();
+    expect(api.browseFoldersCalls, 2);
+    expect(api.lastBrowsePath, 'Trips');
+    expect(find.text('tokyo.jpg'), findsOneWidget);
+
+    // Enable selection mode in subfolder
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    expect(find.text('Select All'), findsOneWidget);
+
+    // 1st Back: clears selection without navigating or fetching
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Select All'), findsNothing);
+    expect(find.text('tokyo.jpg'), findsOneWidget);
+    expect(api.browseFoldersCalls, 2);
+
+    // 2nd Back: restores Root folder instantaneously from LRU cache (0 requests)
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Trips'), findsOneWidget);
+    expect(find.text('tokyo.jpg'), findsNothing);
+    expect(api.browseFoldersCalls, 2);
+
+    // 3rd Back: switches from Folders tab back to Photos tab
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      0,
+    );
+    expect(find.text('Dec 4, 2026'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'SearchPage preserves criteria and results via searchSessionProvider across close and reopen',
+      (WidgetTester tester) async {
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(
+      storage: storage,
+      spaceName: 'Family Space',
+      dateLabel: 'Dec 4, 2026',
+      includeItems: true,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SearchPage(),
+                      ),
+                    );
+                  },
+                  child: const Text('Open Search'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Open Search and trigger a Favorites search
+    await tester.tap(find.text('Open Search'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Favorites'));
+    await tester.pumpAndSettle();
+    expect(api.getTimelineCalls, 1);
+    expect(find.text('Found 1 item'), findsOneWidget);
+
+    // Close Search back to home route
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Open Search'), findsOneWidget);
+
+    // Reopen Search: cached session results appear without a redundant network call
+    await tester.tap(find.text('Open Search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Found 1 item'), findsOneWidget);
+    expect(api.getTimelineCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _FolderFlowFakeApiClient extends _FakeApiClient {
+  _FolderFlowFakeApiClient({
+    required super.storage,
+    super.spaceName,
+    super.dateLabel,
+    super.includeItems,
+  });
+
+  @override
+  Future<FolderBrowseResponse> browseFolders({
+    required String libraryId,
+    String? path,
+    String? cursor,
+    int limit = 120,
+    FolderSortOption sort = FolderSortOption.nameAsc,
+    String? search,
+  }) async {
+    if ((path ?? '') == 'Trips') {
+      browseFoldersCalls++;
+      lastBrowsePath = 'Trips';
+      return FolderBrowseResponse(
+        libraryId: 'lib_1',
+        libraryName: 'Camera',
+        currentPath: 'Trips',
+        breadcrumbs: const [FolderBreadcrumb(name: 'Trips', path: 'Trips')],
+        folders: const [],
+        media: [
+          MediaItemRecord.fromJson({
+            'id': 'm_trip_1',
+            'libraryId': 'lib_1',
+            'filename': 'tokyo.jpg',
+            'mediaType': 'photo',
+            'mimeType': 'image/jpeg',
+            'sizeBytes': 4096,
+            'fileCreatedAt': '2026-12-02T10:00:00.000Z',
+            'hasThumbnail': false,
+            'updatedAt': '2026-12-02T10:00:00.000Z',
+          }),
+        ],
+        totalFolders: 0,
+        totalMedia: 1,
+        hasMore: false,
+      );
+    }
+    return super.browseFolders(
+      libraryId: libraryId,
+      path: path,
+      cursor: cursor,
+      limit: limit,
+      sort: sort,
+      search: search,
+    );
+  }
 }

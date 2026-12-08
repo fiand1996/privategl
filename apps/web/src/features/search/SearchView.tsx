@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { AppLogo } from "../../common/components/app/Logo";
 import { Button } from "../../common/components/ui/Button";
 import { EmptyState } from "../../common/components/ui/EmptyState";
@@ -39,7 +39,14 @@ import { Skeleton } from "../../common/components/ui/Skeleton";
 import { Textarea } from "../../common/components/ui/Textarea";
 import { useToast } from "../../common/context/ToastContext";
 import { executeMlReindex } from "../photos/utils/ml-reindex";
-import { api } from "../../common/lib/api-client";
+import { api, getStoredSpaceId } from "../../common/lib/api-client";
+import {
+  BoundedLruMap,
+  registerRestorationClearListener,
+  registerRestorationDirtyListener,
+  restoreScrollElementResilient,
+} from "../../common/hooks/useViewRestoration";
+import { useMediaSseSync } from "../photos/hooks/useMediaSseSync";
 import { resolveBackNavigation } from "../../common/lib/navigation";
 import { useSpace } from "../../context/SpaceContext";
 import { AddToVirtualAlbumModal } from "../albums/components/AddToVirtualAlbumModal";
@@ -71,13 +78,48 @@ import {
   SearchFilterState,
 } from "./types";
 
+interface SearchResultsCache {
+  groups: MediaTimelineGroup[];
+  totalItems: number;
+  nextCursor: string | null;
+  hasMore: boolean;
+  scrollY: number;
+  dirty?: boolean;
+}
+
+interface SearchMetadataCache {
+  peopleList: PersonRecord[];
+  peopleHasMore: boolean;
+  exploreSummary: ExploreSummaryResponse | null;
+  gearOptions: MediaGearFilterOptionsResponse;
+  locationOptions: MediaLocationFilterOptionsResponse;
+}
+
+const searchResultsCache = new BoundedLruMap<SearchResultsCache>(12);
+const searchMetadataCache = new BoundedLruMap<SearchMetadataCache>(4);
+
+registerRestorationClearListener(() => {
+  searchResultsCache.clear();
+  searchMetadataCache.clear();
+});
+
+registerRestorationDirtyListener((spaceId) => {
+  const prefix = `${spaceId || "default"}::`;
+  searchResultsCache.updateAll((entry, key) =>
+    !spaceId || key.startsWith(prefix) ? { ...entry, dirty: true } : entry,
+  );
+});
+
 export const SearchView: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const navType = useNavigationType();
+  const isPop = navType === "POP";
   const backNav = resolveBackNavigation(location.state, "/photos", "Library");
   const [searchParams, setSearchParams] = useSearchParams();
   const { error: toastError, info: toastInfo, success: toastSuccess } = useToast();
   const { spaces, activeSpaceId, selectSpace } = useSpace();
+  const spaceScope = activeSpaceId || getStoredSpaceId() || "default";
 
   const [filters, setFilters] = useState<SearchFilterState>(() =>
     parseSearchQueryParams(searchParams),
@@ -85,34 +127,68 @@ export const SearchView: React.FC = () => {
   const [searchInput, setSearchInput] = useState(() => filters.query);
   usePageTitle(filters.query.trim() ? `Search: ${filters.query.trim()}` : "Search");
 
-  const [peopleList, setPeopleList] = useState<PersonRecord[]>([]);
-  const [peopleHasMore, setPeopleHasMore] = useState(false);
-  const [exploreSummary, setExploreSummary] = useState<ExploreSummaryResponse | null>(
-    null,
+  const currentSearchCacheKey = `${spaceScope}::${buildSearchQueryParams(filters).toString()}`;
+  const initialHasCriteria = hasAnySearchCriteria(filters);
+  const initialCachedResults =
+    isPop && initialHasCriteria
+      ? searchResultsCache.get(currentSearchCacheKey)
+      : undefined;
+  const initialMeta = searchMetadataCache.get(spaceScope);
+
+  const [peopleList, setPeopleList] = useState<PersonRecord[]>(
+    () => initialMeta?.peopleList ?? [],
   );
-  const [gearOptions, setGearOptions] = useState<MediaGearFilterOptionsResponse>({
-    makes: [],
-    models: [],
-    lenses: [],
-    combinations: [],
-  });
+  const [peopleHasMore, setPeopleHasMore] = useState(
+    () => initialMeta?.peopleHasMore ?? false,
+  );
+  const [exploreSummary, setExploreSummary] = useState<ExploreSummaryResponse | null>(
+    () => initialMeta?.exploreSummary ?? null,
+  );
+  const [gearOptions, setGearOptions] = useState<MediaGearFilterOptionsResponse>(
+    () =>
+      initialMeta?.gearOptions ?? {
+        makes: [],
+        models: [],
+        lenses: [],
+        combinations: [],
+      },
+  );
   const [locationOptions, setLocationOptions] =
-    useState<MediaLocationFilterOptionsResponse>({
-      countries: [],
-      states: [],
-      cities: [],
-      combinations: [],
-    });
+    useState<MediaLocationFilterOptionsResponse>(
+      () =>
+        initialMeta?.locationOptions ?? {
+          countries: [],
+          states: [],
+          cities: [],
+          combinations: [],
+        },
+    );
 
   // Results & Pagination state
-  const [groups, setGroups] = useState<MediaTimelineGroup[]>([]);
-  const [totalItems, setTotalItems] = useState(0);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(false);
+  const [groups, setGroups] = useState<MediaTimelineGroup[]>(
+    () => initialCachedResults?.groups ?? [],
+  );
+  const [totalItems, setTotalItems] = useState(
+    () => initialCachedResults?.totalItems ?? 0,
+  );
+  const [nextCursor, setNextCursor] = useState<string | null>(
+    () => initialCachedResults?.nextCursor ?? null,
+  );
+  const [hasMore, setHasMore] = useState(
+    () => initialCachedResults?.hasMore ?? false,
+  );
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const requestIdRef = useRef(0);
   const lastWrittenParamsRef = useRef<string>(searchParams.toString());
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const hydratedSearchKeyRef = useRef<string | null>(
+    initialCachedResults ? currentSearchCacheKey : null,
+  );
+  const committedSearchKeyRef = useRef<string | null>(
+    initialCachedResults ? currentSearchCacheKey : null,
+  );
+  const restoredScrollYRef = useRef<number>(initialCachedResults?.scrollY ?? 0);
 
   // Selection & Bulk Actions
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -189,6 +265,24 @@ export const SearchView: React.FC = () => {
           setPeopleList(peopleRes.items);
           setPeopleHasMore(peopleRes.pagination.hasNext);
           setExploreSummary(summaryRes);
+          const prevMeta = searchMetadataCache.peek(spaceScope);
+          searchMetadataCache.set(spaceScope, {
+            peopleList: peopleRes.items,
+            peopleHasMore: peopleRes.pagination.hasNext,
+            exploreSummary: summaryRes,
+            gearOptions: prevMeta?.gearOptions ?? {
+              makes: [],
+              models: [],
+              lenses: [],
+              combinations: [],
+            },
+            locationOptions: prevMeta?.locationOptions ?? {
+              countries: [],
+              states: [],
+              cities: [],
+              combinations: [],
+            },
+          });
         }
       })
       .catch(() => {
@@ -197,7 +291,7 @@ export const SearchView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeSpaceId]);
+  }, [activeSpaceId, spaceScope]);
 
   // Load available camera gear & place filter options for current library scope
   useEffect(() => {
@@ -214,6 +308,14 @@ export const SearchView: React.FC = () => {
         if (!cancelled) {
           setGearOptions(gearRes);
           setLocationOptions(locationRes);
+          const prevMeta = searchMetadataCache.peek(spaceScope);
+          searchMetadataCache.set(spaceScope, {
+            peopleList: prevMeta?.peopleList ?? [],
+            peopleHasMore: prevMeta?.peopleHasMore ?? false,
+            exploreSummary: prevMeta?.exploreSummary ?? null,
+            gearOptions: gearRes,
+            locationOptions: locationRes,
+          });
         }
       })
       .catch(() => {
@@ -227,8 +329,9 @@ export const SearchView: React.FC = () => {
   const hasSearchCriteria = useMemo(() => hasAnySearchCriteria(filters), [filters]);
 
   const executeSearch = useCallback(
-    async (cursor?: string) => {
+    async (cursor?: string, options?: { silent?: boolean }) => {
       if (!hasSearchCriteria) {
+        committedSearchKeyRef.current = null;
         setGroups([]);
         setTotalItems(0);
         setNextCursor(null);
@@ -240,7 +343,7 @@ export const SearchView: React.FC = () => {
       const currentReqId = ++requestIdRef.current;
       const isAppending = Boolean(cursor);
       if (isAppending) setLoadingMore(true);
-      else setLoading(true);
+      else if (!options?.silent) setLoading(true);
 
       const { dateFrom, dateTo } = resolveDateRange(
         filters.datePreset,
@@ -292,6 +395,7 @@ export const SearchView: React.FC = () => {
         }
         setNextCursor(res.nextCursor);
         setHasMore(res.hasMore);
+        committedSearchKeyRef.current = currentSearchCacheKey;
       } catch (err: unknown) {
         if (currentReqId === requestIdRef.current) {
           toastError(err instanceof Error ? err.message : "Search failed");
@@ -309,15 +413,65 @@ export const SearchView: React.FC = () => {
         }
       }
     },
-    [hasSearchCriteria, filters, toastError],
+    [currentSearchCacheKey, hasSearchCriteria, filters, toastError],
   );
 
+  // Restore scroll position resiliently on Back/Forward
   useEffect(() => {
+    const savedY = restoredScrollYRef.current;
+    if (savedY > 0 && scrollContainerRef.current) {
+      return restoreScrollElementResilient(scrollContainerRef.current, savedY);
+    }
+    return undefined;
+  }, []);
+
+  // Persist committed search results to Space-scoped LRU cache
+  useEffect(() => {
+    if (
+      !hasSearchCriteria ||
+      loading ||
+      committedSearchKeyRef.current !== currentSearchCacheKey
+    ) {
+      return;
+    }
+    const existing = searchResultsCache.peek(currentSearchCacheKey);
+    searchResultsCache.set(currentSearchCacheKey, {
+      groups,
+      totalItems,
+      nextCursor,
+      hasMore,
+      scrollY: scrollContainerRef.current?.scrollTop ?? existing?.scrollY ?? 0,
+      dirty: false,
+    });
+  }, [
+    currentSearchCacheKey,
+    groups,
+    hasMore,
+    hasSearchCriteria,
+    loading,
+    nextCursor,
+    totalItems,
+  ]);
+
+  useEffect(() => {
+    if (hydratedSearchKeyRef.current === currentSearchCacheKey) {
+      hydratedSearchKeyRef.current = null;
+      if (initialCachedResults?.dirty) {
+        void executeSearch(undefined, { silent: true });
+      }
+      return;
+    }
     void executeSearch();
-  }, [executeSearch]);
+  }, [currentSearchCacheKey, executeSearch, initialCachedResults?.dirty]);
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (committedSearchKeyRef.current === currentSearchCacheKey) {
+      const existing = searchResultsCache.peek(currentSearchCacheKey);
+      if (existing) {
+        existing.scrollY = scrollTop;
+      }
+    }
     if (
       scrollHeight - scrollTop - clientHeight < 600 &&
       hasMore &&
@@ -362,11 +516,48 @@ export const SearchView: React.FC = () => {
     return true;
   }, [allPhotos, selectedIds]);
 
-  const removeIdsFromView = (idsToRemove: string[]) => {
+  const removeIdsFromView = useCallback((idsToRemove: string[]) => {
     const removeSet = new Set(idsToRemove);
     setGroups((prev) => removeMediaIdsFromGroups(prev, removeSet));
     setTotalItems((n) => Math.max(0, n - idsToRemove.length));
-  };
+  }, []);
+
+  useMediaSseSync({
+    enabled: hasSearchCriteria,
+    activeSpaceId,
+    items: allPhotos,
+    viewMode:
+      filters.libraryScope === MediaTimelineView.ARCHIVE
+        ? "archive"
+        : filters.libraryScope === MediaTimelineView.TRASH
+          ? "trash"
+          : "library",
+    listenScanEvents: true,
+    onPatchItems: (updatedItems) => {
+      const byId = new Map(updatedItems.map((item) => [item.id, item]));
+      const removedIds: string[] = [];
+      for (const item of updatedItems) {
+        if (filters.favoriteOnly && !item.isFavorite) {
+          removedIds.push(item.id);
+        }
+      }
+      if (removedIds.length > 0) {
+        removeIdsFromView(removedIds);
+      }
+      setGroups((prev) =>
+        prev.map((g) => ({
+          ...g,
+          items: g.items.map((i) => byId.get(i.id) ?? i),
+        })),
+      );
+    },
+    onRemoveIds: (ids) => removeIdsFromView(Array.from(ids)),
+    onReload: () => {
+      if (hasSearchCriteria) {
+        void executeSearch(undefined, { silent: true });
+      }
+    },
+  });
 
   const handleBulkFavorite = async () => {
     if (selectedIds.size === 0 || bulkBusy) return;
@@ -546,6 +737,7 @@ export const SearchView: React.FC = () => {
 
   return (
     <div
+      ref={scrollContainerRef}
       onScroll={handleScroll}
       className="fixed inset-0 overflow-y-auto bg-canvas text-content-primary"
     >

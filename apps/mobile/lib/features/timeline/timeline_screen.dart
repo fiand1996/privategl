@@ -16,10 +16,10 @@ class TimelineScreen extends ConsumerStatefulWidget {
   const TimelineScreen({super.key});
 
   @override
-  ConsumerState<TimelineScreen> createState() => _TimelineScreenState();
+  ConsumerState<TimelineScreen> createState() => TimelineScreenState();
 }
 
-class _TimelineScreenState extends ConsumerState<TimelineScreen> {
+class TimelineScreenState extends ConsumerState<TimelineScreen> {
   final _scrollCtrl = ScrollController();
   bool _selectionMode = false;
   bool _bulkBusy = false;
@@ -96,6 +96,14 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       _selectionMode = false;
       _selectedIds.clear();
     });
+  }
+
+  bool handleBackPress() {
+    if (_selectionMode || _selectedIds.isNotEmpty) {
+      _clearSelection();
+      return true;
+    }
+    return false;
   }
 
   Future<void> _bulkFavorite(List<MediaItemRecord> selected) async {
