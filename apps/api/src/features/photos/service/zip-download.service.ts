@@ -1,13 +1,15 @@
 import { existsSync } from "node:fs";
-import { basename, relative, sep } from "node:path";
+import { basename, dirname, relative, sep } from "node:path";
 import type { Request, Response } from "express";
 import { ZipArchive, type ArchiverError } from "archiver";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { AlbumType } from "@repo/contracts";
 import { db } from "../../../common/db/index.js";
 import { activeMediaCondition, mediaItems } from "../schema/photo.schema.js";
 import { albums, albumMedia } from "../../albums/schema/album.schema.js";
 import { FolderService } from "../../folders/service/folder.service.js";
+import { buildDirectorySubtreeSql } from "../../folders/helper/folder-mutation.helper.js";
+import { deduplicateAncestorDirectories } from "../../folders/helper/folder.helper.js";
 import { PhotoService } from "./photo.service.js";
 import { BadRequestError, NotFoundError } from "../../../common/errors/index.js";
 import { createScopedLogger } from "../../../common/logger/index.js";
@@ -247,8 +249,6 @@ export class ZipDownloadService {
       subPath
     );
 
-    const escapedPrefix = `${resolvedPath.replace(/[\\%_]/g, "\\$&")}${sep}%`;
-
     const rows = db
       .select({
         filename: mediaItems.filename,
@@ -259,17 +259,14 @@ export class ZipDownloadService {
         and(
           eq(mediaItems.libraryId, libraryId),
           eq(mediaItems.spaceId, spaceId),
-          or(
-            eq(mediaItems.directoryPath, resolvedPath),
-            sql`${mediaItems.directoryPath} LIKE ${escapedPrefix} ESCAPE '\\'`
-          ),
+          buildDirectorySubtreeSql(resolvedPath),
           activeMediaCondition()
         )
       )
       .all();
 
     const entries: ZipEntrySource[] = rows.map((row) => {
-      const rel = relative(resolvedPath, row.absolutePath);
+      const rel = relative(resolvedPath, row.absolutePath).split(sep).join("/");
       return {
         absolutePath: row.absolutePath,
         entryName: rel && !rel.startsWith("..") ? rel : row.filename,
@@ -280,5 +277,104 @@ export class ZipDownloadService {
       resolvedPath === rootDir ? library.name : basename(resolvedPath);
 
     await this.streamZipArchive(req, res, folderLabel || "folder", entries);
+  }
+
+  public static async downloadFolderEntries(
+    req: Request,
+    res: Response,
+    spaceId: string,
+    input: {
+      libraryId: string;
+      folderPaths?: string[];
+      mediaIds?: string[];
+      archiveName?: string;
+    }
+  ): Promise<void> {
+    const folderPaths = input.folderPaths ?? [];
+    const mediaIds = Array.from(new Set(input.mediaIds ?? []));
+    if (folderPaths.length === 0 && mediaIds.length === 0) {
+      throw new BadRequestError("Select at least one folder or file to download");
+    }
+
+    const resolvedFolders: { rootDir: string; resolvedPath: string }[] = [];
+    for (const subPath of folderPaths) {
+      resolvedFolders.push(
+        FolderService.resolveLibrarySubpath(input.libraryId, spaceId, subPath)
+      );
+    }
+
+    const dedupedDirPaths = deduplicateAncestorDirectories(
+      resolvedFolders.map((f) => f.resolvedPath)
+    );
+
+    const seenMediaIds = new Set<string>();
+    const entries: ZipEntrySource[] = [];
+
+    for (const dirPath of dedupedDirPaths) {
+      const parentOfDir = dirname(dirPath);
+      const rows = db
+        .select({
+          id: mediaItems.id,
+          filename: mediaItems.filename,
+          absolutePath: mediaItems.absolutePath,
+        })
+        .from(mediaItems)
+        .where(
+          and(
+            eq(mediaItems.libraryId, input.libraryId),
+            eq(mediaItems.spaceId, spaceId),
+            buildDirectorySubtreeSql(dirPath),
+            activeMediaCondition()
+          )
+        )
+        .all();
+
+      for (const row of rows) {
+        if (seenMediaIds.has(row.id)) continue;
+        seenMediaIds.add(row.id);
+        const rel = relative(parentOfDir, row.absolutePath).split(sep).join("/");
+        entries.push({
+          absolutePath: row.absolutePath,
+          entryName: rel && !rel.startsWith("..") ? rel : row.filename,
+        });
+      }
+    }
+
+    if (mediaIds.length > 0) {
+      for (let i = 0; i < mediaIds.length; i += 400) {
+        const slice = mediaIds.slice(i, i + 400);
+        const rows = db
+          .select({
+            id: mediaItems.id,
+            filename: mediaItems.filename,
+            absolutePath: mediaItems.absolutePath,
+          })
+          .from(mediaItems)
+          .where(
+            and(
+              eq(mediaItems.libraryId, input.libraryId),
+              eq(mediaItems.spaceId, spaceId),
+              inArray(mediaItems.id, slice),
+              activeMediaCondition()
+            )
+          )
+          .all();
+
+        for (const row of rows) {
+          if (seenMediaIds.has(row.id)) continue;
+          seenMediaIds.add(row.id);
+          entries.push({
+            absolutePath: row.absolutePath,
+            entryName: row.filename,
+          });
+        }
+      }
+    }
+
+    const label =
+      input.archiveName ||
+      `privategl-files-${new Date().toISOString().slice(0, 10)}`;
+
+    await this.streamZipArchive(req, res, label, entries);
   }
 }

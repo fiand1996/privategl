@@ -1,6 +1,6 @@
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
-import { readdir, rmdir, stat, unlink } from "node:fs/promises";
-import { basename, extname, join, relative, resolve, sep } from "node:path";
+import { readdir, stat, unlink } from "node:fs/promises";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -20,17 +20,22 @@ import { SearchIndexService } from "../../photos/service/search-index.service.js
 import { MlService } from "../../ml/service/ml.service.js";
 import { thumbnailQueue } from "../../../common/queue/index.js";
 import {
+  CopyEntriesInput,
+  CopyEntriesResult,
   CreateFolderInput,
-  DeleteFolderInput,
-  DeleteFolderResult,
+  DeleteEntriesInput,
+  DeleteEntriesResult,
   FolderBrowseResponse,
   FolderSortOption,
   FolderSubdirectory,
   FolderUploadResult,
   MediaType,
-  MoveConflictStrategy,
-  MoveMediaInput,
-  MoveMediaResult,
+  MoveEntriesInput,
+  MoveEntriesResult,
+  RenameFileInput,
+  RenameFileResult,
+  RenameFolderInput,
+  RenameFolderResult,
   SseEventType,
 } from "@repo/contracts";
 import { sseManager } from "../../../common/sse/sse-manager.js";
@@ -45,7 +50,20 @@ import {
   moveFileSafely,
   resolveDiskSubpath,
   resolveUniqueFilePath,
+  validateSegmentName,
 } from "../helper/folder.helper.js";
+import {
+  assertLibrariesReadyForMutation,
+  escapeSqlLike,
+  recalculateLibraryCounts,
+  relocateDirectory,
+  renameMediaFile,
+} from "../helper/folder-mutation.helper.js";
+import {
+  copyFolderEntries,
+  deleteFolderEntries,
+  moveFolderEntries,
+} from "../helper/folder-entries.helper.js";
 
 const log = createScopedLogger("FolderService");
 
@@ -80,10 +98,6 @@ function decodeFolderCursor(
   } catch {
     return null;
   }
-}
-
-function escapeSqlLike(value: string): string {
-  return value.replace(/[\\%_]/g, "\\$&");
 }
 
 export class FolderService {
@@ -349,7 +363,7 @@ export class FolderService {
     return {
       libraryId,
       libraryName: library.name,
-      currentPath: relFromRoot,
+      currentPath: relFromRoot.split(sep).join("/"),
       breadcrumbs,
       folders: subfolders,
       media,
@@ -364,21 +378,8 @@ export class FolderService {
     spaceId: string,
     input: CreateFolderInput
   ): Promise<FolderSubdirectory> {
-    const cleanName = input.name.trim();
-    if (
-      !cleanName ||
-      cleanName === "." ||
-      cleanName === ".." ||
-      cleanName.startsWith(".") ||
-      cleanName.includes("/") ||
-      cleanName.includes("\\") ||
-      cleanName.includes("\0")
-    ) {
-      throw new BadRequestError("Invalid folder name");
-    }
-    if (Buffer.byteLength(cleanName, "utf8") > 255) {
-      throw new BadRequestError("Folder name exceeds maximum 255-byte filesystem limit");
-    }
+    const cleanName = validateSegmentName(input.name, "folder name");
+    assertLibrariesReadyForMutation([input.libraryId]);
 
     const { rootDir, resolvedPath: parentDir } = this.resolveLibrarySubpath(
       input.libraryId,
@@ -400,7 +401,7 @@ export class FolderService {
       throw err;
     }
 
-    const relPath = relative(rootDir, targetDir);
+    const relPath = relative(rootDir, targetDir).split(sep).join("/");
     log.info({ libraryId: input.libraryId, relPath }, "Created folder");
 
     return {
@@ -411,213 +412,60 @@ export class FolderService {
     };
   }
 
-  public static async deleteEmptyFolder(
+  public static async renameFile(
     spaceId: string,
-    input: DeleteFolderInput
-  ): Promise<DeleteFolderResult> {
+    input: RenameFileInput
+  ): Promise<RenameFileResult> {
+    const { rootDir } = this.resolveLibrarySubpath(input.libraryId, spaceId);
+    return renameMediaFile(spaceId, rootDir, input);
+  }
+
+  public static async renameFolder(
+    spaceId: string,
+    input: RenameFolderInput
+  ): Promise<RenameFolderResult> {
     const { rootDir, resolvedPath } = this.resolveLibrarySubpath(
       input.libraryId,
       spaceId,
       input.path
     );
-
-    if (resolvedPath === rootDir) {
-      throw new BadRequestError("Cannot delete the root library directory");
-    }
-
-    const targetStat = await stat(resolvedPath);
-    if (!targetStat.isDirectory()) {
-      throw new BadRequestError("Target path is not a folder");
-    }
-
-    const entries = await readdir(resolvedPath);
-    if (entries.length > 0) {
-      throw new BadRequestError(
-        "Folder is not empty. Remove or move all files and subfolders inside first."
-      );
-    }
-
-    try {
-      await rmdir(resolvedPath);
-    } catch (err) {
-      if (isReadOnlyFsError(err)) {
-        throw new ForbiddenError("Library storage is read-only or lacks write permission");
-      }
-      const code = (err as NodeJS.ErrnoException)?.code;
-      if (code === "ENOTEMPTY" || code === "EEXIST") {
-        throw new BadRequestError(
-          "Folder is not empty. Remove or move all files and subfolders inside first."
-        );
-      }
-      throw err;
-    }
-
-    await ScannerService.syncDirectoryAlbums(
-      input.libraryId,
-      spaceId,
-      rootDir,
-      new Set([resolvedPath])
-    );
-
-    const relPath = relative(rootDir, resolvedPath);
-    log.info({ libraryId: input.libraryId, relPath }, "Deleted empty folder");
-
-    return {
-      deleted: true,
-      path: relPath,
-    };
+    const parentDirPath = dirname(resolvedPath);
+    return relocateDirectory(spaceId, {
+      sourceLibraryId: input.libraryId,
+      sourceRootDir: rootDir,
+      sourceDirPath: resolvedPath,
+      targetLibraryId: input.libraryId,
+      targetRootDir: rootDir,
+      targetParentDirPath: parentDirPath,
+      newName: input.newName,
+    });
   }
 
-  public static async moveMedia(
+  public static async moveEntries(
     spaceId: string,
-    input: MoveMediaInput
-  ): Promise<MoveMediaResult> {
-    const {
-      library: targetLib,
-      rootDir: targetRootDir,
-      resolvedPath: targetDirPath,
-    } = this.resolveLibrarySubpath(input.targetLibraryId, spaceId, input.targetPath);
-
-    const uniqueIds = Array.from(new Set(input.mediaIds));
-    const itemsToMove: (typeof mediaItems.$inferSelect)[] = [];
-    for (let i = 0; i < uniqueIds.length; i += 400) {
-      const slice = uniqueIds.slice(i, i + 400);
-      const batch = db
-        .select()
-        .from(mediaItems)
-        .where(and(inArray(mediaItems.id, slice), eq(mediaItems.spaceId, spaceId)))
-        .all();
-      itemsToMove.push(...batch);
-    }
-
-    if (itemsToMove.length === 0) {
-      throw new NotFoundError("No matching media items found to move");
-    }
-
-    const movedIds: string[] = [];
-    const errors: string[] = [];
-    let skippedCount = 0;
-
-    const touchedDirsByLib = new Map<string, { rootDir: string; dirs: Set<string> }>();
-    const touchDir = (libId: string, rootDir: string, dirPath: string) => {
-      let entry = touchedDirsByLib.get(libId);
-      if (!entry) {
-        entry = { rootDir, dirs: new Set() };
-        touchedDirsByLib.set(libId, entry);
-      }
-      entry.dirs.add(dirPath);
-    };
-
-    const libRootCache = new Map<string, string>();
-    const getLibRoot = (libId: string): string => {
-      const cached = libRootCache.get(libId);
-      if (cached) return cached;
-      const lib = db.select().from(libraries).where(eq(libraries.id, libId)).get();
-      const root = lib ? resolve(lib.path) : "";
-      libRootCache.set(libId, root);
-      return root;
-    };
-
-    const conflictStrategy = input.conflictStrategy ?? MoveConflictStrategy.RENAME;
-    let crossLibraryCount = 0;
-
-    for (const item of itemsToMove) {
-      if (item.trashedAt) {
-        errors.push(`${item.filename}: cannot move trashed items`);
-        continue;
-      }
-
-      if (item.libraryId === targetLib.id && item.directoryPath === targetDirPath) {
-        skippedCount++;
-        continue;
-      }
-
-      if (!existsSync(item.absolutePath)) {
-        errors.push(`${item.filename}: source file not found on disk`);
-        continue;
-      }
-
-      const targetFileExists = existsSync(join(targetDirPath, item.filename));
-      if (targetFileExists && conflictStrategy === MoveConflictStrategy.SKIP) {
-        skippedCount++;
-        continue;
-      }
-
-      const { destPath, finalFilename } = resolveUniqueFilePath(targetDirPath, item.filename);
-      const destRelPath = relative(targetRootDir, destPath);
-
-      try {
-        await moveFileSafely(item.absolutePath, destPath);
-
-        db.transaction((tx) => {
-          tx.update(mediaItems)
-            .set({
-              libraryId: targetLib.id,
-              directoryPath: targetDirPath,
-              filename: finalFilename,
-              relativePath: destRelPath,
-              absolutePath: destPath,
-              updatedAt: new Date(),
-            })
-            .where(eq(mediaItems.id, item.id))
-            .run();
-        });
-
-        movedIds.push(item.id);
-
-        const srcRoot = getLibRoot(item.libraryId);
-        if (srcRoot) touchDir(item.libraryId, srcRoot, item.directoryPath);
-        touchDir(targetLib.id, targetRootDir, targetDirPath);
-
-        if (item.libraryId !== targetLib.id) {
-          crossLibraryCount++;
-        }
-      } catch (err) {
-        if (isReadOnlyFsError(err)) {
-          throw new ForbiddenError("Library storage is read-only or lacks write permission");
-        }
-        const msg = err instanceof Error ? err.message : "Move failed";
-        errors.push(`${item.filename}: ${msg}`);
-      }
-    }
-
-    // Sync Directory Album covers and Library itemCounts after batch move
-    if (movedIds.length > 0) {
-      SearchIndexService.syncMediaIds(movedIds);
-    }
-    for (const [libId, { rootDir, dirs }] of touchedDirsByLib.entries()) {
-      await ScannerService.syncDirectoryAlbums(libId, spaceId, rootDir, dirs);
-    }
-
-    if (crossLibraryCount > 0) {
-      const affectedLibIds = new Set(itemsToMove.map((i) => i.libraryId));
-      affectedLibIds.add(targetLib.id);
-      for (const libId of affectedLibIds) {
-        const count =
-          db
-            .select({ count: sql<number>`count(*)` })
-            .from(mediaItems)
-            .where(eq(mediaItems.libraryId, libId))
-            .get()?.count ?? 0;
-        db.update(libraries)
-          .set({ itemCount: count, updatedAt: new Date() })
-          .where(eq(libraries.id, libId))
-          .run();
-      }
-    }
-
-    log.info(
-      { targetLibraryId: targetLib.id, targetDirPath, movedCount: movedIds.length },
-      "Moved media files"
+    input: MoveEntriesInput
+  ): Promise<MoveEntriesResult> {
+    return moveFolderEntries(spaceId, input, (libId, subPath) =>
+      this.resolveLibrarySubpath(libId, spaceId, subPath)
     );
+  }
 
-    return {
-      movedCount: movedIds.length,
-      skippedCount,
-      failedCount: errors.length,
-      movedIds,
-      errors,
-    };
+  public static async copyEntries(
+    spaceId: string,
+    input: CopyEntriesInput
+  ): Promise<CopyEntriesResult> {
+    return copyFolderEntries(spaceId, input, (libId, subPath) =>
+      this.resolveLibrarySubpath(libId, spaceId, subPath)
+    );
+  }
+
+  public static async deleteEntries(
+    spaceId: string,
+    input: DeleteEntriesInput
+  ): Promise<DeleteEntriesResult> {
+    return deleteFolderEntries(spaceId, input, (libId, subPath) =>
+      this.resolveLibrarySubpath(libId, spaceId, subPath)
+    );
   }
 
   public static async uploadFileStream(
@@ -656,6 +504,7 @@ export class FolderService {
       spaceId,
       targetSubPath
     );
+    assertLibrariesReadyForMutation([libraryId]);
 
     // Stage to hidden temp file first so concurrent scanners ignore partial uploads
     const tempFilename = `.upload-${randomUUID()}${ext}`;
@@ -713,18 +562,7 @@ export class FolderService {
           .run();
       });
       SearchIndexService.syncMediaIds([mediaId]);
-
-      const count =
-        db
-          .select({ count: sql<number>`count(*)` })
-          .from(mediaItems)
-          .where(eq(mediaItems.libraryId, libraryId))
-          .get()?.count ?? 0;
-
-      db.update(libraries)
-        .set({ itemCount: count, updatedAt: new Date() })
-        .where(eq(libraries.id, libraryId))
-        .run();
+      recalculateLibraryCounts([libraryId]);
 
       await ScannerService.syncDirectoryAlbums(libraryId, spaceId, rootDir, new Set([targetDirPath]));
 

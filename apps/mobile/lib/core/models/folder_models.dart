@@ -90,30 +90,149 @@ class FolderBrowseResponse {
   }
 }
 
-class MoveMediaResult {
-  const MoveMediaResult({
-    required this.movedCount,
+class RenameFileResult {
+  const RenameFileResult({
+    required this.item,
+    required this.previousFilename,
+  });
+
+  final MediaItemRecord item;
+  final String previousFilename;
+
+  factory RenameFileResult.fromJson(Map<String, dynamic> json) {
+    return RenameFileResult(
+      item: MediaItemRecord.fromJson(json['item'] as Map<String, dynamic>),
+      previousFilename: json['previousFilename'] as String? ?? '',
+    );
+  }
+}
+
+class RenameFolderResult {
+  const RenameFolderResult({
+    required this.previousPath,
+    required this.newPath,
+    required this.name,
+    required this.updatedMediaCount,
+  });
+
+  final String previousPath;
+  final String newPath;
+  final String name;
+  final int updatedMediaCount;
+
+  factory RenameFolderResult.fromJson(Map<String, dynamic> json) {
+    return RenameFolderResult(
+      previousPath: json['previousPath'] as String? ?? '',
+      newPath: json['newPath'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      updatedMediaCount: (json['updatedMediaCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class MoveEntriesResult {
+  const MoveEntriesResult({
+    required this.movedFoldersCount,
+    required this.movedMediaCount,
     required this.skippedCount,
     required this.failedCount,
-    required this.movedIds,
+    required this.movedFolderPaths,
+    required this.movedMediaIds,
     required this.errors,
   });
 
-  final int movedCount;
+  final int movedFoldersCount;
+  final int movedMediaCount;
   final int skippedCount;
   final int failedCount;
-  final List<String> movedIds;
+  final List<String> movedFolderPaths;
+  final List<String> movedMediaIds;
   final List<String> errors;
 
-  factory MoveMediaResult.fromJson(Map<String, dynamic> json) {
-    return MoveMediaResult(
-      movedCount: (json['movedCount'] as num?)?.toInt() ?? 0,
+  factory MoveEntriesResult.fromJson(Map<String, dynamic> json) {
+    return MoveEntriesResult(
+      movedFoldersCount: (json['movedFoldersCount'] as num?)?.toInt() ?? 0,
+      movedMediaCount: (json['movedMediaCount'] as num?)?.toInt() ?? 0,
       skippedCount: (json['skippedCount'] as num?)?.toInt() ?? 0,
       failedCount: (json['failedCount'] as num?)?.toInt() ?? 0,
-      movedIds: (json['movedIds'] as List<dynamic>? ?? const [])
+      movedFolderPaths: (json['movedFolderPaths'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toList(),
+      movedMediaIds: (json['movedMediaIds'] as List<dynamic>? ?? const [])
           .whereType<String>()
           .toList(),
       errors: (json['errors'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toList(),
+    );
+  }
+}
+
+class CopyEntriesResult {
+  const CopyEntriesResult({
+    required this.copiedFoldersCount,
+    required this.copiedMediaCount,
+    required this.skippedCount,
+    required this.failedCount,
+    required this.copiedFolderPaths,
+    required this.copiedMediaIds,
+    required this.errors,
+  });
+
+  final int copiedFoldersCount;
+  final int copiedMediaCount;
+  final int skippedCount;
+  final int failedCount;
+  final List<String> copiedFolderPaths;
+  final List<String> copiedMediaIds;
+  final List<String> errors;
+
+  factory CopyEntriesResult.fromJson(Map<String, dynamic> json) {
+    return CopyEntriesResult(
+      copiedFoldersCount: (json['copiedFoldersCount'] as num?)?.toInt() ?? 0,
+      copiedMediaCount: (json['copiedMediaCount'] as num?)?.toInt() ?? 0,
+      skippedCount: (json['skippedCount'] as num?)?.toInt() ?? 0,
+      failedCount: (json['failedCount'] as num?)?.toInt() ?? 0,
+      copiedFolderPaths:
+          (json['copiedFolderPaths'] as List<dynamic>? ?? const [])
+              .whereType<String>()
+              .toList(),
+      copiedMediaIds: (json['copiedMediaIds'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toList(),
+      errors: (json['errors'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .toList(),
+    );
+  }
+}
+
+class DeleteEntriesResult {
+  const DeleteEntriesResult({
+    required this.deletedFoldersCount,
+    required this.deletedMediaCount,
+    required this.deletedNonMediaCount,
+    required this.deletedFolderPaths,
+    required this.deletedMediaIds,
+  });
+
+  final int deletedFoldersCount;
+  final int deletedMediaCount;
+  final int deletedNonMediaCount;
+  final List<String> deletedFolderPaths;
+  final List<String> deletedMediaIds;
+
+  factory DeleteEntriesResult.fromJson(Map<String, dynamic> json) {
+    return DeleteEntriesResult(
+      deletedFoldersCount: (json['deletedFoldersCount'] as num?)?.toInt() ?? 0,
+      deletedMediaCount: (json['deletedMediaCount'] as num?)?.toInt() ?? 0,
+      deletedNonMediaCount:
+          (json['deletedNonMediaCount'] as num?)?.toInt() ?? 0,
+      deletedFolderPaths:
+          (json['deletedFolderPaths'] as List<dynamic>? ?? const [])
+              .whereType<String>()
+              .toList(),
+      deletedMediaIds: (json['deletedMediaIds'] as List<dynamic>? ?? const [])
           .whereType<String>()
           .toList(),
     );

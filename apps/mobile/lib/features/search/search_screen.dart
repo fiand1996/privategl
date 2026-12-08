@@ -929,17 +929,6 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
                   await _runSearch();
                 }
               },
-              onMove: () async {
-                final res = await showMoveToFolderSheet(
-                  context,
-                  api,
-                  mediaIds: _selectedIds.toList(),
-                );
-                if (res != null && mounted) {
-                  clearSelection();
-                  await _runSearch();
-                }
-              },
               onShare: () => shareSelectedMediaFiles(
                 context,
                 api,

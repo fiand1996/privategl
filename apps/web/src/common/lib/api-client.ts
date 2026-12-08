@@ -34,6 +34,8 @@ import type {
   BulkUpdateMediaInput,
   CleanupThumbnailsResult,
   ThumbnailCacheStats,
+  CopyEntriesInput,
+  CopyEntriesResult,
   CreateApiKeyInput,
   CreateApiKeyResult,
   CreateAssistantProviderInput,
@@ -46,8 +48,8 @@ import type {
   CreateVirtualAlbumInput,
   DatabaseBackupListResponse,
   DatabaseBackupRecord,
-  DeleteFolderInput,
-  DeleteFolderResult,
+  DeleteEntriesInput,
+  DeleteEntriesResult,
   DeleteMediaResult,
   DuplicatesResponse,
   EditPhotoInput,
@@ -75,8 +77,8 @@ import type {
   MediaTimelineResponse,
   MediaTimelineView,
   MergePeopleInput,
-  MoveMediaInput,
-  MoveMediaResult,
+  MoveEntriesInput,
+  MoveEntriesResult,
   NearDuplicatesResponse,
   OidcAdminConfig,
   OidcPublicConfig,
@@ -91,6 +93,10 @@ import type {
   RegenerateThumbnailsResult,
   RegisterInput,
   ReleaseUpdateStatus,
+  RenameFileInput,
+  RenameFileResult,
+  RenameFolderInput,
+  RenameFolderResult,
   SingleUpdateMediaInput,
   SpaceAssistantPolicy,
   SpaceRecord,
@@ -685,17 +691,64 @@ export const api = {
       buildSignedUrl("/folders/download-zip", { libraryId, path }),
     createFolder: (input: CreateFolderInput) =>
       api.post<FolderSubdirectory>("/folders/mkdir", input),
-    deleteFolder: (input: DeleteFolderInput) => {
-      const params = new URLSearchParams({
-        libraryId: input.libraryId,
-        path: input.path,
-      });
-      return api.delete<DeleteFolderResult>(`/folders?${params.toString()}`);
-    },
-    move: async (input: MoveMediaInput): Promise<MoveMediaResult> => {
-      const res = await api.post<MoveMediaResult>("/folders/move", input);
+    renameFile: (input: RenameFileInput) =>
+      api.patch<RenameFileResult>("/folders/file/rename", input),
+    renameFolder: (input: RenameFolderInput) =>
+      api.patch<RenameFolderResult>("/folders/rename", input),
+    moveEntries: async (input: MoveEntriesInput): Promise<MoveEntriesResult> => {
+      const res = await api.post<MoveEntriesResult>("/folders/entries/move", input);
       window.dispatchEvent(new Event("privategl:stats-dirty"));
       return res;
+    },
+    copyEntries: async (input: CopyEntriesInput): Promise<CopyEntriesResult> => {
+      const res = await api.post<CopyEntriesResult>("/folders/entries/copy", input);
+      window.dispatchEvent(new Event("privategl:stats-dirty"));
+      return res;
+    },
+    deleteEntries: async (input: DeleteEntriesInput): Promise<DeleteEntriesResult> => {
+      const res = await api.post<DeleteEntriesResult>("/folders/entries/delete", input);
+      window.dispatchEvent(new Event("privategl:stats-dirty"));
+      return res;
+    },
+    downloadEntriesZip: (input: {
+      libraryId: string;
+      folderPaths?: string[];
+      mediaIds?: string[];
+      archiveName?: string;
+    }) => {
+      const folderPaths = input.folderPaths ?? [];
+      const mediaIds = input.mediaIds ?? [];
+      if (folderPaths.length === 0 && mediaIds.length === 0) {
+        throw new Error("Select at least one folder or file to download");
+      }
+
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = buildSignedUrl("/folders/entries/download-zip");
+      form.style.display = "none";
+
+      const fields: Record<string, string> = {
+        libraryId: input.libraryId,
+        folderPaths: JSON.stringify(folderPaths),
+        mediaIds: JSON.stringify(mediaIds),
+      };
+      if (input.archiveName) {
+        fields.archiveName = input.archiveName;
+      }
+
+      for (const [name, value] of Object.entries(fields)) {
+        const el = document.createElement("input");
+        el.type = "hidden";
+        el.name = name;
+        el.value = value;
+        form.appendChild(el);
+      }
+
+      document.body.appendChild(form);
+      form.submit();
+      window.setTimeout(() => {
+        form.remove();
+      }, 5000);
     },
     uploadFile: ({
       libraryId,

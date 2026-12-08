@@ -4,7 +4,7 @@ import '../../core/theme/app_tokens.dart';
 enum MediaSelectionScope { library, archive, trash, album }
 
 /// Web-aligned floating bottom pill bar (`MediaSelectionBar.tsx`) displayed when
-/// one or more media items are selected in Photos, Folders, Archive, Trash, or
+/// one or more media items are selected in Photos, Archive, Trash, Search, or
 /// Album views.
 class MediaSelectionBar extends StatefulWidget {
   const MediaSelectionBar({
@@ -24,7 +24,6 @@ class MediaSelectionBar extends StatefulWidget {
     this.onRemoveFromAlbum,
     this.onPeople,
     this.onTags,
-    this.onMove,
     this.onShare,
     this.onArchive,
     this.onUnarchive,
@@ -48,7 +47,6 @@ class MediaSelectionBar extends StatefulWidget {
   final VoidCallback? onRemoveFromAlbum;
   final VoidCallback? onPeople;
   final VoidCallback? onTags;
-  final VoidCallback? onMove;
   final VoidCallback? onShare;
   final VoidCallback? onArchive;
   final VoidCallback? onUnarchive;
@@ -285,16 +283,6 @@ class _MediaSelectionBarState extends State<MediaSelectionBar> {
                               color: p.contentSecondary,
                               busy: widget.busy,
                               onTap: widget.onTags!,
-                            ),
-                          if (widget.scope == MediaSelectionScope.library &&
-                              widget.isOwner &&
-                              widget.onMove != null)
-                            _SelectionPillAction(
-                              icon: Icons.drive_file_move_outlined,
-                              label: 'Move',
-                              color: p.contentSecondary,
-                              busy: widget.busy,
-                              onTap: widget.onMove!,
                             ),
                           if (widget.scope != MediaSelectionScope.trash &&
                               widget.onShare != null)

@@ -2,7 +2,7 @@ import type { MoveConflictStrategy } from "./enums.js";
 import type { MediaItemRecord } from "./photos.js";
 
 // ==========================================
-// Folder Explorer DTOs
+// Folder File Manager DTOs
 // ==========================================
 
 export interface FolderBreadcrumb {
@@ -50,33 +50,85 @@ export interface CreateFolderInput {
   name: string;
 }
 
-export interface DeleteFolderInput {
+export interface FolderUploadResult {
+  item: MediaItemRecord;
+  finalFilename: string;
+  renamed: boolean;
+}
+
+export interface RenameFileInput {
+  libraryId: string;
+  mediaId: string;
+  newFilename: string;
+}
+
+export interface RenameFileResult {
+  item: MediaItemRecord;
+  previousFilename: string;
+}
+
+export interface RenameFolderInput {
   libraryId: string;
   path: string;
+  newName: string;
 }
 
-export interface DeleteFolderResult {
-  deleted: boolean;
-  path: string;
+export interface RenameFolderResult {
+  previousPath: string;
+  newPath: string;
+  name: string;
+  updatedMediaCount: number;
 }
 
-export interface MoveMediaInput {
-  mediaIds: string[];
+export interface MoveEntriesInput {
+  sourceLibraryId: string;
+  folderPaths?: string[];
+  mediaIds?: string[];
   targetLibraryId: string;
   targetPath?: string;
   conflictStrategy?: MoveConflictStrategy;
 }
 
-export interface MoveMediaResult {
-  movedCount: number;
+export interface MoveEntriesResult {
+  movedFoldersCount: number;
+  movedMediaCount: number;
   skippedCount: number;
   failedCount: number;
-  movedIds: string[];
+  movedFolderPaths: string[];
+  movedMediaIds: string[];
   errors: string[];
 }
 
-export interface FolderUploadResult {
-  item: MediaItemRecord;
-  finalFilename: string;
-  renamed: boolean;
+export interface CopyEntriesInput {
+  sourceLibraryId: string;
+  folderPaths?: string[];
+  mediaIds?: string[];
+  targetLibraryId: string;
+  targetPath?: string;
+  conflictStrategy?: MoveConflictStrategy;
+}
+
+export interface CopyEntriesResult {
+  copiedFoldersCount: number;
+  copiedMediaCount: number;
+  skippedCount: number;
+  failedCount: number;
+  copiedFolderPaths: string[];
+  copiedMediaIds: string[];
+  errors: string[];
+}
+
+export interface DeleteEntriesInput {
+  libraryId: string;
+  folderPaths?: string[];
+  mediaIds?: string[];
+  deleteNonMedia?: boolean;
+}
+
+export interface DeleteEntriesResult {
+  deletedFoldersCount: number;
+  deletedMediaCount: number;
+  deletedNonMediaCount: number;
+  deletedFolderPaths: string[];
+  deletedMediaIds: string[];
 }

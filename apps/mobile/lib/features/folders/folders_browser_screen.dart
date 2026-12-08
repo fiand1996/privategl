@@ -1,15 +1,16 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../common/widgets/bulk_action_sheets.dart';
-import '../../common/widgets/media_selection_bar.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/folder_models.dart';
 import '../../core/models/library_models.dart';
 import '../../core/models/media_models.dart';
 import '../../core/models/sse_models.dart';
+import '../../core/network/api_exception.dart';
 import '../../core/network/sse_service.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
@@ -17,7 +18,9 @@ import '../lightbox/lightbox_screen.dart';
 import '../spaces/space_provider.dart';
 import '../timeline/timeline_provider.dart';
 import 'folder_cache_provider.dart';
+import 'widgets/folder_destination_sheet.dart';
 import 'widgets/folder_explorer_items.dart';
+import 'widgets/folder_selection_bar.dart';
 
 class FoldersBrowserScreen extends ConsumerStatefulWidget {
   const FoldersBrowserScreen({
@@ -37,6 +40,9 @@ class FoldersBrowserScreen extends ConsumerStatefulWidget {
 }
 
 class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
+  static String _folderKey(String path) => 'folder:$path';
+  static String _mediaKey(String id) => 'media:$id';
+
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
   final List<({String libraryId, String path})> _pathHistory = [];
@@ -51,6 +57,7 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   List<FolderBreadcrumb> _breadcrumbs = const [];
   List<FolderEntryRecord> _folders = const [];
   List<MediaItemRecord> _media = const [];
+  int _totalMedia = 0;
   String? _cursor;
   bool _hasMore = false;
   bool _loading = true;
@@ -63,8 +70,8 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   late FolderSortOption _sortOption;
   late bool _gridView;
   bool _selectionMode = false;
-  bool _bulkBusy = false;
-  final Set<String> _selectedIds = {};
+  bool _actionBusy = false;
+  final Set<String> _selectedKeys = {};
   StreamSubscription<SseEvent>? _sseSub;
   Timer? _sseReloadTimer;
 
@@ -97,6 +104,7 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         _breadcrumbs = cachedEntry.breadcrumbs;
         _folders = cachedEntry.folders;
         _media = cachedEntry.media;
+        _totalMedia = cachedEntry.totalMedia ?? cachedEntry.media.length;
         _cursor = cachedEntry.nextCursor;
         _hasMore = cachedEntry.hasMore;
         _loading = false;
@@ -203,7 +211,7 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
       _closeSearch();
       return true;
     }
-    if (_selectionMode || _selectedIds.isNotEmpty) {
+    if (_selectionMode || _selectedKeys.isNotEmpty) {
       _clearSelection();
       return true;
     }
@@ -252,7 +260,11 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
           final key = _cacheKeyFor(libraryId: selected, path: targetPath);
           final cached = ref.read(folderCacheProvider.notifier).get(key);
           if (cached?.dirty ?? false) {
-            await _loadFolder(libraryId: selected, path: targetPath, silent: true);
+            await _loadFolder(
+              libraryId: selected,
+              path: targetPath,
+              silent: true,
+            );
           }
         } else {
           await _navigateToPath(
@@ -316,11 +328,12 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         _selectedLibraryId = nextLibId;
         _currentPath = path;
         if (locationChanged) _searchExpanded = false;
-        _selectedIds.clear();
+        _selectedKeys.clear();
         _selectionMode = false;
         _breadcrumbs = cached.breadcrumbs;
         _folders = cached.folders;
         _media = cached.media;
+        _totalMedia = cached.totalMedia ?? cached.media.length;
         _cursor = cached.nextCursor;
         _hasMore = cached.hasMore;
         _loading = false;
@@ -373,7 +386,7 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
           _selectedLibraryId = targetLibraryId;
           _currentPath = nextPath;
           if (pathChanged) _searchExpanded = false;
-          _selectedIds.clear();
+          _selectedKeys.clear();
           _selectionMode = false;
           _loading = true;
           _error = null;
@@ -386,28 +399,38 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
       await api.ensureFreshSession();
       final queryText = _searchCtrl.text.trim();
       final res = await api.browseFolders(
-            libraryId: targetLibraryId,
-            path: nextPath,
-            cursor: append ? _cursor : null,
-            sort: _sortOption,
-            search: queryText,
-          );
+        libraryId: targetLibraryId,
+        path: nextPath,
+        cursor: append ? _cursor : null,
+        sort: _sortOption,
+        search: queryText,
+      );
       if (!mounted || seq != _loadSeq) return;
       setState(() {
         _breadcrumbs = res.breadcrumbs;
-        _folders = res.folders;
+        if (!append) {
+          _folders = res.folders;
+        }
         if (append) {
           final seen = _media.map((m) => m.id).toSet();
           _media = [
             ..._media,
             ...res.media.where((m) => !seen.contains(m.id)),
           ];
+          if (res.totalMedia >= 0) {
+            _totalMedia = res.totalMedia;
+          }
         } else {
           _media = res.media;
-          if (silent && _selectedIds.isNotEmpty) {
-            final validIds = _media.map((m) => m.id).toSet();
-            _selectedIds.removeWhere((id) => !validIds.contains(id));
-            if (_selectedIds.isEmpty) _selectionMode = false;
+          _totalMedia =
+              res.totalMedia >= 0 ? res.totalMedia : res.media.length;
+          if (silent && _selectedKeys.isNotEmpty) {
+            final validKeys = {
+              ..._folders.map((f) => _folderKey(f.path)),
+              ..._media.map((m) => _mediaKey(m.id)),
+            };
+            _selectedKeys.removeWhere((k) => !validKeys.contains(k));
+            if (_selectedKeys.isEmpty) _selectionMode = false;
           }
         }
         _cursor = res.nextCursor;
@@ -428,8 +451,9 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
               libraryId: targetLibraryId,
               path: nextPath,
               breadcrumbs: res.breadcrumbs,
-              folders: res.folders,
+              folders: _folders,
               media: _media,
+              totalMedia: _totalMedia,
               nextCursor: res.nextCursor,
               hasMore: res.hasMore,
               scrollOffset: (append || silent) ? offset : 0.0,
@@ -488,6 +512,77 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
   }
 
+  // ==========================================
+  // Unified Selection (Folders + Media Files)
+  // ==========================================
+
+  List<String> get _selectedFolderPaths => _selectedKeys
+      .where((k) => k.startsWith('folder:'))
+      .map((k) => k.substring(7))
+      .toList();
+
+  List<String> get _selectedMediaIds => _selectedKeys
+      .where((k) => k.startsWith('media:'))
+      .map((k) => k.substring(6))
+      .toList();
+
+  bool get _isSelecting => _selectionMode || _selectedKeys.isNotEmpty;
+
+  int get _totalLoadedEntries => _folders.length + _media.length;
+
+  void _toggleEntryKey(String key) {
+    setState(() {
+      if (!_selectionMode) _selectionMode = true;
+      if (_selectedKeys.contains(key)) {
+        _selectedKeys.remove(key);
+        if (_selectedKeys.isEmpty) _selectionMode = false;
+      } else {
+        _selectedKeys.add(key);
+      }
+    });
+  }
+
+  void _enterSelectionWithKey(String key) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectionMode = true;
+      _selectedKeys.add(key);
+    });
+  }
+
+  void _toggleSelectMode() {
+    setState(() {
+      if (_selectionMode || _selectedKeys.isNotEmpty) {
+        _selectionMode = false;
+        _selectedKeys.clear();
+      } else {
+        _selectionMode = true;
+      }
+    });
+  }
+
+  void _selectAllVisible() {
+    if (_totalLoadedEntries == 0) return;
+    setState(() {
+      _selectionMode = true;
+      _selectedKeys
+        ..clear()
+        ..addAll(_folders.map((f) => _folderKey(f.path)))
+        ..addAll(_media.map((m) => _mediaKey(m.id)));
+    });
+  }
+
+  void _clearSelection() {
+    setState(() {
+      _selectionMode = false;
+      _selectedKeys.clear();
+    });
+  }
+
+  // ==========================================
+  // File Manager Operations
+  // ==========================================
+
   Future<void> _showCreateFolderDialog() async {
     final libraryId = _selectedLibraryId;
     if (libraryId == null) return;
@@ -500,6 +595,9 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
           controller: nameCtrl,
           autofocus: true,
           decoration: const InputDecoration(labelText: 'Folder Name'),
+          onSubmitted: (_) {
+            if (nameCtrl.text.trim().isNotEmpty) Navigator.of(ctx).pop(true);
+          },
         ),
         actions: [
           TextButton(
@@ -541,15 +639,228 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
   }
 
-  Future<void> _confirmDeleteFolder(FolderEntryRecord folder) async {
+  Future<void> _renameSelectedSingle() async {
+    if (_selectedKeys.length != 1) return;
+    final onlyKey = _selectedKeys.first;
+    if (onlyKey.startsWith('folder:')) {
+      final path = onlyKey.substring(7);
+      final folder = _folders.where((f) => f.path == path).firstOrNull;
+      if (folder != null) {
+        await _showRenameDialog(folder: folder);
+      }
+      return;
+    }
+    if (onlyKey.startsWith('media:')) {
+      final id = onlyKey.substring(6);
+      final item = _media.where((m) => m.id == id).firstOrNull;
+      if (item != null) {
+        await _showRenameDialog(file: item);
+      }
+    }
+  }
+
+  Future<void> _showRenameDialog({
+    FolderEntryRecord? folder,
+    MediaItemRecord? file,
+  }) async {
     final libraryId = _selectedLibraryId;
-    if (libraryId == null) return;
+    if (libraryId == null || (folder == null && file == null)) return;
+
+    final isFolder = folder != null;
+    final initialValue = isFolder ? folder.name : file!.filename;
+    final ctrl = TextEditingController(text: initialValue);
+
+    final nextName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isFolder ? 'Rename Folder' : 'Rename File'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: isFolder ? 'Folder Name' : 'Filename',
+          ),
+          onSubmitted: (v) {
+            if (v.trim().isNotEmpty) Navigator.of(ctx).pop(v.trim());
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final trimmed = ctrl.text.trim();
+              if (trimmed.isNotEmpty) Navigator.of(ctx).pop(trimmed);
+            },
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (nextName == null ||
+        nextName.isEmpty ||
+        nextName == initialValue ||
+        !mounted) {
+      return;
+    }
+
+    setState(() => _actionBusy = true);
+    try {
+      final api = ref.read(apiClientProvider);
+      if (isFolder) {
+        final res = await api.renameFolder(
+          libraryId: libraryId,
+          path: folder.path,
+          newName: nextName,
+        );
+        if (!mounted) return;
+        ref.read(folderCacheProvider.notifier).markAllDirty();
+        _clearSelection();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Renamed folder to "${res.name}"')),
+        );
+        await _loadFolder(silent: true);
+      } else {
+        final res = await api.renameFile(
+          libraryId: libraryId,
+          mediaId: file!.id,
+          newFilename: nextName,
+        );
+        if (!mounted) return;
+        setState(() {
+          _media =
+              _media.map((m) => m.id == res.item.id ? res.item : m).toList();
+        });
+        ref.read(folderCacheProvider.notifier).patchMedia(res.item);
+        ref.read(timelineProvider.notifier).patchItem(res.item);
+        _clearSelection();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Renamed to "${res.item.filename}"')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _actionBusy = false);
+    }
+  }
+
+  Future<void> _openDestinationSheet(
+    FolderDestinationMode mode, {
+    required List<String> folderPaths,
+    required List<String> mediaIds,
+  }) async {
+    final libraryId = _selectedLibraryId;
+    if (libraryId == null ||
+        (folderPaths.isEmpty && mediaIds.isEmpty) ||
+        _actionBusy) {
+      return;
+    }
+
+    final outcome = await showFolderDestinationSheet(
+      context,
+      ref.read(apiClientProvider),
+      mode: mode,
+      sourceLibraryId: libraryId,
+      currentPath: _currentPath,
+      folderPaths: folderPaths,
+      mediaIds: mediaIds,
+      onFolderCreated: () {
+        ref.read(folderCacheProvider.notifier).markAllDirty();
+      },
+    );
+    if (outcome == null || !mounted) return;
+
+    ref.read(folderCacheProvider.notifier).markAllDirty();
+    _clearSelection();
+    await _loadFolder(silent: true);
+    await ref.read(timelineProvider.notifier).loadInitial(silent: true);
+    if (!mounted) return;
+
+    final String message;
+    if (outcome.moveResult != null) {
+      final res = outcome.moveResult!;
+      final parts = <String>[];
+      if (res.movedFoldersCount > 0) {
+        parts.add('${res.movedFoldersCount} folder(s)');
+      }
+      if (res.movedMediaCount > 0) {
+        parts.add('${res.movedMediaCount} file(s)');
+      }
+      if (parts.isNotEmpty) {
+        message = 'Moved ${parts.join(' & ')}';
+      } else if (res.skippedCount > 0) {
+        message = 'Skipped ${res.skippedCount} existing item(s)';
+      } else if (res.errors.isNotEmpty) {
+        message = res.errors.first;
+      } else {
+        message = 'No items moved';
+      }
+    } else if (outcome.copyResult != null) {
+      final res = outcome.copyResult!;
+      final parts = <String>[];
+      if (res.copiedFoldersCount > 0) {
+        parts.add('${res.copiedFoldersCount} folder(s)');
+      }
+      if (res.copiedMediaCount > 0) {
+        parts.add('${res.copiedMediaCount} file(s)');
+      }
+      if (parts.isNotEmpty) {
+        message = 'Copied ${parts.join(' & ')}';
+      } else if (res.skippedCount > 0) {
+        message = 'Skipped ${res.skippedCount} existing item(s)';
+      } else if (res.errors.isNotEmpty) {
+        message = res.errors.first;
+      } else {
+        message = 'No items copied';
+      }
+    } else {
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _confirmDeleteEntries({
+    required List<String> folderPaths,
+    required List<String> mediaIds,
+  }) async {
+    final libraryId = _selectedLibraryId;
+    if (libraryId == null ||
+        (folderPaths.isEmpty && mediaIds.isEmpty) ||
+        _actionBusy) {
+      return;
+    }
+
+    final folderMap = {for (final f in _folders) f.path: f};
+    final parts = <String>[];
+    if (folderPaths.isNotEmpty) {
+      final label = folderPaths.length == 1
+          ? '"${folderMap[folderPaths.first]?.name ?? folderPaths.first.split('/').last}"'
+          : '${folderPaths.length} folders';
+      parts.add('$label (including any subfolders and files inside)');
+    }
+    if (mediaIds.isNotEmpty) {
+      parts.add(
+        '${mediaIds.length} file${mediaIds.length == 1 ? '' : 's'}',
+      );
+    }
+
+    final p = context.palette;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Delete "${folder.name}"?'),
-        content: const Text(
-          'Only empty subdirectories can be deleted.',
+        title: const Text('Permanently Delete Selected?'),
+        content: Text(
+          'This will permanently delete ${parts.join(' and ')} from disk. This action cannot be undone.',
         ),
         actions: [
           TextButton(
@@ -557,30 +868,165 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: p.danger,
+              foregroundColor: AppPalette.foregroundForAccent(p.danger),
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
+            child: const Text('Delete Permanently'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
 
+    await _executeDeleteEntries(
+      libraryId: libraryId,
+      folderPaths: folderPaths,
+      mediaIds: mediaIds,
+      deleteNonMedia: false,
+    );
+  }
+
+  Future<void> _executeDeleteEntries({
+    required String libraryId,
+    required List<String> folderPaths,
+    required List<String> mediaIds,
+    required bool deleteNonMedia,
+  }) async {
+    setState(() => _actionBusy = true);
     try {
-      await ref
-          .read(apiClientProvider)
-          .deleteFolder(libraryId: libraryId, path: folder.path);
-      if (mounted) {
-        ref.read(folderCacheProvider.notifier).markLibraryDirty(libraryId);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Deleted folder "${folder.name}"')),
-        );
-        await _loadFolder(silent: true);
+      final res = await ref.read(apiClientProvider).deleteFolderEntries(
+            libraryId: libraryId,
+            folderPaths: folderPaths,
+            mediaIds: mediaIds,
+            deleteNonMedia: deleteNonMedia,
+          );
+      if (!mounted) return;
+
+      ref.read(folderCacheProvider.notifier).markAllDirty();
+      _clearSelection();
+      await _loadFolder(silent: true);
+      await ref.read(timelineProvider.notifier).loadInitial(silent: true);
+      if (!mounted) return;
+
+      final parts = <String>[];
+      if (res.deletedFoldersCount > 0) {
+        parts.add('${res.deletedFoldersCount} folder(s)');
       }
+      if (res.deletedMediaCount > 0) {
+        parts.add('${res.deletedMediaCount} file(s)');
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Deleted ${parts.isNotEmpty ? parts.join(' & ') : 'selected items'}',
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final nonMediaCount =
+          (e.details?['nonMediaFilesCount'] as num?)?.toInt();
+      if (e.statusCode == 409 && !deleteNonMedia && nonMediaCount != null) {
+        setState(() => _actionBusy = false);
+        final samples =
+            (e.details?['sampleFiles'] as List<dynamic>? ?? const [])
+                .whereType<String>()
+                .toList();
+        final sampleHint =
+            samples.isNotEmpty ? ' (e.g. ${samples.join(', ')})' : '';
+        final p = context.palette;
+        final confirmForce = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Delete Non-Media Files Too?'),
+            content: Text(
+              'Selected folder(s) contain $nonMediaCount non-media file(s)$sampleHint. Confirm to permanently remove everything from disk.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.danger,
+                  foregroundColor: AppPalette.foregroundForAccent(p.danger),
+                ),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Delete Everything'),
+              ),
+            ],
+          ),
+        );
+        if (confirmForce == true && mounted) {
+          await _executeDeleteEntries(
+            libraryId: libraryId,
+            folderPaths: folderPaths,
+            mediaIds: mediaIds,
+            deleteNonMedia: true,
+          );
+        }
+        return;
+      }
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(e.toString())));
       }
+    } finally {
+      if (mounted) setState(() => _actionBusy = false);
+    }
+  }
+
+  Future<void> _exportEntries({
+    required List<String> folderPaths,
+    required List<String> mediaIds,
+    String? archiveName,
+  }) async {
+    final libraryId = _selectedLibraryId;
+    if (libraryId == null ||
+        (folderPaths.isEmpty && mediaIds.isEmpty) ||
+        _actionBusy) {
+      return;
+    }
+
+    setState(() => _actionBusy = true);
+    try {
+      final api = ref.read(apiClientProvider);
+      // Single media file -> share original file directly without ZIP overhead
+      if (folderPaths.isEmpty && mediaIds.length == 1) {
+        final single =
+            _media.where((m) => m.id == mediaIds.first).firstOrNull;
+        if (single != null) {
+          await shareSelectedMediaFiles(context, api, [single]);
+          return;
+        }
+      }
+
+      final zipFile = await api.downloadFolderEntriesZip(
+        libraryId: libraryId,
+        folderPaths: folderPaths,
+        mediaIds: mediaIds,
+        archiveName: archiveName ??
+            (_breadcrumbs.isNotEmpty ? _breadcrumbs.last.name : 'files'),
+      );
+      if (!mounted) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(zipFile.path, mimeType: 'application/zip')],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _actionBusy = false);
     }
   }
 
@@ -614,61 +1060,7 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
   }
 
-  Future<void> _toggleFavorite(MediaItemRecord item) async {
-    try {
-      final updated = await ref
-          .read(apiClientProvider)
-          .updateMedia(item.id, isFavorite: !item.isFavorite);
-      if (!mounted) return;
-      setState(() {
-        _media = _media.map((e) => e.id == updated.id ? updated : e).toList();
-      });
-      ref.read(folderCacheProvider.notifier).patchMedia(updated);
-      ref.read(timelineProvider.notifier).patchItem(updated);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    }
-  }
-
-  Future<void> _moveMediaStatus(
-    MediaItemRecord item, {
-    bool? isArchived,
-    bool? isTrashed,
-  }) async {
-    try {
-      await ref.read(apiClientProvider).updateMedia(
-            item.id,
-            isArchived: isArchived,
-            isTrashed: isTrashed,
-          );
-      if (!mounted) return;
-      setState(() {
-        _media = _media.where((e) => e.id != item.id).toList();
-      });
-      ref.read(folderCacheProvider.notifier).removeMediaIds([item.id]);
-      ref.read(timelineProvider.notifier).removeItem(item.id);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isTrashed == true
-                ? 'Moved "${item.filename}" to Trash'
-                : 'Moved "${item.filename}" to Archive',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    }
-  }
-
   void _showFolderActions(FolderEntryRecord folder, bool isOwner) {
-    if (!isOwner) return;
     final p = context.palette;
     showModalBottomSheet<void>(
       context: context,
@@ -679,30 +1071,84 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
           children: [
             ListTile(
               leading: Icon(Icons.folder_open_outlined, color: p.accent),
-              title: Text('Open "${folder.name}"'),
+              title: Text(
+                'Open "${folder.name}"',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               onTap: () {
                 Navigator.of(ctx).pop();
                 _navigateToPath(folder.path);
               },
             ),
-            ListTile(
-              leading: Icon(Icons.delete_outline, color: p.danger),
-              title: Text(
-                'Delete Empty Folder',
-                style: TextStyle(color: p.danger),
+            if (isOwner) ...[
+              ListTile(
+                leading: Icon(Icons.drive_file_rename_outline, color: p.accent),
+                title: const Text('Rename Folder'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _showRenameDialog(folder: folder);
+                },
               ),
+              ListTile(
+                leading: Icon(Icons.drive_file_move_outlined, color: p.accent),
+                title: const Text('Move to...'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openDestinationSheet(
+                    FolderDestinationMode.move,
+                    folderPaths: [folder.path],
+                    mediaIds: const [],
+                  );
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.copy_outlined, color: p.accent),
+                title: const Text('Copy to...'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openDestinationSheet(
+                    FolderDestinationMode.copy,
+                    folderPaths: [folder.path],
+                    mediaIds: const [],
+                  );
+                },
+              ),
+            ],
+            ListTile(
+              leading: Icon(Icons.folder_zip_outlined, color: p.accent),
+              title: const Text('Download / Share ZIP'),
               onTap: () {
                 Navigator.of(ctx).pop();
-                _confirmDeleteFolder(folder);
+                _exportEntries(
+                  folderPaths: [folder.path],
+                  mediaIds: const [],
+                  archiveName: folder.name,
+                );
               },
             ),
+            if (isOwner)
+              ListTile(
+                leading: Icon(Icons.delete_forever_outlined, color: p.danger),
+                title: Text(
+                  'Delete Permanently',
+                  style: TextStyle(color: p.danger),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _confirmDeleteEntries(
+                    folderPaths: [folder.path],
+                    mediaIds: const [],
+                  );
+                },
+              ),
           ],
         ),
       ),
     );
   }
 
-  void _showMediaActions(MediaItemRecord item, bool canEdit) {
+  void _showMediaActions(MediaItemRecord item, bool isOwner) {
     final p = context.palette;
     showModalBottomSheet<void>(
       context: context,
@@ -712,299 +1158,82 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.open_in_full_outlined),
-              title: Text(item.filename, maxLines: 1, overflow: TextOverflow.ellipsis),
+              leading: Icon(Icons.visibility_outlined, color: p.accent),
+              title: Text(
+                item.filename,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(FolderListRow.formatMediaSubtitle(item)),
               onTap: () {
                 Navigator.of(ctx).pop();
                 _openLightbox(_media.indexOf(item));
               },
             ),
-            if (canEdit) ...[
+            if (isOwner) ...[
               ListTile(
-                leading: Icon(
-                  item.isFavorite ? Icons.favorite : Icons.favorite_border,
-                  color: p.danger,
-                ),
-                title: Text(
-                  item.isFavorite ? 'Remove from Favorites' : 'Add to Favorites',
-                ),
+                leading: Icon(Icons.drive_file_rename_outline, color: p.accent),
+                title: const Text('Rename File'),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _toggleFavorite(item);
+                  _showRenameDialog(file: item);
                 },
               ),
               ListTile(
-                leading: Icon(Icons.archive_outlined, color: p.warning),
-                title: const Text('Move to Archive'),
+                leading: Icon(Icons.drive_file_move_outlined, color: p.accent),
+                title: const Text('Move to...'),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _moveMediaStatus(item, isArchived: true);
+                  _openDestinationSheet(
+                    FolderDestinationMode.move,
+                    folderPaths: const [],
+                    mediaIds: [item.id],
+                  );
                 },
               ),
               ListTile(
-                leading: Icon(Icons.delete_outline, color: p.danger),
-                title: Text('Move to Trash', style: TextStyle(color: p.danger)),
+                leading: Icon(Icons.copy_outlined, color: p.accent),
+                title: const Text('Copy to...'),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _moveMediaStatus(item, isTrashed: true);
+                  _openDestinationSheet(
+                    FolderDestinationMode.copy,
+                    folderPaths: const [],
+                    mediaIds: [item.id],
+                  );
                 },
               ),
             ],
+            ListTile(
+              leading: Icon(Icons.share_outlined, color: p.accent),
+              title: const Text('Share File'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _exportEntries(
+                  folderPaths: const [],
+                  mediaIds: [item.id],
+                );
+              },
+            ),
+            if (isOwner)
+              ListTile(
+                leading: Icon(Icons.delete_forever_outlined, color: p.danger),
+                title: Text(
+                  'Delete Permanently',
+                  style: TextStyle(color: p.danger),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _confirmDeleteEntries(
+                    folderPaths: const [],
+                    mediaIds: [item.id],
+                  );
+                },
+              ),
           ],
         ),
       ),
     );
-  }
-
-  void _toggleSelectItem(MediaItemRecord item) {
-    setState(() {
-      if (!_selectionMode) {
-        _selectionMode = true;
-      }
-      if (_selectedIds.contains(item.id)) {
-        _selectedIds.remove(item.id);
-        if (_selectedIds.isEmpty) {
-          _selectionMode = false;
-        }
-      } else {
-        _selectedIds.add(item.id);
-      }
-    });
-  }
-
-  void _enterSelectionWith(MediaItemRecord item) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _selectionMode = true;
-      _selectedIds.add(item.id);
-    });
-  }
-
-  void _toggleSelectMode() {
-    setState(() {
-      if (_selectionMode) {
-        _selectionMode = false;
-        _selectedIds.clear();
-      } else {
-        _selectionMode = true;
-      }
-    });
-  }
-
-  void _selectAllVisible() {
-    if (_media.isEmpty) return;
-    setState(() {
-      _selectionMode = true;
-      _selectedIds
-        ..clear()
-        ..addAll(_media.map((m) => m.id));
-    });
-  }
-
-  void _clearSelection() {
-    setState(() {
-      _selectionMode = false;
-      _selectedIds.clear();
-    });
-  }
-
-  List<MediaItemRecord> get _selectedMedia =>
-      _media.where((m) => _selectedIds.contains(m.id)).toList();
-
-  bool get _allSelectedFavorite =>
-      _selectedIds.isNotEmpty &&
-      _selectedMedia.every((m) => m.isFavorite);
-
-  Future<void> _bulkFavorite() async {
-    if (_selectedIds.isEmpty || _bulkBusy) return;
-    final ids = _selectedIds.toList();
-    final nextFav = !_allSelectedFavorite;
-    setState(() => _bulkBusy = true);
-    try {
-      await ref.read(apiClientProvider).bulkUpdateMedia(
-            ids: ids,
-            isFavorite: nextFav,
-          );
-      if (!mounted) return;
-      final idSet = ids.toSet();
-      setState(() {
-        _media = _media
-            .map((e) => idSet.contains(e.id) ? e.copyWith(isFavorite: nextFav) : e)
-            .toList();
-        _clearSelection();
-      });
-      for (final item in _media.where((e) => idSet.contains(e.id))) {
-        ref.read(folderCacheProvider.notifier).patchMedia(item);
-      }
-      await ref.read(timelineProvider.notifier).loadInitial(silent: true);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    } finally {
-      if (mounted) setState(() => _bulkBusy = false);
-    }
-  }
-
-  Future<void> _bulkRate(int rating) async {
-    if (_selectedIds.isEmpty || _bulkBusy) return;
-    final ids = _selectedIds.toList();
-    setState(() => _bulkBusy = true);
-    try {
-      await ref.read(apiClientProvider).bulkUpdateMedia(
-            ids: ids,
-            rating: rating,
-          );
-      if (!mounted) return;
-      final idSet = ids.toSet();
-      setState(() {
-        _media = _media
-            .map((e) => idSet.contains(e.id) ? e.copyWith(rating: rating) : e)
-            .toList();
-        _clearSelection();
-      });
-      for (final item in _media.where((e) => idSet.contains(e.id))) {
-        ref.read(folderCacheProvider.notifier).patchMedia(item);
-      }
-      await ref.read(timelineProvider.notifier).loadInitial(silent: true);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    } finally {
-      if (mounted) setState(() => _bulkBusy = false);
-    }
-  }
-
-  Future<void> _bulkArchiveOrTrash({bool archive = false, bool trash = false}) async {
-    if (_selectedIds.isEmpty || _bulkBusy) return;
-    final ids = _selectedIds.toList();
-    setState(() => _bulkBusy = true);
-    try {
-      await ref.read(apiClientProvider).bulkUpdateMedia(
-            ids: ids,
-            isArchived: archive ? true : null,
-            isTrashed: trash ? true : null,
-          );
-      if (!mounted) return;
-      final idSet = ids.toSet();
-      setState(() {
-        _media = _media.where((e) => !idSet.contains(e.id)).toList();
-        _clearSelection();
-      });
-      ref.read(folderCacheProvider.notifier).removeMediaIds(ids);
-      await ref.read(timelineProvider.notifier).loadInitial(silent: true);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              trash
-                  ? 'Moved ${ids.length} item(s) to Trash'
-                  : 'Moved ${ids.length} item(s) to Archive',
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    } finally {
-      if (mounted) setState(() => _bulkBusy = false);
-    }
-  }
-
-  Future<void> _bulkMove() async {
-    if (_selectedIds.isEmpty || _bulkBusy) return;
-    final res = await showMoveToFolderSheet(
-      context,
-      ref.read(apiClientProvider),
-      mediaIds: _selectedIds.toList(),
-      currentLibraryId: _selectedLibraryId,
-      currentPath: _currentPath,
-    );
-    if (res == null || !mounted) return;
-    if (res.movedIds.isNotEmpty) {
-      final movedSet = res.movedIds.toSet();
-      setState(() {
-        _media = _media.where((e) => !movedSet.contains(e.id)).toList();
-        _clearSelection();
-      });
-      ref.read(folderCacheProvider.notifier).removeMediaIds(res.movedIds);
-      await ref.read(timelineProvider.notifier).loadInitial(silent: true);
-      await _loadFolder(silent: true);
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Moved ${res.movedCount} item(s)')),
-      );
-    }
-  }
-
-  Future<void> _bulkAddToAlbum() async {
-    if (_selectedIds.isEmpty) return;
-    final ok = await showAddToAlbumSheet(
-      context,
-      ref.read(apiClientProvider),
-      _selectedIds.toList(),
-    );
-    if (ok && mounted) {
-      _clearSelection();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Added selected items to album')),
-      );
-    }
-  }
-
-  Future<void> _bulkTags() async {
-    if (_selectedIds.isEmpty) return;
-    final ok = await showBulkTagsSheet(
-      context,
-      ref.read(apiClientProvider),
-      _selectedIds.toList(),
-    );
-    if (ok && mounted) {
-      _clearSelection();
-      await _loadFolder();
-    }
-  }
-
-  Future<void> _bulkPeople() async {
-    if (_selectedIds.isEmpty) return;
-    final ok = await showBulkPeopleSheet(
-      context,
-      ref.read(apiClientProvider),
-      _selectedIds.toList(),
-    );
-    if (ok && mounted) {
-      _clearSelection();
-      await _loadFolder();
-    }
-  }
-
-  Future<void> _bulkShare() async {
-    if (_selectedIds.isEmpty || _bulkBusy) return;
-    setState(() => _bulkBusy = true);
-    try {
-      await shareSelectedMediaFiles(
-        context,
-        ref.read(apiClientProvider),
-        _selectedMedia,
-        archivePrefix: _breadcrumbs.isNotEmpty
-            ? _breadcrumbs.last.name
-            : 'folder',
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString())));
-      }
-    } finally {
-      if (mounted) setState(() => _bulkBusy = false);
-    }
   }
 
   void _openLightbox(int index) {
@@ -1017,8 +1246,11 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
             if (updated.isArchived || updated.isTrashed) {
               setState(() {
                 _media = _media.where((e) => e.id != updated.id).toList();
+                _totalMedia = (_totalMedia - 1).clamp(0, _totalMedia);
               });
-              ref.read(folderCacheProvider.notifier).removeMediaIds([updated.id]);
+              ref
+                  .read(folderCacheProvider.notifier)
+                  .removeMediaIds([updated.id]);
               ref.read(timelineProvider.notifier).removeItem(updated.id);
               return;
             }
@@ -1032,6 +1264,7 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
           onItemRemoved: (id) {
             setState(() {
               _media = _media.where((e) => e.id != id).toList();
+              _totalMedia = (_totalMedia - 1).clamp(0, _totalMedia);
             });
             ref.read(folderCacheProvider.notifier).removeMediaIds([id]);
             ref.read(timelineProvider.notifier).removeItem(id);
@@ -1057,12 +1290,13 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
       _breadcrumbs = const [];
       _folders = const [];
       _media = const [];
+      _totalMedia = 0;
       _cursor = null;
       _hasMore = false;
       _error = null;
       _loading = true;
       _selectionMode = false;
-      _selectedIds.clear();
+      _selectedKeys.clear();
       _searchDebounce?.cancel();
       _searchExpanded = false;
       _searchCtrl.clear();
@@ -1073,8 +1307,10 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
     final role = activeSpace?.role;
     final isOwner = role == SpaceRole.owner;
-    final canEdit = role != null && role != SpaceRole.viewer;
-    final totalVisible = _folders.length + _media.length;
+    final canUpload = role != null && role != SpaceRole.viewer;
+    final totalVisible = _totalLoadedEntries;
+    final selectedFolderPaths = _selectedFolderPaths;
+    final selectedMediaIds = _selectedMediaIds;
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1126,22 +1362,24 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                               ? null
                               : () => _navigateToPath(''),
                         ),
-                        for (final crumb in _breadcrumbs) ...[
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Icon(
-                              Icons.chevron_right,
-                              size: 16,
-                              color: p.contentSubtle,
+                        for (final crumb in _breadcrumbs)
+                          if (crumb.path.isNotEmpty) ...[
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              child: Icon(
+                                Icons.chevron_right,
+                                size: 16,
+                                color: p.contentSubtle,
+                              ),
                             ),
-                          ),
-                          ActionChip(
-                            label: Text(crumb.name),
-                            onPressed: crumb.path == _currentPath
-                                ? null
-                                : () => _navigateToPath(crumb.path),
-                          ),
-                        ],
+                            ActionChip(
+                              label: Text(crumb.name),
+                              onPressed: crumb.path == _currentPath
+                                  ? null
+                                  : () => _navigateToPath(crumb.path),
+                            ),
+                          ],
                       ],
                     ),
                   ),
@@ -1237,7 +1475,7 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                             ),
                             onPressed: _showCreateFolderDialog,
                           ),
-                        if (canEdit)
+                        if (canUpload)
                           IconButton(
                             tooltip: 'Upload to Folder',
                             icon: Icon(
@@ -1250,14 +1488,14 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                     ),
             ),
           ),
-          if (_media.isNotEmpty || _folders.isNotEmpty)
+          if (totalVisible > 0)
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 12, 8),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
-                      '${_folders.length} folder${_folders.length == 1 ? '' : 's'} · ${_media.length} file${_media.length == 1 ? '' : 's'}',
+                      '${_folders.length} folder${_folders.length == 1 ? '' : 's'} · $_totalMedia file${_totalMedia == 1 ? '' : 's'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1267,35 +1505,31 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                       ),
                     ),
                   ),
-                  if (_media.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    if (_selectionMode && _selectedIds.length < _media.length)
-                      TextButton(
-                        onPressed: _selectAllVisible,
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        child: const Text('Select All'),
-                      ),
-                    OutlinedButton.icon(
-                      onPressed: _toggleSelectMode,
-                      icon: Icon(
-                        _selectionMode
-                            ? Icons.close
-                            : Icons.check_box_outlined,
-                        size: 15,
-                      ),
-                      label: Text(_selectionMode ? 'Cancel' : 'Select'),
-                      style: OutlinedButton.styleFrom(
+                  const SizedBox(width: 8),
+                  if (_isSelecting && _selectedKeys.length < totalVisible)
+                    TextButton(
+                      onPressed: _selectAllVisible,
+                      style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: const Text('Select All'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: _toggleSelectMode,
+                    icon: Icon(
+                      _isSelecting ? Icons.close : Icons.check_box_outlined,
+                      size: 15,
+                    ),
+                    label: Text(_isSelecting ? 'Cancel' : 'Select'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
                       ),
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),
@@ -1372,7 +1606,9 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                               12,
                                               12,
                                               12,
-                                              _selectedIds.isNotEmpty ? 96 : 16,
+                                              _selectedKeys.isNotEmpty
+                                                  ? 96
+                                                  : 16,
                                             ),
                                             sliver: SliverGrid(
                                               gridDelegate:
@@ -1388,69 +1624,76 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                   if (idx < _folders.length) {
                                                     final folder =
                                                         _folders[idx];
-                                                    final isSelecting =
-                                                        _selectionMode ||
-                                                            _selectedIds
-                                                                .isNotEmpty;
+                                                    final key =
+                                                        _folderKey(folder.path);
+                                                    final isSelected =
+                                                        _selectedKeys
+                                                            .contains(key);
                                                     return FolderGridTileCard(
                                                       key: ValueKey(
                                                         'folder-grid-${folder.path}',
                                                       ),
                                                       folder: folder,
                                                       api: api,
-                                                      disabled: isSelecting,
-                                                      onTap: isSelecting
-                                                          ? null
-                                                          : () => _navigateToPath(
+                                                      selectionMode:
+                                                          _isSelecting,
+                                                      isSelected: isSelected,
+                                                      onTap: _isSelecting
+                                                          ? () =>
+                                                              _toggleEntryKey(
+                                                                key,
+                                                              )
+                                                          : () =>
+                                                              _navigateToPath(
                                                                 folder.path,
                                                               ),
-                                                      onLongPress: isSelecting
-                                                          ? null
-                                                          : () =>
-                                                              _showFolderActions(
-                                                                folder,
-                                                                isOwner,
-                                                              ),
+                                                      onLongPress: () =>
+                                                          _enterSelectionWithKey(
+                                                        key,
+                                                      ),
+                                                      onSelectToggle: () =>
+                                                          _toggleEntryKey(key),
+                                                      onOpenMenu: () =>
+                                                          _showFolderActions(
+                                                        folder,
+                                                        isOwner,
+                                                      ),
                                                     );
                                                   }
                                                   final mediaIdx =
                                                       idx - _folders.length;
                                                   final item = _media[mediaIdx];
+                                                  final key =
+                                                      _mediaKey(item.id);
                                                   final isSelected =
-                                                      _selectedIds
-                                                          .contains(item.id);
+                                                      _selectedKeys
+                                                          .contains(key);
                                                   return FolderMediaGridCard(
                                                     key: ValueKey(
                                                       'media-grid-${item.id}',
                                                     ),
                                                     item: item,
                                                     api: api,
-                                                    selectionMode:
-                                                        _selectionMode ||
-                                                            _selectedIds
-                                                                .isNotEmpty,
+                                                    selectionMode: _isSelecting,
                                                     isSelected: isSelected,
-                                                    onTap: (_selectionMode ||
-                                                            _selectedIds
-                                                                .isNotEmpty)
-                                                        ? () =>
-                                                            _toggleSelectItem(
-                                                              item,
+                                                    onTap: _isSelecting
+                                                        ? () => _toggleEntryKey(
+                                                              key,
                                                             )
                                                         : () => _openLightbox(
                                                               mediaIdx,
                                                             ),
                                                     onLongPress: () =>
-                                                        _enterSelectionWith(
-                                                      item,
+                                                        _enterSelectionWithKey(
+                                                      key,
                                                     ),
                                                     onSelectToggle: () =>
-                                                        _toggleSelectItem(item),
-                                                    onToggleFavorite: canEdit
-                                                        ? () => _toggleFavorite(
-                                                              item,
-                                                            )
-                                                        : null,
+                                                        _toggleEntryKey(key),
+                                                    onOpenMenu: () =>
+                                                        _showMediaActions(
+                                                      item,
+                                                      isOwner,
+                                                    ),
                                                   );
                                                 },
                                                 childCount: totalVisible,
@@ -1478,8 +1721,9 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                             const AlwaysScrollableScrollPhysics(),
                                         padding: EdgeInsets.only(
                                           top: 4,
-                                          bottom:
-                                              _selectedIds.isNotEmpty ? 96 : 16,
+                                          bottom: _selectedKeys.isNotEmpty
+                                              ? 96
+                                              : 16,
                                         ),
                                         itemCount: totalVisible +
                                             (_loadingMore ? 1 : 0),
@@ -1497,9 +1741,10 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                           }
                                           if (idx < _folders.length) {
                                             final folder = _folders[idx];
-                                            final isSelecting =
-                                                _selectionMode ||
-                                                    _selectedIds.isNotEmpty;
+                                            final key =
+                                                _folderKey(folder.path);
+                                            final isSelected =
+                                                _selectedKeys.contains(key);
                                             return FolderListRow(
                                               key: ValueKey(
                                                 'folder-list-${folder.path}',
@@ -1509,31 +1754,50 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                   'Folder · ${folder.itemCount} item${folder.itemCount == 1 ? '' : 's'}',
                                               coverMediaId: folder.coverMediaId,
                                               isFolder: true,
-                                              disabled: isSelecting,
+                                              selectionMode: _isSelecting,
+                                              isSelected: isSelected,
                                               api: api,
-                                              onTap: isSelecting
-                                                  ? null
+                                              onTap: _isSelecting
+                                                  ? () => _toggleEntryKey(key)
                                                   : () => _navigateToPath(
                                                         folder.path,
                                                       ),
-                                              onLongPress: isSelecting
-                                                  ? null
-                                                  : () => _showFolderActions(
+                                              onLongPress: () =>
+                                                  _enterSelectionWithKey(key),
+                                              trailing: _isSelecting
+                                                  ? IconButton(
+                                                      icon: Icon(
+                                                        isSelected
+                                                            ? Icons.check_circle
+                                                            : Icons
+                                                                .radio_button_unchecked,
+                                                        color: isSelected
+                                                            ? p.accent
+                                                            : p.contentMuted,
+                                                      ),
+                                                      onPressed: () =>
+                                                          _toggleEntryKey(key),
+                                                    )
+                                                  : IconButton(
+                                                      icon: Icon(
+                                                        Icons.more_vert,
+                                                        size: 18,
+                                                        color: p.contentMuted,
+                                                      ),
+                                                      onPressed: () =>
+                                                          _showFolderActions(
                                                         folder,
                                                         isOwner,
                                                       ),
-                                              trailing: Icon(
-                                                Icons.chevron_right,
-                                                size: 18,
-                                                color: p.contentSubtle,
-                                              ),
+                                                    ),
                                             );
                                           }
                                           final mediaIdx =
                                               idx - _folders.length;
                                           final item = _media[mediaIdx];
+                                          final key = _mediaKey(item.id);
                                           final isSelected =
-                                              _selectedIds.contains(item.id);
+                                              _selectedKeys.contains(key);
                                           return FolderListRow(
                                             key: ValueKey(
                                               'media-list-${item.id}',
@@ -1546,17 +1810,14 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                             coverMediaId: item.id,
                                             cacheKey: item.visualCacheKey,
                                             api: api,
-                                            selectionMode: _selectionMode ||
-                                                _selectedIds.isNotEmpty,
+                                            selectionMode: _isSelecting,
                                             isSelected: isSelected,
-                                            onTap: (_selectionMode ||
-                                                    _selectedIds.isNotEmpty)
-                                                ? () => _toggleSelectItem(item)
+                                            onTap: _isSelecting
+                                                ? () => _toggleEntryKey(key)
                                                 : () => _openLightbox(mediaIdx),
                                             onLongPress: () =>
-                                                _enterSelectionWith(item),
-                                            trailing: (_selectionMode ||
-                                                    _selectedIds.isNotEmpty)
+                                                _enterSelectionWithKey(key),
+                                            trailing: _isSelecting
                                                 ? IconButton(
                                                     icon: Icon(
                                                       isSelected
@@ -1568,36 +1829,20 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                           : p.contentMuted,
                                                     ),
                                                     onPressed: () =>
-                                                        _toggleSelectItem(item),
+                                                        _toggleEntryKey(key),
                                                   )
-                                                : canEdit
-                                                    ? IconButton(
-                                                        icon: Icon(
-                                                          item.isFavorite
-                                                              ? Icons.favorite
-                                                              : Icons
-                                                                  .favorite_border,
-                                                          size: 18,
-                                                          color: item.isFavorite
-                                                              ? p.danger
-                                                              : p.contentMuted,
-                                                        ),
-                                                        onPressed: () =>
-                                                            _toggleFavorite(
-                                                                item),
-                                                      )
-                                                    : IconButton(
-                                                        icon: Icon(
-                                                          Icons.more_vert,
-                                                          size: 18,
-                                                          color: p.contentMuted,
-                                                        ),
-                                                        onPressed: () =>
-                                                            _showMediaActions(
-                                                          item,
-                                                          canEdit,
-                                                        ),
-                                                      ),
+                                                : IconButton(
+                                                    icon: Icon(
+                                                      Icons.more_vert,
+                                                      size: 18,
+                                                      color: p.contentMuted,
+                                                    ),
+                                                    onPressed: () =>
+                                                        _showMediaActions(
+                                                      item,
+                                                      isOwner,
+                                                    ),
+                                                  ),
                                           );
                                         },
                                       ),
@@ -1610,30 +1855,38 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     final bodyContent = Stack(
       children: [
         content,
-        if (_selectedIds.isNotEmpty)
+        if (_selectedKeys.isNotEmpty)
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: MediaSelectionBar(
-              selectedCount: _selectedIds.length,
-              totalLoadedCount: _media.length,
-              scope: MediaSelectionScope.library,
-              busy: _bulkBusy,
-              canEdit: canEdit,
+            child: FolderSelectionBar(
+              selectedFoldersCount: selectedFolderPaths.length,
+              selectedMediaCount: selectedMediaIds.length,
+              totalLoadedEntriesCount: totalVisible,
               isOwner: isOwner,
-              allSelectedAreFavorite: _allSelectedFavorite,
+              busy: _actionBusy,
               onDeselect: _clearSelection,
               onSelectAll: _selectAllVisible,
-              onFavorite: _bulkFavorite,
-              onRate: _bulkRate,
-              onAddToAlbum: _bulkAddToAlbum,
-              onPeople: _bulkPeople,
-              onTags: _bulkTags,
-              onMove: _bulkMove,
-              onShare: _bulkShare,
-              onArchive: () => _bulkArchiveOrTrash(archive: true),
-              onTrash: () => _bulkArchiveOrTrash(trash: true),
+              onRename: _renameSelectedSingle,
+              onMove: () => _openDestinationSheet(
+                FolderDestinationMode.move,
+                folderPaths: selectedFolderPaths,
+                mediaIds: selectedMediaIds,
+              ),
+              onCopy: () => _openDestinationSheet(
+                FolderDestinationMode.copy,
+                folderPaths: selectedFolderPaths,
+                mediaIds: selectedMediaIds,
+              ),
+              onExportZip: () => _exportEntries(
+                folderPaths: selectedFolderPaths,
+                mediaIds: selectedMediaIds,
+              ),
+              onDelete: () => _confirmDeleteEntries(
+                folderPaths: selectedFolderPaths,
+                mediaIds: selectedMediaIds,
+              ),
             ),
           ),
       ],

@@ -458,27 +458,6 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
     }
   }
 
-  Future<void> _moveToFolder() async {
-    final res = await showMoveToFolderSheet(
-      context,
-      ref.read(apiClientProvider),
-      mediaIds: [_current.id],
-      currentLibraryId: _current.libraryId,
-    );
-    if (res == null || !mounted) return;
-    if (res.movedCount > 0) {
-      _fetchedDetailIds.remove(_current.id);
-      await _fetchDetails(_current.id);
-    }
-    if (!mounted) return;
-    final msg = res.movedCount > 0
-        ? 'Moved ${res.movedCount} item(s)'
-        : (res.errors.isNotEmpty
-            ? res.errors.first
-            : 'Skipped ${res.skippedCount} item(s)');
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-  }
-
   Future<void> _showInfoSheet() async {
     final role = ref.read(spaceProvider).activeSpace?.role;
     final canEdit = role != null && role != SpaceRole.viewer;
@@ -509,7 +488,6 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
     final api = ref.read(apiClientProvider);
     final role = ref.watch(spaceProvider).activeSpace?.role;
     final canEdit = role != null && role != SpaceRole.viewer;
-    final isOwner = role == SpaceRole.owner;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -732,8 +710,6 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                         switch (action) {
                           case 'album':
                             _addToAlbum();
-                          case 'move':
-                            _moveToFolder();
                           case 'slideshow':
                             _toggleSlideshow();
                           case 'interval':
@@ -757,16 +733,6 @@ class _LightboxScreenState extends ConsumerState<LightboxScreen> {
                               contentPadding: EdgeInsets.zero,
                               leading: Icon(Icons.collections_bookmark_outlined),
                               title: Text('Add to Album'),
-                            ),
-                          ),
-                        if (!_current.isTrashed && isOwner)
-                          const PopupMenuItem(
-                            value: 'move',
-                            child: ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.drive_file_move_outlined),
-                              title: Text('Move to Folder'),
                             ),
                           ),
                         if (_items.length > 1)

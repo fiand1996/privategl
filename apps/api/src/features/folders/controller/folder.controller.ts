@@ -4,10 +4,14 @@ import { FolderService } from "../service/folder.service.js";
 import { ZipDownloadService } from "../../photos/service/zip-download.service.js";
 import {
   BrowseFolderSchema,
+  CopyEntriesSchema,
   CreateFolderSchema,
-  DeleteFolderSchema,
-  MoveMediaSchema,
-  UploadFolderQuerySchema,
+  DeleteEntriesSchema,
+  DownloadEntriesZipSchema,
+  FolderPathQuerySchema,
+  MoveEntriesSchema,
+  RenameFileSchema,
+  RenameFolderSchema,
 } from "../dto/folder.dto.js";
 import { BadRequestError } from "../../../common/errors/index.js";
 
@@ -39,7 +43,7 @@ export class FolderController {
   ): Promise<void> {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
-      const query = BrowseFolderSchema.parse(req.query);
+      const query = FolderPathQuerySchema.parse(req.query);
       await ZipDownloadService.downloadFolder(req, res, spaceId, query.libraryId, query.path);
     } catch (err) {
       next(err);
@@ -61,31 +65,90 @@ export class FolderController {
     }
   }
 
-  public static async deleteFolder(
+  public static async renameFile(
     req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
-      const query = DeleteFolderSchema.parse(req.query);
-      const data = await FolderService.deleteEmptyFolder(spaceId, query);
+      const input = RenameFileSchema.parse(req.body);
+      const data = await FolderService.renameFile(spaceId, input);
       res.json({ success: true, data });
     } catch (err) {
       next(err);
     }
   }
 
-  public static async move(
+  public static async renameFolder(
     req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
-      const input = MoveMediaSchema.parse(req.body);
-      const data = await FolderService.moveMedia(spaceId, input);
+      const input = RenameFolderSchema.parse(req.body);
+      const data = await FolderService.renameFolder(spaceId, input);
       res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async moveEntries(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = MoveEntriesSchema.parse(req.body);
+      const data = await FolderService.moveEntries(spaceId, input);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async copyEntries(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = CopyEntriesSchema.parse(req.body);
+      const data = await FolderService.copyEntries(spaceId, input);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async deleteEntries(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = DeleteEntriesSchema.parse(req.body);
+      const data = await FolderService.deleteEntries(spaceId, input);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async downloadEntriesZip(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = DownloadEntriesZipSchema.parse(req.body);
+      await ZipDownloadService.downloadFolderEntries(req, res, spaceId, input);
     } catch (err) {
       next(err);
     }
@@ -98,7 +161,7 @@ export class FolderController {
   ): Promise<void> {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
-      const query = UploadFolderQuerySchema.parse(req.query);
+      const query = FolderPathQuerySchema.parse(req.query);
       const headerName = req.headers["x-file-name"];
       const rawName = Array.isArray(headerName) ? headerName[0] : headerName;
       if (!rawName || typeof rawName !== "string") {

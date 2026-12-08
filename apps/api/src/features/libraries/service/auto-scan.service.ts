@@ -17,6 +17,7 @@ export class AutoScanService {
   private static started = false;
   private static watchers = new Map<string, { path: string; watcher: FSWatcher }>();
   private static debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private static suppressedUntil = new Map<string, number>();
   private static periodicTimer: ReturnType<typeof setInterval> | null = null;
   private static startupTimer: ReturnType<typeof setTimeout> | null = null;
   private static watcherSetupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -57,6 +58,18 @@ export class AutoScanService {
 
   public static getWatchedLibrariesCount(): number {
     return this.watchers.size;
+  }
+
+  public static suppressLibrary(libraryId: string, durationMs = 10_000): void {
+    const until = Date.now() + Math.max(0, durationMs);
+    const prev = this.suppressedUntil.get(libraryId) ?? 0;
+    this.suppressedUntil.set(libraryId, Math.max(prev, until));
+
+    const timer = this.debounceTimers.get(libraryId);
+    if (timer) {
+      clearTimeout(timer);
+      this.debounceTimers.delete(libraryId);
+    }
   }
 
   public static stop(): void {
@@ -140,6 +153,7 @@ export class AutoScanService {
         const watcher = watch(lib.path, { recursive: true }, (_eventType, filename) => {
           if (!this.started) return;
           if (ScannerService.isScanning(lib.id)) return;
+          if ((this.suppressedUntil.get(lib.id) ?? 0) > Date.now()) return;
           if (filename) {
             const base = basename(String(filename));
             if (base.startsWith(".") || base.startsWith(".tmp-edit-")) {

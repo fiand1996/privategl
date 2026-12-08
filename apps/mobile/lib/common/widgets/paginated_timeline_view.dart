@@ -405,25 +405,6 @@ class PaginatedTimelineViewState extends ConsumerState<PaginatedTimelineView> {
     }
   }
 
-  Future<void> _bulkMove() async {
-    if (_selectedIds.isEmpty) return;
-    final res = await showMoveToFolderSheet(
-      context,
-      ref.read(apiClientProvider),
-      mediaIds: _selectedIds.toList(),
-    );
-    if (res != null && mounted) {
-      clearSelection();
-      await reload();
-      await ref.read(timelineProvider.notifier).loadInitial(silent: true);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Moved ${res.movedCount} item(s)')),
-        );
-      }
-    }
-  }
-
   Future<void> _bulkShare() async {
     final selected =
         _loadedItems.where((e) => _selectedIds.contains(e.id)).toList();
@@ -569,7 +550,6 @@ class PaginatedTimelineViewState extends ConsumerState<PaginatedTimelineView> {
                   : null,
               onPeople: _bulkPeople,
               onTags: _bulkTags,
-              onMove: _bulkMove,
               onShare: _bulkShare,
               onArchive: () => _runBulkUpdate(
                 isArchived: true,

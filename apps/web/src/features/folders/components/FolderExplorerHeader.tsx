@@ -30,14 +30,16 @@ interface FolderExplorerHeaderProps {
   mediaCount: number;
   totalMediaCount: number;
   selectedCount: number;
-  allVisibleMediaSelected: boolean;
+  allVisibleSelected: boolean;
+  canCreateFolder: boolean;
+  canUpload: boolean;
   filterText: string;
   sortOption: FolderSortOption;
   viewMode: FolderViewMode;
   onUpLevel: () => void;
   onNavigatePath: (path: string) => void;
   onSelectLibrary: (libId: string) => void;
-  onToggleSelectAllMedia: () => void;
+  onToggleSelectAll: () => void;
   onOpenNewFolder: () => void;
   onTriggerUpload: () => void;
   onFilterTextChange: (value: string) => void;
@@ -54,14 +56,16 @@ export const FolderExplorerHeader: React.FC<FolderExplorerHeaderProps> = ({
   mediaCount,
   totalMediaCount,
   selectedCount,
-  allVisibleMediaSelected,
+  allVisibleSelected,
+  canCreateFolder,
+  canUpload,
   filterText,
   sortOption,
   viewMode,
   onUpLevel,
   onNavigatePath,
   onSelectLibrary,
-  onToggleSelectAllMedia,
+  onToggleSelectAll,
   onOpenNewFolder,
   onTriggerUpload,
   onFilterTextChange,
@@ -135,26 +139,26 @@ export const FolderExplorerHeader: React.FC<FolderExplorerHeaderProps> = ({
           {totalMediaCount.toLocaleString()} file{totalMediaCount === 1 ? "" : "s"}
         </span>
 
-        {mediaCount > 0 && (
+        {folderCount + mediaCount > 0 && (
           <button
             type="button"
-            onClick={onToggleSelectAllMedia}
+            onClick={onToggleSelectAll}
             className="flex items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-2.5 py-1.5 text-xs font-medium text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer"
             title={
-              allVisibleMediaSelected
-                ? "Deselect all files in this folder"
-                : "Select all files in this folder"
+              allVisibleSelected
+                ? "Deselect all items in this folder"
+                : "Select all loaded folders and files (Ctrl/Cmd+A)"
             }
           >
-            {allVisibleMediaSelected ? (
+            {allVisibleSelected ? (
               <CheckSquare className="h-3.5 w-3.5 text-accent" />
             ) : (
               <Square className="h-3.5 w-3.5 text-content-muted" />
             )}
             <span>
-              {allVisibleMediaSelected
+              {allVisibleSelected
                 ? "Deselect All"
-                : `Select All (${mediaCount})`}
+                : `Select All (${folderCount + mediaCount})`}
             </span>
           </button>
         )}
@@ -181,26 +185,30 @@ export const FolderExplorerHeader: React.FC<FolderExplorerHeaderProps> = ({
         )}
 
         {/* New Folder */}
-        <button
-          type="button"
-          onClick={onOpenNewFolder}
-          title="Create new folder"
-          className="flex h-8 items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer"
-        >
-          <FolderPlus className="h-3.5 w-3.5 text-accent" />
-          <span className="hidden md:inline">New Folder</span>
-        </button>
+        {canCreateFolder && (
+          <button
+            type="button"
+            onClick={onOpenNewFolder}
+            title="Create new folder"
+            className="flex h-8 items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-2.5 text-xs font-medium text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors cursor-pointer"
+          >
+            <FolderPlus className="h-3.5 w-3.5 text-accent" />
+            <span className="hidden md:inline">New Folder</span>
+          </button>
+        )}
 
         {/* Upload Files */}
-        <button
-          type="button"
-          onClick={onTriggerUpload}
-          title="Upload photos or videos into this folder"
-          className="flex h-8 items-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-semibold text-accent-foreground hover:opacity-90 transition-opacity cursor-pointer"
-        >
-          <Upload className="h-3.5 w-3.5" />
-          <span>Upload</span>
-        </button>
+        {canUpload && (
+          <button
+            type="button"
+            onClick={onTriggerUpload}
+            title="Upload photos or videos into this folder"
+            className="flex h-8 items-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-semibold text-accent-foreground hover:opacity-90 transition-opacity cursor-pointer"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Upload</span>
+          </button>
+        )}
 
         {/* Inline Folder Filter */}
         <div className="w-44 sm:w-56">

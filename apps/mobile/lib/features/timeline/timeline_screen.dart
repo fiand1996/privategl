@@ -237,24 +237,6 @@ class TimelineScreenState extends ConsumerState<TimelineScreen> {
     }
   }
 
-  Future<void> _bulkMove() async {
-    if (_selectedIds.isEmpty) return;
-    final res = await showMoveToFolderSheet(
-      context,
-      ref.read(apiClientProvider),
-      mediaIds: _selectedIds.toList(),
-    );
-    if (res != null && mounted) {
-      _clearSelection();
-      await ref.read(timelineProvider.notifier).loadInitial(silent: true);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Moved ${res.movedCount} item(s)')),
-        );
-      }
-    }
-  }
-
   Future<void> _bulkShare(List<MediaItemRecord> selected) async {
     if (selected.isEmpty || _bulkBusy) return;
     setState(() => _bulkBusy = true);
@@ -431,7 +413,6 @@ class TimelineScreenState extends ConsumerState<TimelineScreen> {
               onAddToAlbum: _bulkAddToAlbum,
               onPeople: _bulkPeople,
               onTags: _bulkTags,
-              onMove: _bulkMove,
               onShare: () => _bulkShare(selectedItems),
               onArchive: () => _bulkArchiveOrTrash(selectedItems, archive: true),
               onTrash: () => _bulkArchiveOrTrash(selectedItems, trash: true),
