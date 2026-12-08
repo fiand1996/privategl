@@ -95,6 +95,13 @@ const rawMlBatchDelay = readEnv("ML_BATCH_DELAY_MS");
 const parsedMlBatchDelay = rawMlBatchDelay ? Number(rawMlBatchDelay) : 0;
 const rawMlBatchScale = readEnv("ML_BATCH_SCALE");
 const parsedMlBatchScale = rawMlBatchScale ? Number(rawMlBatchScale) : 1;
+const rawMlIndexWaveSize = readEnv("ML_INDEX_WAVE_SIZE");
+const parsedMlIndexWaveSize = rawMlIndexWaveSize ? Number(rawMlIndexWaveSize) : 1000;
+const rawMlOfflineRecoveryTimeout = readEnv("ML_OFFLINE_RECOVERY_TIMEOUT_MS");
+const parsedMlOfflineRecoveryTimeout =
+  rawMlOfflineRecoveryTimeout !== undefined
+    ? Number(rawMlOfflineRecoveryTimeout)
+    : 600_000;
 const nodeEnv = readEnv("NODE_ENV") ?? "development";
 
 export const CONFIG = {
@@ -125,6 +132,14 @@ export const CONFIG = {
     Number.isFinite(parsedMlBatchScale) && parsedMlBatchScale > 0
       ? Math.max(0.25, Math.min(2, parsedMlBatchScale))
       : 1,
+  ML_INDEX_WAVE_SIZE:
+    Number.isFinite(parsedMlIndexWaveSize) && parsedMlIndexWaveSize > 0
+      ? Math.max(100, Math.min(5000, Math.floor(parsedMlIndexWaveSize)))
+      : 1000,
+  ML_OFFLINE_RECOVERY_TIMEOUT_MS:
+    Number.isFinite(parsedMlOfflineRecoveryTimeout) && parsedMlOfflineRecoveryTimeout >= 0
+      ? Math.min(3_600_000, Math.floor(parsedMlOfflineRecoveryTimeout))
+      : 600_000,
   CORS_ORIGIN: readEnv("CORS_ORIGIN") ?? "*",
   API_PREFIX: "/api/v1",
   ENABLE_SWAGGER: readBooleanEnv("ENABLE_SWAGGER", nodeEnv !== "production"),

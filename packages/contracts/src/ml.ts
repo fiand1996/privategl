@@ -83,6 +83,10 @@ export interface MlTriggerIndexResponse {
   autoTagsQueuedCount: number;
   alreadyIndexedCount: number;
   skippedDisabled: boolean;
+  skippedOffline?: boolean;
+  alreadyRunning?: boolean;
+  hasMore?: boolean;
+  waveSize?: number;
 }
 
 export interface MlClusterFacesResponse {

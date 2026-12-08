@@ -37,6 +37,10 @@ export async function executeMlReindex(
       toast.info("ML processing is disabled in server settings or this space");
       return false;
     }
+    if (res.skippedOffline) {
+      toast.error("ML service is offline — start the ML service first");
+      return false;
+    }
     const totalJobs =
       res.queuedCount +
       res.facesQueuedCount +

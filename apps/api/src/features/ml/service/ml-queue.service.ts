@@ -1,4 +1,5 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
   MediaType,
   MlEngineStatusResponse,
@@ -18,11 +19,18 @@ import { spaces } from "../../spaces/schema/space.schema.js";
 import { tags } from "../../tags/schema/tag.schema.js";
 import type { MlEnqueueItem } from "../helper/ml-target.helper.js";
 import { mediaEmbeddings } from "../schema/ml.schema.js";
-import { cancelMlOfflineRecovery } from "../workers/ml.worker.js";
-import { MlClientService } from "./ml-client.service.js";
+import {
+  cancelMlOfflineRecovery,
+  ML_CONTINUE_WAVE_JOB,
+  type MlContinueWaveJobData,
+  type MlWaveCursors,
+} from "../workers/ml.worker.js";
+import { MlClientService, MlOfflineError } from "./ml-client.service.js";
 import { VectorSearchService } from "./vector-search.service.js";
 
 const log = createScopedLogger("MlQueueService");
+
+type MlHealthSnapshot = Awaited<ReturnType<typeof MlClientService.health>>;
 
 type MlBatchJobName =
   | "ml-embed-batch"
@@ -41,7 +49,13 @@ const BATCH_SIZE_BY_JOB: Record<MlBatchJobName, number> = {
 
 function emptyTriggerResponse(
   alreadyIndexedCount: number,
-  skippedDisabled: boolean
+  skippedDisabled: boolean,
+  extras?: Partial<
+    Pick<
+      MlTriggerIndexResponse,
+      "skippedOffline" | "alreadyRunning" | "hasMore" | "waveSize"
+    >
+  >
 ): MlTriggerIndexResponse {
   return {
     queuedCount: 0,
@@ -51,6 +65,7 @@ function emptyTriggerResponse(
     autoTagsQueuedCount: 0,
     alreadyIndexedCount,
     skippedDisabled,
+    ...extras,
   };
 }
 
@@ -64,6 +79,64 @@ async function ensureQueueResumedForTrigger(): Promise<void> {
 }
 
 export class MlQueueService {
+  private static readonly latestRunBySpace = new Map<string, string>();
+  private static readonly inFlightTriggers = new Set<string>();
+
+  private static countAlreadyIndexed(
+    spaceId: string,
+    activeEmbeddingModel: string | null
+  ): number {
+    return (
+      db
+        .select({ count: sql<number>`count(*)` })
+        .from(mediaEmbeddings)
+        .innerJoin(mediaItems, eq(mediaEmbeddings.mediaId, mediaItems.id))
+        .where(
+          activeEmbeddingModel
+            ? and(
+                eq(mediaItems.spaceId, spaceId),
+                eq(mediaEmbeddings.model, activeEmbeddingModel),
+                activeMediaCondition()
+              )
+            : and(eq(mediaItems.spaceId, spaceId), activeMediaCondition())
+        )
+        .get()?.count ?? 0
+    );
+  }
+
+  private static async hasActiveSpaceIndexing(spaceId: string): Promise<boolean> {
+    try {
+      const jobs = await mlQueue.getJobs(["waiting", "active", "delayed"], 0, 1000);
+      return jobs.some((job) => {
+        const data = job?.data as { spaceId?: string; runId?: string } | undefined;
+        if (!data || data.spaceId !== spaceId) return false;
+        return job.name === ML_CONTINUE_WAVE_JOB || Boolean(data.runId);
+      });
+    } catch (err) {
+      log.warn({ spaceId, err }, "Failed to inspect existing ML queue jobs");
+      return false;
+    }
+  }
+
+  private static async cancelSpaceRunJobs(spaceId: string): Promise<void> {
+    try {
+      const jobs = await mlQueue.getJobs(["waiting", "delayed"], 0, 1000);
+      for (const job of jobs) {
+        const data = job?.data as { spaceId?: string; runId?: string } | undefined;
+        if (!data || data.spaceId !== spaceId) continue;
+        if (job.name === ML_CONTINUE_WAVE_JOB || Boolean(data.runId)) {
+          try {
+            await job.remove();
+          } catch {
+            // Job may have moved to active/completed concurrently
+          }
+        }
+      }
+    } catch (err) {
+      log.warn({ spaceId, err }, "Failed to cancel prior Space ML run jobs");
+    }
+  }
+
   public static async getStatus(
     spaceId: string,
     forceRefresh = false
@@ -286,8 +359,9 @@ export class MlQueueService {
 
   public static async enqueueSpacePending(
     spaceId: string,
-    limit = 5000
+    limit = CONFIG.ML_INDEX_WAVE_SIZE
   ): Promise<MlTriggerIndexResponse> {
+    const waveSize = Math.max(1, Math.floor(limit || CONFIG.ML_INDEX_WAVE_SIZE));
     const settings = await SettingsService.getSettings();
     const space = db
       .select({
@@ -301,24 +375,126 @@ export class MlQueueService {
       .where(eq(spaces.id, spaceId))
       .get();
 
-    const health = settings.mlEnabled ? await MlClientService.health() : null;
-    const activeEmbeddingModel = health?.online && health.model ? health.model : null;
+    if (
+      !settings.mlEnabled ||
+      (!space?.mlEnableSemantic &&
+        !space?.mlEnableFaces &&
+        !space?.mlEnableOcr &&
+        !space?.mlEnableIllustrationTagger &&
+        !space?.mlEnableAutoTags)
+    ) {
+      const alreadyIndexedCount = this.countAlreadyIndexed(spaceId, null);
+      return emptyTriggerResponse(alreadyIndexedCount, true, { waveSize });
+    }
 
-    const alreadyIndexedCount =
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(mediaEmbeddings)
-        .innerJoin(mediaItems, eq(mediaEmbeddings.mediaId, mediaItems.id))
-        .where(
-          activeEmbeddingModel
-            ? and(
-                eq(mediaItems.spaceId, spaceId),
-                eq(mediaEmbeddings.model, activeEmbeddingModel),
-                activeMediaCondition()
-              )
-            : and(eq(mediaItems.spaceId, spaceId), activeMediaCondition())
-        )
-        .get()?.count ?? 0;
+    if (this.inFlightTriggers.has(spaceId)) {
+      const alreadyIndexedCount = this.countAlreadyIndexed(spaceId, null);
+      return emptyTriggerResponse(alreadyIndexedCount, false, {
+        alreadyRunning: true,
+        waveSize,
+      });
+    }
+
+    this.inFlightTriggers.add(spaceId);
+    try {
+      const health = await MlClientService.health(true);
+      const activeEmbeddingModel =
+        health.online && health.model ? health.model : null;
+      const alreadyIndexedCount = this.countAlreadyIndexed(
+        spaceId,
+        activeEmbeddingModel
+      );
+
+      if (!health.online) {
+        return emptyTriggerResponse(alreadyIndexedCount, false, {
+          skippedOffline: true,
+          waveSize,
+        });
+      }
+
+      if (await this.hasActiveSpaceIndexing(spaceId)) {
+        // If previously auto-paused while offline, resume the existing queued wave instead of duplicating jobs
+        await ensureQueueResumedForTrigger();
+        return emptyTriggerResponse(alreadyIndexedCount, false, {
+          alreadyRunning: true,
+          waveSize,
+        });
+      }
+
+      const runId = randomUUID();
+      this.latestRunBySpace.set(spaceId, runId);
+      return await this.enqueueWave(spaceId, {
+        runId,
+        wave: 1,
+        waveSize,
+        cursors: {},
+        isContinuation: false,
+        precheckedHealth: health,
+        alreadyIndexedCount,
+      });
+    } finally {
+      this.inFlightTriggers.delete(spaceId);
+    }
+  }
+
+  public static async continueSpacePendingWave(
+    data: MlContinueWaveJobData
+  ): Promise<void> {
+    const { spaceId, runId, wave, cursors } = data;
+    if (!spaceId || !runId) return;
+
+    const currentRunId = this.latestRunBySpace.get(spaceId);
+    if (currentRunId && currentRunId !== runId) {
+      log.info(
+        { spaceId, runId, currentRunId, wave },
+        "Skipping superseded ML wave continuation job"
+      );
+      return;
+    }
+    if (!currentRunId) {
+      // Adopt runId if the API process restarted while continuation was already queued in Redis
+      this.latestRunBySpace.set(spaceId, runId);
+    }
+
+    const waveSize = Math.max(
+      1,
+      Math.floor(data.waveSize || CONFIG.ML_INDEX_WAVE_SIZE)
+    );
+    await this.enqueueWave(spaceId, {
+      runId,
+      wave: Math.max(1, Math.floor(wave || 1)),
+      waveSize,
+      cursors: cursors ?? {},
+      isContinuation: true,
+    });
+  }
+
+  private static async enqueueWave(
+    spaceId: string,
+    options: {
+      runId: string;
+      wave: number;
+      waveSize: number;
+      cursors: MlWaveCursors;
+      isContinuation: boolean;
+      precheckedHealth?: MlHealthSnapshot;
+      alreadyIndexedCount?: number;
+    }
+  ): Promise<MlTriggerIndexResponse> {
+    const { runId, wave, waveSize, cursors, isContinuation } = options;
+
+    const settings = await SettingsService.getSettings();
+    const space = db
+      .select({
+        mlEnableSemantic: spaces.mlEnableSemantic,
+        mlEnableFaces: spaces.mlEnableFaces,
+        mlEnableOcr: spaces.mlEnableOcr,
+        mlEnableIllustrationTagger: spaces.mlEnableIllustrationTagger,
+        mlEnableAutoTags: spaces.mlEnableAutoTags,
+      })
+      .from(spaces)
+      .where(eq(spaces.id, spaceId))
+      .get();
 
     if (
       !settings.mlEnabled ||
@@ -328,35 +504,97 @@ export class MlQueueService {
         !space?.mlEnableIllustrationTagger &&
         !space?.mlEnableAutoTags)
     ) {
-      return emptyTriggerResponse(alreadyIndexedCount, true);
+      const alreadyIndexedCount =
+        options.alreadyIndexedCount ?? this.countAlreadyIndexed(spaceId, null);
+      return emptyTriggerResponse(alreadyIndexedCount, true, {
+        hasMore: false,
+        waveSize,
+      });
     }
 
-    const pendingSemantic = space.mlEnableSemantic
-      ? db
-          .select({
-            mediaId: mediaItems.id,
-            sourcePath: mediaItems.absolutePath,
-            mediaType: mediaItems.mediaType,
-          })
-          .from(mediaItems)
-          .where(
-            and(
-              eq(mediaItems.spaceId, spaceId),
-              activeMediaCondition(),
-              activeEmbeddingModel
-                ? sql`NOT EXISTS (SELECT 1 FROM ${mediaEmbeddings} e WHERE e.media_id = ${mediaItems.id} AND e.model = ${activeEmbeddingModel})`
-                : sql`NOT EXISTS (SELECT 1 FROM ${mediaEmbeddings} e WHERE e.media_id = ${mediaItems.id})`
+    const health = options.precheckedHealth ?? (await MlClientService.health(true));
+    const activeEmbeddingModel =
+      health.online && health.model ? health.model : null;
+    const alreadyIndexedCount =
+      options.alreadyIndexedCount ??
+      (isContinuation
+        ? 0
+        : this.countAlreadyIndexed(spaceId, activeEmbeddingModel));
+
+    if (!health.online) {
+      if (isContinuation) {
+        throw new MlOfflineError(
+          "ML service is offline; pausing space ML wave continuation"
+        );
+      }
+      return emptyTriggerResponse(alreadyIndexedCount, false, {
+        skippedOffline: true,
+        hasMore: false,
+        waveSize,
+      });
+    }
+
+    const computeNextCursor = <T extends { mediaId: string }>(
+      rows: T[],
+      prevCursor: string | null | undefined,
+      moduleName: string
+    ): { page: T[]; nextCursor: string | null } => {
+      const hasMore = rows.length > waveSize;
+      const page = hasMore ? rows.slice(0, waveSize) : rows;
+      if (!hasMore || page.length === 0) {
+        return { page, nextCursor: null };
+      }
+      const lastId = page[page.length - 1].mediaId;
+      if (typeof prevCursor === "string" && lastId <= prevCursor) {
+        log.error(
+          { spaceId, runId, wave, moduleName, prevCursor, lastId },
+          "Non-monotonic cursor detected during ML wave pagination; stopping module cursor"
+        );
+        return { page, nextCursor: null };
+      }
+      return { page, nextCursor: lastId };
+    };
+
+    const queryLimit = waveSize + 1;
+
+    const rawSemantic =
+      space.mlEnableSemantic && cursors.semantic !== null
+        ? db
+            .select({
+              mediaId: mediaItems.id,
+              sourcePath: mediaItems.absolutePath,
+              mediaType: mediaItems.mediaType,
+            })
+            .from(mediaItems)
+            .where(
+              and(
+                eq(mediaItems.spaceId, spaceId),
+                activeMediaCondition(),
+                typeof cursors.semantic === "string" && cursors.semantic.length > 0
+                  ? gt(mediaItems.id, cursors.semantic)
+                  : undefined,
+                activeEmbeddingModel
+                  ? sql`NOT EXISTS (SELECT 1 FROM ${mediaEmbeddings} e WHERE e.media_id = ${mediaItems.id} AND e.model = ${activeEmbeddingModel})`
+                  : sql`NOT EXISTS (SELECT 1 FROM ${mediaEmbeddings} e WHERE e.media_id = ${mediaItems.id})`
+              )
             )
-          )
-          .limit(limit)
-          .all()
-      : [];
+            .orderBy(asc(mediaItems.id))
+            .limit(queryLimit)
+            .all()
+        : [];
+    const semanticResult = computeNextCursor(
+      rawSemantic,
+      cursors.semantic,
+      "semantic"
+    );
+    const pendingSemantic = semanticResult.page;
 
     const queryPendingPhotos = (
       column:
         | typeof mediaItems.mlFacesScannedAt
         | typeof mediaItems.mlOcrScannedAt
-        | typeof mediaItems.mlIllustrationTaggedAt
+        | typeof mediaItems.mlIllustrationTaggedAt,
+      afterId: string | null | undefined
     ) =>
       db
         .select({
@@ -370,55 +608,112 @@ export class MlQueueService {
             eq(mediaItems.spaceId, spaceId),
             eq(mediaItems.mediaType, MediaType.PHOTO),
             activeMediaCondition(),
-            isNull(column)
+            isNull(column),
+            typeof afterId === "string" && afterId.length > 0
+              ? gt(mediaItems.id, afterId)
+              : undefined
           )
         )
-        .limit(limit)
+        .orderBy(asc(mediaItems.id))
+        .limit(queryLimit)
         .all();
 
-    const pendingFaces = space.mlEnableFaces
-      ? queryPendingPhotos(mediaItems.mlFacesScannedAt)
-      : [];
-    const pendingOcr = space.mlEnableOcr
-      ? queryPendingPhotos(mediaItems.mlOcrScannedAt)
-      : [];
-    const pendingIllustration = space.mlEnableIllustrationTagger
-      ? queryPendingPhotos(mediaItems.mlIllustrationTaggedAt)
-      : [];
+    const rawFaces =
+      space.mlEnableFaces && cursors.faces !== null
+        ? queryPendingPhotos(mediaItems.mlFacesScannedAt, cursors.faces)
+        : [];
+    const facesResult = computeNextCursor(rawFaces, cursors.faces, "faces");
+    const pendingFaces = facesResult.page;
+
+    const rawOcr =
+      space.mlEnableOcr && cursors.ocr !== null
+        ? queryPendingPhotos(mediaItems.mlOcrScannedAt, cursors.ocr)
+        : [];
+    const ocrResult = computeNextCursor(rawOcr, cursors.ocr, "ocr");
+    const pendingOcr = ocrResult.page;
+
+    const rawIllustration =
+      space.mlEnableIllustrationTagger && cursors.illustration !== null
+        ? queryPendingPhotos(
+            mediaItems.mlIllustrationTaggedAt,
+            cursors.illustration
+          )
+        : [];
+    const illustrationResult = computeNextCursor(
+      rawIllustration,
+      cursors.illustration,
+      "illustration"
+    );
+    const pendingIllustration = illustrationResult.page;
 
     const pendingSemanticIdSet = new Set(pendingSemantic.map((r) => r.mediaId));
-    const pendingAutoTags = space.mlEnableAutoTags
-      ? db
-          .select({
-            mediaId: mediaItems.id,
-            sourcePath: mediaItems.absolutePath,
-            mediaType: mediaItems.mediaType,
-          })
-          .from(mediaItems)
-          .where(
-            and(
-              eq(mediaItems.spaceId, spaceId),
-              activeMediaCondition(),
-              isNull(mediaItems.mlAutoTaggedAt)
+    const rawAutoTags =
+      space.mlEnableAutoTags && cursors.autoTags !== null
+        ? db
+            .select({
+              mediaId: mediaItems.id,
+              sourcePath: mediaItems.absolutePath,
+              mediaType: mediaItems.mediaType,
+            })
+            .from(mediaItems)
+            .where(
+              and(
+                eq(mediaItems.spaceId, spaceId),
+                activeMediaCondition(),
+                isNull(mediaItems.mlAutoTaggedAt),
+                typeof cursors.autoTags === "string" && cursors.autoTags.length > 0
+                  ? gt(mediaItems.id, cursors.autoTags)
+                  : undefined
+              )
             )
-          )
-          .limit(limit)
-          .all()
-          .filter((r) => !pendingSemanticIdSet.has(r.mediaId))
-      : [];
+            .orderBy(asc(mediaItems.id))
+            .limit(queryLimit)
+            .all()
+        : [];
+    // Advance autoTags cursor before filtering out semantic-covered IDs so pagination never stalls
+    const autoTagsResult = computeNextCursor(
+      rawAutoTags,
+      cursors.autoTags,
+      "autoTags"
+    );
+    const pendingAutoTags = autoTagsResult.page.filter(
+      (r) => !pendingSemanticIdSet.has(r.mediaId)
+    );
 
-    if (
-      pendingSemantic.length === 0 &&
-      pendingFaces.length === 0 &&
-      pendingOcr.length === 0 &&
-      pendingIllustration.length === 0 &&
-      pendingAutoTags.length === 0
-    ) {
-      return emptyTriggerResponse(alreadyIndexedCount, false);
+    const nextCursors: MlWaveCursors = {
+      semantic: semanticResult.nextCursor,
+      faces: facesResult.nextCursor,
+      ocr: ocrResult.nextCursor,
+      illustration: illustrationResult.nextCursor,
+      autoTags: autoTagsResult.nextCursor,
+    };
+
+    const hasMore = Boolean(
+      nextCursors.semantic ||
+        nextCursors.faces ||
+        nextCursors.ocr ||
+        nextCursors.illustration ||
+        nextCursors.autoTags
+    );
+
+    const totalQueuedInWave =
+      pendingSemantic.length +
+      pendingFaces.length +
+      pendingOcr.length +
+      pendingIllustration.length +
+      pendingAutoTags.length;
+
+    if (totalQueuedInWave === 0 && !hasMore) {
+      return emptyTriggerResponse(alreadyIndexedCount, false, {
+        hasMore: false,
+        waveSize,
+      });
     }
 
-    // Resume queue automatically on explicit user index action if previously auto-paused while offline
-    await ensureQueueResumedForTrigger();
+    if (!isContinuation) {
+      // Resume queue automatically on explicit user index action if previously auto-paused while offline
+      await ensureQueueResumedForTrigger();
+    }
 
     if (pendingSemantic.length > 0) {
       await this.addChunkedJobs(
@@ -428,7 +723,8 @@ export class MlQueueService {
           mediaId: r.mediaId,
           sourcePath: r.sourcePath,
           isVideo: r.mediaType === MediaType.VIDEO,
-        }))
+        })),
+        runId
       );
     }
 
@@ -440,7 +736,8 @@ export class MlQueueService {
           mediaId: r.mediaId,
           sourcePath: r.sourcePath,
           isVideo: false,
-        }))
+        })),
+        runId
       );
     }
 
@@ -452,7 +749,8 @@ export class MlQueueService {
           mediaId: r.mediaId,
           sourcePath: r.sourcePath,
           isVideo: false,
-        }))
+        })),
+        runId
       );
     }
 
@@ -464,7 +762,8 @@ export class MlQueueService {
           mediaId: r.mediaId,
           sourcePath: r.sourcePath,
           isVideo: false,
-        }))
+        })),
+        runId
       );
     }
 
@@ -476,7 +775,60 @@ export class MlQueueService {
           mediaId: r.mediaId,
           sourcePath: r.sourcePath,
           isVideo: r.mediaType === MediaType.VIDEO,
-        }))
+        })),
+        runId
+      );
+    }
+
+    if (this.latestRunBySpace.get(spaceId) !== runId) {
+      log.info(
+        { spaceId, runId, wave },
+        "ML indexing run was superseded while queueing wave; skipping continuation"
+      );
+    } else if (hasMore) {
+      const nextWave = wave + 1;
+      await mlQueue.add(
+        ML_CONTINUE_WAVE_JOB,
+        {
+          spaceId,
+          runId,
+          wave: nextWave,
+          waveSize,
+          cursors: nextCursors,
+        } satisfies MlContinueWaveJobData,
+        {
+          jobId: `ml-continue-${spaceId}-${runId}-${nextWave}`,
+        }
+      );
+      log.info(
+        {
+          spaceId,
+          runId,
+          wave,
+          nextWave,
+          waveSize,
+          queuedCount: pendingSemantic.length,
+          facesQueuedCount: pendingFaces.length,
+          ocrQueuedCount: pendingOcr.length,
+          illustrationTaggedQueuedCount: pendingIllustration.length,
+          autoTagsQueuedCount: pendingAutoTags.length,
+        },
+        "Queued ML indexing wave with continuation scheduled"
+      );
+    } else {
+      log.info(
+        {
+          spaceId,
+          runId,
+          wave,
+          waveSize,
+          queuedCount: pendingSemantic.length,
+          facesQueuedCount: pendingFaces.length,
+          ocrQueuedCount: pendingOcr.length,
+          illustrationTaggedQueuedCount: pendingIllustration.length,
+          autoTagsQueuedCount: pendingAutoTags.length,
+        },
+        "Queued final ML indexing wave for Space"
       );
     }
 
@@ -488,6 +840,8 @@ export class MlQueueService {
       autoTagsQueuedCount: pendingAutoTags.length,
       alreadyIndexedCount,
       skippedDisabled: false,
+      hasMore,
+      waveSize,
     };
   }
 
@@ -532,6 +886,11 @@ export class MlQueueService {
 
     if (!resetSemantic && !resetFaces && !resetOcr && !resetIllustration && !resetAutoTags) {
       return emptyTriggerResponse(0, true);
+    }
+
+    const health = await MlClientService.health(true);
+    if (!health.online) {
+      return emptyTriggerResponse(0, false, { skippedOffline: true });
     }
 
     const resetFields: {
@@ -668,33 +1027,57 @@ export class MlQueueService {
       };
     }
 
-    db.transaction((tx) => {
-      if (resetSemantic) {
-        tx.delete(mediaEmbeddings)
-          .where(eq(mediaEmbeddings.spaceId, spaceId))
-          .run();
-      }
-
-      if (hasMediaReset) {
-        tx.update(mediaItems)
-          .set(resetFields)
-          .where(and(eq(mediaItems.spaceId, spaceId), activeMediaCondition()))
-          .run();
-      }
-    });
-
-    if (resetSemantic) {
-      VectorSearchService.invalidateSpace(spaceId);
+    const waveSize = CONFIG.ML_INDEX_WAVE_SIZE;
+    if (this.inFlightTriggers.has(spaceId)) {
+      return emptyTriggerResponse(0, false, { alreadyRunning: true, waveSize });
     }
 
-    sseManager.broadcast(SseEventType.ML_UPDATED, { spaceId });
-    return this.enqueueSpacePending(spaceId);
+    this.inFlightTriggers.add(spaceId);
+    const runId = randomUUID();
+    this.latestRunBySpace.set(spaceId, runId);
+    try {
+      await this.cancelSpaceRunJobs(spaceId);
+
+      db.transaction((tx) => {
+        if (resetSemantic) {
+          tx.delete(mediaEmbeddings)
+            .where(eq(mediaEmbeddings.spaceId, spaceId))
+            .run();
+        }
+
+        if (hasMediaReset) {
+          tx.update(mediaItems)
+            .set(resetFields)
+            .where(and(eq(mediaItems.spaceId, spaceId), activeMediaCondition()))
+            .run();
+        }
+      });
+
+      if (resetSemantic) {
+        VectorSearchService.invalidateSpace(spaceId);
+      }
+
+      sseManager.broadcast(SseEventType.ML_UPDATED, { spaceId });
+
+      return await this.enqueueWave(spaceId, {
+        runId,
+        wave: 1,
+        waveSize,
+        cursors: {},
+        isContinuation: false,
+        precheckedHealth: health,
+        alreadyIndexedCount: 0,
+      });
+    } finally {
+      this.inFlightTriggers.delete(spaceId);
+    }
   }
 
   private static async addChunkedJobs(
     jobName: MlBatchJobName,
     spaceId: string,
-    items: MlEnqueueItem[]
+    items: MlEnqueueItem[],
+    runId?: string
   ): Promise<void> {
     const batchSize = Math.max(
       1,
@@ -702,7 +1085,7 @@ export class MlQueueService {
     );
     const bulk: {
       name: string;
-      data: { spaceId: string; items: MlEnqueueItem[] };
+      data: { spaceId: string; items: MlEnqueueItem[]; runId?: string };
     }[] = [];
 
     for (let i = 0; i < items.length; i += batchSize) {
@@ -711,6 +1094,7 @@ export class MlQueueService {
         data: {
           spaceId,
           items: items.slice(i, i + batchSize),
+          ...(runId ? { runId } : {}),
         },
       });
     }
