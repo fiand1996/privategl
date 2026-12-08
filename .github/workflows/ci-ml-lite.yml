@@ -1,0 +1,34 @@
+name: CI (ML Lite Service)
+
+concurrency:
+  group: ci-ml-lite-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: ["dev"]
+    paths:
+      - "apps/ml-lite/**"
+      - ".github/workflows/ci-ml-lite.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "apps/ml-lite/**"
+      - ".github/workflows/ci-ml-lite.yml"
+  workflow_dispatch:
+
+jobs:
+  ml-lite-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Syntax check ML Lite modules
+        run: python -m py_compile apps/ml-lite/app/*.py

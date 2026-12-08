@@ -1,12 +1,25 @@
 import { readFile } from "node:fs/promises";
 import type { MlModelsSummary } from "@repo/contracts";
 import { CONFIG } from "../../../common/config/index.js";
+import { createScopedLogger } from "../../../common/logger/index.js";
+
+const log = createScopedLogger("MlClientService");
 
 export class MlOfflineError extends Error {
   constructor(message = "ML service is offline or unreachable") {
     super(message);
     this.name = "MlOfflineError";
   }
+}
+
+export interface MlTextFallbackHealthResult {
+  configured: boolean;
+  serviceUrl: string | null;
+  online: boolean;
+  device: string | null;
+  model: string | null;
+  modelLoaded: boolean;
+  dimensions?: number | null;
 }
 
 export interface MlHealthResult {
@@ -118,6 +131,11 @@ export class MlClientService {
   >();
   private static healthCache: { expiresAt: number; value: MlHealthResult } | null = null;
   private static pendingHealth: Promise<MlHealthResult> | null = null;
+  private static fallbackHealthCache: {
+    expiresAt: number;
+    value: MlTextFallbackHealthResult;
+  } | null = null;
+  private static pendingFallbackHealth: Promise<MlTextFallbackHealthResult> | null = null;
   private static lastObservedModel: string | null = null;
 
   private static clearTextCache(): void {
@@ -132,19 +150,108 @@ export class MlClientService {
     this.lastObservedModel = model;
   }
 
-  private static buildSecretHeaders(): Record<string, string> {
+  private static buildSecretHeaders(secret = CONFIG.ML_SHARED_SECRET): Record<string, string> {
     const headers: Record<string, string> = {};
-    if (CONFIG.ML_SHARED_SECRET) {
-      headers["X-ML-Secret"] = CONFIG.ML_SHARED_SECRET;
+    if (secret) {
+      headers["X-ML-Secret"] = secret;
     }
     return headers;
   }
 
-  private static buildJsonHeaders(): Record<string, string> {
+  private static buildJsonHeaders(secret = CONFIG.ML_SHARED_SECRET): Record<string, string> {
     return {
       "Content-Type": "application/json",
-      ...this.buildSecretHeaders(),
+      ...this.buildSecretHeaders(secret),
     };
+  }
+
+  private static buildOfflineFallbackHealth(): MlTextFallbackHealthResult {
+    const url = CONFIG.ML_TEXT_FALLBACK_URL || null;
+    return {
+      configured: Boolean(url),
+      serviceUrl: url,
+      online: false,
+      device: null,
+      model: null,
+      modelLoaded: false,
+      dimensions: null,
+    };
+  }
+
+  public static async fallbackHealth(
+    forceRefresh = false
+  ): Promise<MlTextFallbackHealthResult> {
+    if (!CONFIG.ML_TEXT_FALLBACK_URL) {
+      return this.buildOfflineFallbackHealth();
+    }
+
+    if (
+      !forceRefresh &&
+      this.fallbackHealthCache &&
+      Date.now() < this.fallbackHealthCache.expiresAt
+    ) {
+      return this.fallbackHealthCache.value;
+    }
+
+    if (!forceRefresh && this.pendingFallbackHealth) {
+      return this.pendingFallbackHealth;
+    }
+
+    const fetchPromise = (async (): Promise<MlTextFallbackHealthResult> => {
+      try {
+        const res = await fetch(`${CONFIG.ML_TEXT_FALLBACK_URL}/health`, {
+          method: "GET",
+          signal: AbortSignal.timeout(2500),
+        });
+        if (!res.ok) {
+          const offline = this.buildOfflineFallbackHealth();
+          this.fallbackHealthCache = {
+            expiresAt: Date.now() + this.HEALTH_OFFLINE_TTL_MS,
+            value: offline,
+          };
+          return offline;
+        }
+        const data = (await res.json()) as {
+          device?: string | null;
+          model?: string | null;
+          modelLoaded?: boolean;
+          dimensions?: number | null;
+        };
+        const result: MlTextFallbackHealthResult = {
+          configured: true,
+          serviceUrl: CONFIG.ML_TEXT_FALLBACK_URL,
+          online: true,
+          device: data.device ?? "cpu",
+          model: data.model ?? null,
+          modelLoaded: Boolean(data.modelLoaded),
+          dimensions: data.dimensions ?? null,
+        };
+        this.fallbackHealthCache = {
+          expiresAt: Date.now() + this.HEALTH_ONLINE_TTL_MS,
+          value: result,
+        };
+        return result;
+      } catch {
+        const offline = this.buildOfflineFallbackHealth();
+        this.fallbackHealthCache = {
+          expiresAt: Date.now() + this.HEALTH_OFFLINE_TTL_MS,
+          value: offline,
+        };
+        return offline;
+      }
+    })();
+
+    if (!forceRefresh) {
+      this.pendingFallbackHealth = fetchPromise;
+    }
+
+    try {
+      return await fetchPromise;
+    } finally {
+      if (this.pendingFallbackHealth === fetchPromise) {
+        this.pendingFallbackHealth = null;
+      }
+    }
   }
 
   private static async readImageBuffers(paths: string[]): Promise<Buffer[]> {
@@ -438,9 +545,13 @@ export class MlClientService {
     );
   }
 
-  public static async embedText(text: string): Promise<MlEmbedTextResponse> {
-    const normalized = text.trim();
-    const cacheKey = `${CONFIG.ML_SERVICE_URL}::${normalized}`;
+  private static async requestEmbedTextFromEndpoint(
+    baseUrl: string,
+    secret: string,
+    normalized: string,
+    timeoutMs: number
+  ): Promise<MlEmbedTextResponse> {
+    const cacheKey = `${baseUrl}::${normalized}`;
     const now = Date.now();
     const cached = this.textEmbedCache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
@@ -454,11 +565,11 @@ export class MlClientService {
     }
 
     try {
-      const res = await fetch(`${CONFIG.ML_SERVICE_URL}/embed/text`, {
+      const res = await fetch(`${baseUrl}/embed/text`, {
         method: "POST",
-        headers: this.buildJsonHeaders(),
+        headers: this.buildJsonHeaders(secret),
         body: JSON.stringify({ text: normalized }),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
         throw new Error(`ML embedText failed (${res.status})`);
@@ -479,6 +590,77 @@ export class MlClientService {
         throw err;
       }
       throw new MlOfflineError();
+    }
+  }
+
+  public static async embedText(
+    text: string,
+    options?: { preferredModel?: string | null }
+  ): Promise<MlEmbedTextResponse> {
+    const normalized = text.trim();
+    const hasFallback = Boolean(CONFIG.ML_TEXT_FALLBACK_URL);
+
+    // If a text fallback is configured, check cached primary health first so offline GPU
+    // hosts incur 0ms timeout penalty before routing to the lightweight text fallback.
+    const primaryHealth = hasFallback ? await this.health() : null;
+
+    if (!primaryHealth || primaryHealth.online) {
+      try {
+        return await this.requestEmbedTextFromEndpoint(
+          CONFIG.ML_SERVICE_URL,
+          CONFIG.ML_SHARED_SECRET,
+          normalized,
+          15_000
+        );
+      } catch (err) {
+        if (!hasFallback || !(err instanceof MlOfflineError)) {
+          throw err;
+        }
+        // Primary just went offline mid-request; mark offline cache and try fallback
+        this.healthCache = {
+          expiresAt: Date.now() + this.HEALTH_OFFLINE_TTL_MS,
+          value: this.buildOfflineHealth(),
+        };
+      }
+    }
+
+    const fbHealth = await this.fallbackHealth();
+    if (!fbHealth.online) {
+      throw new MlOfflineError();
+    }
+
+    if (
+      options?.preferredModel &&
+      fbHealth.model &&
+      fbHealth.model !== options.preferredModel
+    ) {
+      log.warn(
+        {
+          fallbackModel: fbHealth.model,
+          preferredModel: options.preferredModel,
+        },
+        "Skipped ML text fallback because its model does not match Space embeddings"
+      );
+      throw new MlOfflineError(
+        "ML text fallback model does not match indexed Space embeddings"
+      );
+    }
+
+    try {
+      return await this.requestEmbedTextFromEndpoint(
+        CONFIG.ML_TEXT_FALLBACK_URL,
+        CONFIG.ML_TEXT_FALLBACK_SECRET,
+        normalized,
+        30_000
+      );
+    } catch (err) {
+      if (err instanceof MlOfflineError) {
+        this.fallbackHealthCache = {
+          expiresAt: Date.now() + this.HEALTH_OFFLINE_TTL_MS,
+          value: this.buildOfflineFallbackHealth(),
+        };
+      }
+      throw err;
     }
   }
 

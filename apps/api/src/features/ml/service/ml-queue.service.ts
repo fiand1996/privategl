@@ -167,18 +167,32 @@ export class MlQueueService {
     forceRefresh = false
   ): Promise<MlEngineStatusResponse> {
     const settings = await SettingsService.getSettings();
-    const health = settings.mlEnabled
-      ? await MlClientService.health(forceRefresh)
-      : {
-          online: false,
-          device: null,
-          gpuName: null,
-          vramAllocatedMb: null,
-          vramTotalMb: null,
-          model: null,
-          modelLoaded: false,
-          models: null,
-        };
+    const [health, fallbackHealth] = settings.mlEnabled
+      ? await Promise.all([
+          MlClientService.health(forceRefresh),
+          MlClientService.fallbackHealth(forceRefresh),
+        ])
+      : [
+          {
+            online: false,
+            device: null,
+            gpuName: null,
+            vramAllocatedMb: null,
+            vramTotalMb: null,
+            model: null,
+            modelLoaded: false,
+            models: null,
+          },
+          {
+            configured: Boolean(CONFIG.ML_TEXT_FALLBACK_URL),
+            serviceUrl: CONFIG.ML_TEXT_FALLBACK_URL || null,
+            online: false,
+            device: null,
+            model: null,
+            modelLoaded: false,
+            dimensions: null,
+          },
+        ];
 
     let queuePaused = false;
     let queueCounts = { waiting: 0, active: 0, failed: 0 };
@@ -221,7 +235,38 @@ export class MlQueueService {
     const totalActiveMedia = activeStats?.totalActiveMedia ?? 0;
     const autoTaggedCount = activeStats?.autoTaggedCount ?? 0;
 
-    const activeEmbeddingModel = health.online && health.model ? health.model : null;
+    const spaceEmbeddingModelRow =
+      fallbackHealth.configured
+        ? db
+            .select({ model: mediaEmbeddings.model })
+            .from(mediaEmbeddings)
+            .innerJoin(mediaItems, eq(mediaEmbeddings.mediaId, mediaItems.id))
+            .where(and(eq(mediaItems.spaceId, spaceId), activeMediaCondition()))
+            .groupBy(mediaEmbeddings.model)
+            .orderBy(sql`count(*) DESC`)
+            .limit(1)
+            .get()
+        : undefined;
+    const spaceEmbeddingModel = spaceEmbeddingModelRow?.model ?? null;
+    const fallbackCompatibleWithSpace =
+      !spaceEmbeddingModel ||
+      !fallbackHealth.model ||
+      fallbackHealth.model === spaceEmbeddingModel;
+    const fallbackActive =
+      settings.mlEnabled &&
+      !health.online &&
+      fallbackHealth.online &&
+      fallbackCompatibleWithSpace;
+    const semanticSearchAvailable =
+      settings.mlEnabled &&
+      (health.online || (fallbackHealth.online && fallbackCompatibleWithSpace));
+
+    const activeEmbeddingModel =
+      health.online && health.model
+        ? health.model
+        : fallbackActive && fallbackHealth.model
+          ? fallbackHealth.model
+          : null;
     const embeddedCount =
       db
         .select({ count: sql<number>`count(*)` })
@@ -301,6 +346,17 @@ export class MlQueueService {
       autoProcess: settings.mlAutoProcess,
       serviceUrl: CONFIG.ML_SERVICE_URL,
       online: health.online,
+      semanticSearchAvailable,
+      textFallback: {
+        configured: fallbackHealth.configured,
+        serviceUrl: fallbackHealth.serviceUrl,
+        online: fallbackHealth.online,
+        device: fallbackHealth.device,
+        model: fallbackHealth.model,
+        modelLoaded: fallbackHealth.modelLoaded,
+        active: fallbackActive,
+        compatibleWithSpace: fallbackCompatibleWithSpace,
+      },
       device: health.device,
       gpuName: health.gpuName,
       vramAllocatedMb: health.vramAllocatedMb,

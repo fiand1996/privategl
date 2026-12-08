@@ -148,6 +148,12 @@ export const CONFIG = {
     readEnv("ML_SERVICE_URL") ?? "http://127.0.0.1:8000"
   ).replace(/\/+$/, ""),
   ML_SHARED_SECRET: readEnv("ML_SHARED_SECRET") ?? "",
+  ML_TEXT_FALLBACK_URL: (readEnv("ML_TEXT_FALLBACK_URL") ?? "").replace(
+    /\/+$/,
+    ""
+  ),
+  ML_TEXT_FALLBACK_SECRET:
+    readEnv("ML_TEXT_FALLBACK_SECRET") ?? readEnv("ML_SHARED_SECRET") ?? "",
   GITHUB_REPO: readEnv("GITHUB_REPO") ?? "fiand1996/privategl",
 };
 

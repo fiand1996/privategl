@@ -24,6 +24,7 @@ import {
   BadRequestError,
   ServiceUnavailableError,
 } from "../../../common/errors/index.js";
+import { mediaEmbeddings } from "../../ml/schema/ml.schema.js";
 import { MlClientService, MlOfflineError } from "../../ml/service/ml-client.service.js";
 import { VectorSearchService } from "../../ml/service/vector-search.service.js";
 import { mediaFaces } from "../../people/schema/people.schema.js";
@@ -520,9 +521,21 @@ export async function resolveHybridSemanticMatches(
   }
 
   const trimmedSemanticQuery = searchQuery.trim();
+  const preferredModel =
+    db
+      .select({ model: mediaEmbeddings.model })
+      .from(mediaEmbeddings)
+      .innerJoin(mediaItems, eq(mediaEmbeddings.mediaId, mediaItems.id))
+      .where(and(eq(mediaItems.spaceId, spaceId), activeMediaCondition()))
+      .groupBy(mediaEmbeddings.model)
+      .orderBy(sql`count(*) DESC`)
+      .limit(1)
+      .get()?.model ?? null;
   let embed;
   try {
-    embed = await MlClientService.embedText(trimmedSemanticQuery);
+    embed = await MlClientService.embedText(trimmedSemanticQuery, {
+      preferredModel,
+    });
   } catch (err) {
     if (gracefulDegrade) return null;
     if (err instanceof MlOfflineError) {

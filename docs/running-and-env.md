@@ -23,6 +23,8 @@ This guide covers environment variables, local development setup, Docker deploym
 | `FFMPEG_PATH`           | _(auto-detect)_               | Optional explicit path to `ffmpeg` binary (auto-detected from `PATH` if omitted).                                          |
 | `ML_SERVICE_URL`        | `http://127.0.0.1:8000`       | Base URL of the optional `apps/ml` FastAPI service.                                                                        |
 | `ML_SHARED_SECRET`      | _(empty)_                     | Optional shared secret sent via `X-ML-Secret` header to `apps/ml`.                                                         |
+| `ML_TEXT_FALLBACK_URL`  | _(empty)_                     | Optional URL of a standalone lightweight text-only `apps/ml-lite` (`privategl-ml-lite`) service used automatically for Semantic Search when `ML_SERVICE_URL` is offline. |
+| `ML_TEXT_FALLBACK_SECRET` | _(falls back to `ML_SHARED_SECRET`)_ | Optional separate `X-ML-Secret` header for `ML_TEXT_FALLBACK_URL`.                                                  |
 | `ML_WORKER_CONCURRENCY` | `2`                           | BullMQ ML worker concurrency (`1`–`8`).                                                                                    |
 | `ML_BATCH_DELAY_MS`        | `0`                           | Optional cooldown delay (`0`–`10000` ms) between ML batches.                                                               |
 | `ML_BATCH_SCALE`           | `1`                           | Multiplier (`0.25`–`2`) for ML job batch sizes.                                                                            |

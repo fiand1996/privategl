@@ -739,12 +739,18 @@ export const LibrariesView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge variant={mlStatus.online ? "success" : "warning"}>
                 {mlStatus.online
                   ? `Online · ${mlStatus.gpuName || mlStatus.device?.toUpperCase() || "Ready"}`
                   : "Offline"}
               </Badge>
+              {!mlStatus.online && mlStatus.textFallback?.active && (
+                <Badge variant="info">
+                  Text Search Fallback ·{" "}
+                  {mlStatus.textFallback.device?.toUpperCase() || "CPU"}
+                </Badge>
+              )}
               <button
                 type="button"
                 onClick={() => void loadMlStatus(true)}
