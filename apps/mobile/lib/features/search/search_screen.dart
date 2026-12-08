@@ -75,7 +75,7 @@ class SearchScreen extends ConsumerStatefulWidget {
 
 class SearchScreenState extends ConsumerState<SearchScreen> {
   final _queryCtrl = TextEditingController();
-  final _resultsScrollCtrl = ScrollController();
+  late final ScrollController _resultsScrollCtrl;
   Timer? _debounce;
   int _requestSeq = 0;
 
@@ -112,7 +112,6 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _resultsScrollCtrl.addListener(_onResultsScroll);
     final spaceState = ref.read(spaceProvider);
     final initialSpaceId = spaceState.activeSpace?.id;
     final session = _persistSession ? ref.read(searchSessionProvider) : null;
@@ -131,19 +130,14 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
         _locationOptions = session.locationOptions;
         _mlStatus = session.mlStatus;
       }
-      if (session.scrollOffset > 0 && _groups.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_resultsScrollCtrl.hasClients) return;
-          final target = session.scrollOffset.clamp(
-            0.0,
-            _resultsScrollCtrl.position.maxScrollExtent,
-          );
-          _resultsScrollCtrl.jumpTo(target);
-        });
-      }
+      _resultsScrollCtrl = ScrollController(
+        initialScrollOffset: _groups.isNotEmpty ? session.scrollOffset : 0.0,
+      );
     } else {
       _filters = widget.initialFilters ?? const SearchFilterState();
+      _resultsScrollCtrl = ScrollController();
     }
+    _resultsScrollCtrl.addListener(_onResultsScroll);
 
     _queryCtrl.text = _filters.query;
     if (initialSpaceId != null) {

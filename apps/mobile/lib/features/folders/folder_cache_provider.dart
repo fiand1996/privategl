@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/folder_models.dart';
+import '../../core/models/library_models.dart';
 import '../../core/models/media_models.dart';
 import '../../core/models/sse_models.dart';
 import '../../core/network/sse_service.dart';
@@ -72,6 +73,26 @@ class FolderCacheNotifier extends Notifier<int> {
       LinkedHashMap<String, FolderCacheEntry>();
   String? _activeSpaceId;
   StreamSubscription<SseEvent>? _sseSub;
+  List<LibraryRecord> _cachedLibraries = const [];
+  String? _cachedLibrariesSpaceId;
+  FolderSortOption preferredSort = FolderSortOption.nameAsc;
+  bool preferredGridView = true;
+
+  List<LibraryRecord> librariesForSpace(String? spaceId) =>
+      _cachedLibrariesSpaceId == spaceId ? _cachedLibraries : const [];
+
+  void saveLibraries(String? spaceId, List<LibraryRecord> libs) {
+    _cachedLibrariesSpaceId = spaceId;
+    _cachedLibraries = libs;
+  }
+
+  void setPreferredSort(FolderSortOption sort) {
+    preferredSort = sort;
+  }
+
+  void setPreferredGridView(bool grid) {
+    preferredGridView = grid;
+  }
 
   static String buildKey({
     required String spaceId,
@@ -214,5 +235,7 @@ class FolderCacheNotifier extends Notifier<int> {
 
   void clear() {
     _entries.clear();
+    _cachedLibraries = const [];
+    _cachedLibrariesSpaceId = null;
   }
 }

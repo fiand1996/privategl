@@ -39,9 +39,9 @@ class FoldersBrowserScreen extends ConsumerStatefulWidget {
 class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
-  final _gridScrollCtrl = ScrollController();
-  final _listScrollCtrl = ScrollController();
   final List<({String libraryId, String path})> _pathHistory = [];
+  late ScrollController _scrollCtrl;
+  int _scrollEpoch = 0;
   Timer? _searchDebounce;
   bool _searchExpanded = false;
 
@@ -60,8 +60,8 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   bool _initialLoadDispatched = false;
   int _loadSeq = 0;
 
-  FolderSortOption _sortOption = FolderSortOption.nameAsc;
-  bool _gridView = true;
+  late FolderSortOption _sortOption;
+  late bool _gridView;
   bool _selectionMode = false;
   bool _bulkBusy = false;
   final Set<String> _selectedIds = {};
@@ -71,8 +71,40 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   @override
   void initState() {
     super.initState();
-    _gridScrollCtrl.addListener(_onScrollChanged);
-    _listScrollCtrl.addListener(_onScrollChanged);
+    final cache = ref.read(folderCacheProvider.notifier);
+    _sortOption = cache.preferredSort;
+    _gridView = cache.preferredGridView;
+    _scrollCtrl = _createScrollController(0);
+
+    final spaceState = ref.read(spaceProvider);
+    final initialSpaceId = spaceState.activeSpace?.id;
+    final cachedLibs = cache.librariesForSpace(initialSpaceId);
+    if (cachedLibs.isNotEmpty) {
+      _libraries = cachedLibs;
+      final selected = widget.initialLibraryId ?? cachedLibs.first.id;
+      final targetPath = widget.initialPath ?? '';
+      _selectedLibraryId = selected;
+      _currentPath = targetPath;
+      final key = FolderCacheNotifier.buildKey(
+        spaceId: initialSpaceId ?? 'default',
+        libraryId: selected,
+        path: targetPath,
+        sort: _sortOption,
+        search: '',
+      );
+      final cachedEntry = cache.get(key);
+      if (cachedEntry != null) {
+        _breadcrumbs = cachedEntry.breadcrumbs;
+        _folders = cachedEntry.folders;
+        _media = cachedEntry.media;
+        _cursor = cachedEntry.nextCursor;
+        _hasMore = cachedEntry.hasMore;
+        _loading = false;
+        _scrollCtrl.dispose();
+        _scrollCtrl = _createScrollController(cachedEntry.scrollOffset);
+      }
+    }
+
     _sseSub = ref.read(sseProvider.notifier).events.listen((evt) {
       if (!mounted) return;
       final activeSpaceId = ref.read(spaceProvider).activeSpace?.id;
@@ -94,8 +126,6 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         );
       }
     });
-    final spaceState = ref.read(spaceProvider);
-    final initialSpaceId = spaceState.activeSpace?.id;
     if (initialSpaceId != null) {
       _lastSpaceId = initialSpaceId;
       _initialLoadDispatched = true;
@@ -106,23 +136,34 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
     }
   }
 
+  ScrollController _createScrollController(double initialOffset) {
+    final ctrl = ScrollController(initialScrollOffset: initialOffset);
+    ctrl.addListener(_onScrollChanged);
+    return ctrl;
+  }
+
+  void _replaceScrollController(double targetOffset) {
+    final prev = _scrollCtrl;
+    prev.removeListener(_onScrollChanged);
+    _scrollCtrl = _createScrollController(targetOffset);
+    _scrollEpoch++;
+    WidgetsBinding.instance.addPostFrameCallback((_) => prev.dispose());
+  }
+
   @override
   void dispose() {
     _saveCurrentScrollOffset();
     _sseSub?.cancel();
     _sseReloadTimer?.cancel();
     _searchDebounce?.cancel();
-    _gridScrollCtrl.removeListener(_onScrollChanged);
-    _listScrollCtrl.removeListener(_onScrollChanged);
-    _gridScrollCtrl.dispose();
-    _listScrollCtrl.dispose();
+    _scrollCtrl.removeListener(_onScrollChanged);
+    _scrollCtrl.dispose();
     _searchFocus.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  ScrollController get _activeScrollCtrl =>
-      _gridView ? _gridScrollCtrl : _listScrollCtrl;
+  ScrollController get _activeScrollCtrl => _scrollCtrl;
 
   String _cacheKeyFor({
     String? libraryId,
@@ -141,29 +182,17 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
   }
 
   void _onScrollChanged() {
-    final ctrl = _activeScrollCtrl;
-    if (!ctrl.hasClients || _selectedLibraryId == null) return;
+    if (!_scrollCtrl.hasClients || _selectedLibraryId == null) return;
     ref
         .read(folderCacheProvider.notifier)
-        .saveScrollOffset(_cacheKeyFor(), ctrl.offset);
+        .saveScrollOffset(_cacheKeyFor(), _scrollCtrl.offset);
   }
 
   void _saveCurrentScrollOffset() {
-    final ctrl = _activeScrollCtrl;
-    if (!ctrl.hasClients || _selectedLibraryId == null) return;
+    if (!_scrollCtrl.hasClients || _selectedLibraryId == null) return;
     ref
         .read(folderCacheProvider.notifier)
-        .saveScrollOffset(_cacheKeyFor(), ctrl.offset);
-  }
-
-  void _restoreScrollOffset(double targetOffset) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ctrl = _activeScrollCtrl;
-      if (!ctrl.hasClients) return;
-      final clamped = targetOffset.clamp(0.0, ctrl.position.maxScrollExtent);
-      ctrl.jumpTo(clamped);
-    });
+        .saveScrollOffset(_cacheKeyFor(), _scrollCtrl.offset);
   }
 
   /// Handles hardware Back button / swipe-back inside Folders:
@@ -196,37 +225,53 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
 
   Future<void> _bootstrap() async {
     final seq = ++_loadSeq;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final hasWarmData = _selectedLibraryId != null && !_loading;
+    if (!hasWarmData) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final api = ref.read(apiClientProvider);
       await api.ensureFreshSession();
       final libs = await api.listLibraries();
       if (!mounted || seq != _loadSeq) return;
+      final spaceId = ref.read(spaceProvider).activeSpace?.id;
+      ref.read(folderCacheProvider.notifier).saveLibraries(spaceId, libs);
+
       final selected = widget.initialLibraryId ?? libs.firstOrNull?.id;
-      final targetPath = widget.initialPath ?? '';
+      final targetPath = hasWarmData ? _currentPath : (widget.initialPath ?? '');
       setState(() {
         _libraries = libs;
         _selectedLibraryId = selected;
         _currentPath = targetPath;
       });
       if (selected != null) {
-        await _navigateToPath(
-          targetPath,
-          libraryId: selected,
-          recordHistory: false,
-        );
+        if (hasWarmData) {
+          final key = _cacheKeyFor(libraryId: selected, path: targetPath);
+          final cached = ref.read(folderCacheProvider.notifier).get(key);
+          if (cached?.dirty ?? false) {
+            await _loadFolder(libraryId: selected, path: targetPath, silent: true);
+          }
+        } else {
+          await _navigateToPath(
+            targetPath,
+            libraryId: selected,
+            recordHistory: false,
+          );
+        }
       } else {
         setState(() => _loading = false);
       }
     } catch (e) {
       if (!mounted || seq != _loadSeq) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+      if (!hasWarmData) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -281,21 +326,23 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
         _loading = false;
         _loadingMore = false;
         _error = null;
+        if (locationChanged) {
+          _replaceScrollController(cached.scrollOffset);
+        }
       });
-      _restoreScrollOffset(cached.scrollOffset);
       if (cached.dirty) {
         await _loadFolder(libraryId: nextLibId, path: path, silent: true);
       }
       return;
     }
 
+    if (locationChanged) {
+      _replaceScrollController(0);
+    }
     if (prevLibId != nextLibId) {
       setState(() => _selectedLibraryId = nextLibId);
     }
     await _loadFolder(libraryId: nextLibId, path: path);
-    if (locationChanged) {
-      _restoreScrollOffset(0);
-    }
   }
 
   Future<void> _loadFolder({
@@ -385,7 +432,7 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
               media: _media,
               nextCursor: res.nextCursor,
               hasMore: res.hasMore,
-              scrollOffset: append ? offset : 0.0,
+              scrollOffset: (append || silent) ? offset : 0.0,
               dirty: false,
             ),
           );
@@ -1142,7 +1189,13 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                           icon: Icon(Icons.sort, color: p.contentSecondary),
                           onSelected: (next) {
                             if (next == _sortOption) return;
-                            setState(() => _sortOption = next);
+                            ref
+                                .read(folderCacheProvider.notifier)
+                                .setPreferredSort(next);
+                            setState(() {
+                              _sortOption = next;
+                              _replaceScrollController(0);
+                            });
                             _loadFolder();
                           },
                           itemBuilder: (_) => FolderSortOption.values
@@ -1163,8 +1216,17 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                 : Icons.grid_view_outlined,
                             color: p.contentSecondary,
                           ),
-                          onPressed: () =>
-                              setState(() => _gridView = !_gridView),
+                          onPressed: () {
+                            final nextGrid = !_gridView;
+                            _saveCurrentScrollOffset();
+                            ref
+                                .read(folderCacheProvider.notifier)
+                                .setPreferredGridView(nextGrid);
+                            setState(() {
+                              _gridView = nextGrid;
+                              _replaceScrollController(0);
+                            });
+                          },
                         ),
                         if (isOwner)
                           IconButton(
@@ -1298,7 +1360,10 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                   )
                                 : _gridView
                                     ? CustomScrollView(
-                                        controller: _gridScrollCtrl,
+                                        key: ValueKey(
+                                          'folder-grid-$_scrollEpoch',
+                                        ),
+                                        controller: _scrollCtrl,
                                         physics:
                                             const AlwaysScrollableScrollPhysics(),
                                         slivers: [
@@ -1328,6 +1393,9 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                             _selectedIds
                                                                 .isNotEmpty;
                                                     return FolderGridTileCard(
+                                                      key: ValueKey(
+                                                        'folder-grid-${folder.path}',
+                                                      ),
                                                       folder: folder,
                                                       api: api,
                                                       disabled: isSelecting,
@@ -1352,6 +1420,9 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                       _selectedIds
                                                           .contains(item.id);
                                                   return FolderMediaGridCard(
+                                                    key: ValueKey(
+                                                      'media-grid-${item.id}',
+                                                    ),
                                                     item: item,
                                                     api: api,
                                                     selectionMode:
@@ -1399,7 +1470,10 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                         ],
                                       )
                                     : ListView.separated(
-                                        controller: _listScrollCtrl,
+                                        key: ValueKey(
+                                          'folder-list-$_scrollEpoch',
+                                        ),
+                                        controller: _scrollCtrl,
                                         physics:
                                             const AlwaysScrollableScrollPhysics(),
                                         padding: EdgeInsets.only(
@@ -1427,6 +1501,9 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                                 _selectionMode ||
                                                     _selectedIds.isNotEmpty;
                                             return FolderListRow(
+                                              key: ValueKey(
+                                                'folder-list-${folder.path}',
+                                              ),
                                               title: folder.name,
                                               subtitle:
                                                   'Folder · ${folder.itemCount} item${folder.itemCount == 1 ? '' : 's'}',
@@ -1458,6 +1535,9 @@ class FoldersBrowserScreenState extends ConsumerState<FoldersBrowserScreen> {
                                           final isSelected =
                                               _selectedIds.contains(item.id);
                                           return FolderListRow(
+                                            key: ValueKey(
+                                              'media-list-${item.id}',
+                                            ),
                                             title: item.filename,
                                             subtitle:
                                                 FolderListRow.formatMediaSubtitle(

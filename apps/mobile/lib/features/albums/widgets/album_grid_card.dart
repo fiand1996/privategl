@@ -66,6 +66,10 @@ class AlbumGridCard extends StatelessWidget {
                         httpHeaders: api.authHeaders,
                         memCacheWidth: 640,
                         fit: BoxFit.cover,
+                        useOldImageOnUrlChange: true,
+                        fadeInDuration: Duration.zero,
+                        fadeOutDuration: Duration.zero,
+                        placeholderFadeInDuration: Duration.zero,
                       )
                     else
                       Column(
