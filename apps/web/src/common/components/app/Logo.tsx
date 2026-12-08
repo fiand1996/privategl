@@ -5,6 +5,7 @@ interface AppLogoProps {
   size?: number;
   showText?: boolean;
   hideTextOnMobile?: boolean;
+  compactOnMobile?: boolean;
 }
 
 export const AppLogo: React.FC<AppLogoProps> = ({
@@ -12,9 +13,14 @@ export const AppLogo: React.FC<AppLogoProps> = ({
   size = 28,
   showText = true,
   hideTextOnMobile = false,
+  compactOnMobile = false,
 }) => {
   return (
-    <div className={`flex items-center gap-2.5 select-none ${className}`}>
+    <div
+      className={`flex items-center select-none ${
+        compactOnMobile ? "gap-2 sm:gap-2.5" : "gap-2.5"
+      } ${className}`}
+    >
       {/* Pinwheel SVG */}
       <svg
         width={size}
@@ -22,7 +28,9 @@ export const AppLogo: React.FC<AppLogoProps> = ({
         viewBox="0 0 100 100"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="shrink-0 drop-shadow-xs"
+        className={`shrink-0 drop-shadow-xs ${
+          compactOnMobile ? "h-[26px] w-[26px] sm:h-[30px] sm:w-[30px]" : ""
+        }`}
       >
         {/* Top Petal - Red/Coral */}
         <path
@@ -48,8 +56,14 @@ export const AppLogo: React.FC<AppLogoProps> = ({
 
       {showText && (
         <span
-          className={`text-lg font-bold tracking-tight text-content-primary font-sans ${
-            hideTextOnMobile ? "hidden sm:inline" : ""
+          className={`font-bold tracking-tight text-content-primary font-sans ${
+            compactOnMobile ? "text-base sm:text-lg" : "text-lg"
+          } ${
+            hideTextOnMobile
+              ? "hidden sm:inline"
+              : compactOnMobile
+                ? "hidden min-[360px]:inline"
+                : ""
           }`}
         >
           PrivateGL
