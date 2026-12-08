@@ -82,8 +82,9 @@ export const ServerSettingsPanel: React.FC = () => {
   const [resumeInterruptedScansOnBoot, setResumeInterruptedScansOnBoot] =
     useState(true);
   const [checkUpdatesEnabled, setCheckUpdatesEnabled] = useState(true);
-  const [updateStatus, setUpdateStatus] =
-    useState<ReleaseUpdateStatus | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<ReleaseUpdateStatus | null>(
+    null,
+  );
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const loadMlStatus = async (forceRefresh = false) => {
@@ -563,7 +564,8 @@ export const ServerSettingsPanel: React.FC = () => {
                 Enable Machine Learning
               </span>
               <span className="text-[11px] text-content-muted">
-                Allow Semantic / Visual Search and Machine Learning indexing across Spaces
+                Allow Semantic / Visual Search and Machine Learning indexing
+                across Spaces
               </span>
             </div>
             <input
@@ -649,7 +651,10 @@ export const ServerSettingsPanel: React.FC = () => {
                         label: "Semantic Search",
                         info: mlStatus.models.embedding,
                       },
-                      { label: "Face Recognition", info: mlStatus.models.faces },
+                      {
+                        label: "Face Recognition",
+                        info: mlStatus.models.faces,
+                      },
                       { label: "OCR Text", info: mlStatus.models.ocr },
                       {
                         label: "Illustration Tagging",
@@ -844,8 +849,8 @@ export const ServerSettingsPanel: React.FC = () => {
                 Release Update Notifications
               </h3>
               <p className="text-xs text-content-muted">
-                Periodically check GitHub Releases and notify administrators when
-                a newer PrivateGL version is available
+                Periodically check GitHub Releases and notify administrators
+                when a newer PrivateGL version is available
               </p>
             </div>
           </div>
@@ -874,15 +879,15 @@ export const ServerSettingsPanel: React.FC = () => {
               onChange={(e) => setCheckUpdatesEnabled(e.target.checked)}
               className="rounded border-border-default bg-canvas text-accent focus:ring-accent"
             />
-            <span>
-              Check GitHub Releases automatically for new versions (Admins only)
-            </span>
+            <span>Check GitHub Releases automatically for new versions</span>
           </label>
 
           {updateStatus && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-border-subtle bg-canvas p-3">
               <div>
-                <span className="text-content-muted block">Running Version</span>
+                <span className="text-content-muted block">
+                  Running Version
+                </span>
                 <span className="font-mono font-semibold text-content-primary">
                   v{normalizeSemverString(updateStatus.currentVersion)}
                 </span>
