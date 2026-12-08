@@ -9,12 +9,14 @@ import {
   MoveConflictStrategy,
   MoveEntriesInput,
   MoveEntriesResult,
+  UpdateEntriesMetadataInput,
+  UpdateEntriesMetadataResult,
 } from "@repo/contracts";
 import { db } from "../../../common/db/index.js";
 import { BadRequestError, ConflictError } from "../../../common/errors/index.js";
 import { pruneEmptyDirectoryAlbums } from "../../libraries/helper/scanner-reconcile.helper.js";
 import { PHOTO_EXTENSIONS, VIDEO_EXTENSIONS } from "../../libraries/service/scanner.service.js";
-import { mediaItems } from "../../photos/schema/photo.schema.js";
+import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.schema.js";
 import { PhotoMutationService } from "../../photos/service/photo-mutation.service.js";
 import {
   deduplicateAncestorDirectories,
@@ -31,6 +33,8 @@ import {
   moveStandaloneMediaItems,
   relocateDirectory,
 } from "./folder-mutation.helper.js";
+
+export const MAX_BATCH_METADATA_ITEMS = 5000;
 
 export type SubpathResolver = (
   libraryId: string,
@@ -398,5 +402,112 @@ export async function deleteFolderEntries(
     deletedNonMediaCount,
     deletedFolderPaths,
     deletedMediaIds,
+  };
+}
+
+export async function updateFolderEntriesMetadata(
+  spaceId: string,
+  input: UpdateEntriesMetadataInput,
+  resolveSubpath: SubpathResolver
+): Promise<UpdateEntriesMetadataResult> {
+  const rawFolders = input.folderPaths ?? [];
+  const rawMediaIds = Array.from(new Set(input.mediaIds ?? []));
+  if (rawFolders.length === 0 && rawMediaIds.length === 0) {
+    throw new BadRequestError("Select at least one folder or file to organize");
+  }
+
+  const hasMutation =
+    typeof input.isFavorite === "boolean" ||
+    typeof input.rating === "number" ||
+    (input.tagsToAdd && input.tagsToAdd.length > 0) ||
+    (input.tagsToRemove && input.tagsToRemove.length > 0) ||
+    (input.peopleToAdd && input.peopleToAdd.length > 0) ||
+    (input.peopleToRemove && input.peopleToRemove.length > 0);
+  if (!hasMutation) {
+    throw new BadRequestError("Provide at least one metadata update (favorite, rating, tags, or people)");
+  }
+
+  // Verify library exists in active Space even when only mediaIds are provided
+  resolveSubpath(input.libraryId);
+
+  const folderTargets = resolveUniqueFolderTargets(
+    input.libraryId,
+    rawFolders,
+    resolveSubpath
+  );
+
+  const resolvedMediaIds = new Set<string>();
+  const assertWithinLimit = () => {
+    if (resolvedMediaIds.size > MAX_BATCH_METADATA_ITEMS) {
+      throw new BadRequestError(
+        `Too many items selected (exceeds maximum of ${MAX_BATCH_METADATA_ITEMS.toLocaleString()} items). Select fewer items or a smaller subfolder.`
+      );
+    }
+  };
+
+  for (const folder of folderTargets) {
+    const remainingBudget = MAX_BATCH_METADATA_ITEMS - resolvedMediaIds.size + 1;
+    const rows = db
+      .select({ id: mediaItems.id })
+      .from(mediaItems)
+      .where(
+        and(
+          eq(mediaItems.libraryId, input.libraryId),
+          eq(mediaItems.spaceId, spaceId),
+          buildDirectorySubtreeSql(folder.resolvedPath),
+          activeMediaCondition()
+        )
+      )
+      .limit(remainingBudget)
+      .all();
+
+    for (const row of rows) {
+      resolvedMediaIds.add(row.id);
+    }
+    assertWithinLimit();
+  }
+
+  if (rawMediaIds.length > 0) {
+    for (let i = 0; i < rawMediaIds.length; i += 400) {
+      const slice = rawMediaIds.slice(i, i + 400);
+      const rows = db
+        .select({ id: mediaItems.id })
+        .from(mediaItems)
+        .where(
+          and(
+            eq(mediaItems.libraryId, input.libraryId),
+            eq(mediaItems.spaceId, spaceId),
+            inArray(mediaItems.id, slice),
+            activeMediaCondition()
+          )
+        )
+        .all();
+      for (const row of rows) {
+        resolvedMediaIds.add(row.id);
+      }
+      assertWithinLimit();
+    }
+  }
+
+  if (resolvedMediaIds.size === 0) {
+    return {
+      updatedCount: 0,
+      affectedFoldersCount: folderTargets.length,
+    };
+  }
+
+  const bulkRes = await PhotoMutationService.bulkUpdate(spaceId, {
+    ids: Array.from(resolvedMediaIds),
+    isFavorite: input.isFavorite,
+    rating: input.rating,
+    tagsToAdd: input.tagsToAdd,
+    tagsToRemove: input.tagsToRemove,
+    peopleToAdd: input.peopleToAdd,
+    peopleToRemove: input.peopleToRemove,
+  });
+
+  return {
+    updatedCount: bulkRes.updatedCount,
+    affectedFoldersCount: folderTargets.length,
   };
 }

@@ -238,3 +238,21 @@ class DeleteEntriesResult {
     );
   }
 }
+
+class UpdateEntriesMetadataResult {
+  const UpdateEntriesMetadataResult({
+    required this.updatedCount,
+    required this.affectedFoldersCount,
+  });
+
+  final int updatedCount;
+  final int affectedFoldersCount;
+
+  factory UpdateEntriesMetadataResult.fromJson(Map<String, dynamic> json) {
+    return UpdateEntriesMetadataResult(
+      updatedCount: (json['updatedCount'] as num?)?.toInt() ?? 0,
+      affectedFoldersCount:
+          (json['affectedFoldersCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}

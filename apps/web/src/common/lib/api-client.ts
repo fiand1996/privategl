@@ -116,6 +116,8 @@ import type {
   TwoFactorStatusResponse,
   UnassignedFaceRecord,
   UpdateAssistantProviderInput,
+  UpdateEntriesMetadataInput,
+  UpdateEntriesMetadataResult,
   UpdateImageEditProviderInput,
   UpdateLibraryInput,
   UpdateOidcConfigInput,
@@ -707,6 +709,16 @@ export const api = {
     },
     deleteEntries: async (input: DeleteEntriesInput): Promise<DeleteEntriesResult> => {
       const res = await api.post<DeleteEntriesResult>("/folders/entries/delete", input);
+      window.dispatchEvent(new Event("privategl:stats-dirty"));
+      return res;
+    },
+    updateEntriesMetadata: async (
+      input: UpdateEntriesMetadataInput,
+    ): Promise<UpdateEntriesMetadataResult> => {
+      const res = await api.post<UpdateEntriesMetadataResult>(
+        "/folders/entries/metadata",
+        input,
+      );
       window.dispatchEvent(new Event("privategl:stats-dirty"));
       return res;
     },

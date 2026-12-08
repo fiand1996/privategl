@@ -15,6 +15,7 @@ import {
   FolderPen,
   Pencil,
   Search,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -45,6 +46,7 @@ import {
   type FolderEntryKey,
   FolderListTable,
 } from "./components/FolderListTable";
+import { FolderOrganizeModal } from "./components/FolderOrganizeModal";
 import { FolderSelectionBar } from "./components/FolderSelectionBar";
 import {
   CreateFolderModal,
@@ -157,6 +159,10 @@ export const FoldersView: React.FC = () => {
   const lastSelectedKeyRef = useRef<FolderEntryKey | null>(null);
   const [destinationModal, setDestinationModal] = useState<{
     mode: DestinationPickerMode;
+    folderPaths: string[];
+    mediaIds: string[];
+  } | null>(null);
+  const [organizeTarget, setOrganizeTarget] = useState<{
     folderPaths: string[];
     mediaIds: string[];
   } | null>(null);
@@ -998,6 +1004,7 @@ export const FoldersView: React.FC = () => {
     const anyModalOpen =
       Boolean(lightboxPhoto) ||
       Boolean(destinationModal) ||
+      Boolean(organizeTarget) ||
       Boolean(renameTarget) ||
       Boolean(deleteEntriesTarget) ||
       mkdirOpen;
@@ -1049,6 +1056,7 @@ export const FoldersView: React.FC = () => {
   }, [
     lightboxPhoto,
     destinationModal,
+    organizeTarget,
     renameTarget,
     deleteEntriesTarget,
     mkdirOpen,
@@ -1291,6 +1299,12 @@ export const FoldersView: React.FC = () => {
           lastSelectedKeyRef.current =
             visibleEntries[visibleEntries.length - 1]?.key ?? null;
         }}
+        onOrganize={() =>
+          setOrganizeTarget({
+            folderPaths: selectedFolderPaths,
+            mediaIds: selectedMediaIds,
+          })
+        }
         onRename={openRenameForSingleSelection}
         onMove={() =>
           setDestinationModal({
@@ -1317,6 +1331,24 @@ export const FoldersView: React.FC = () => {
           openDeleteConfirmation(selectedFolderPaths, selectedMediaIds)
         }
         onDeselect={clearSelection}
+      />
+
+      {/* Recursive Folder + File Organize Metadata Modal */}
+      <FolderOrganizeModal
+        isOpen={Boolean(organizeTarget)}
+        libraryId={activeLibraryId}
+        folderPaths={organizeTarget?.folderPaths ?? []}
+        mediaIds={organizeTarget?.mediaIds ?? []}
+        onClose={() => setOrganizeTarget(null)}
+        onUpdated={() => {
+          markSpaceFoldersCacheDirty();
+          clearSelection();
+          void loadFolder(activeLibraryId, urlPath, {
+            silent: true,
+            sort: sortOption,
+            q: debouncedQuery,
+          });
+        }}
       />
 
       {/* Unified Destination Picker Modal (Batch Move / Copy) */}
@@ -1480,6 +1512,18 @@ export const FoldersView: React.FC = () => {
           }
 
           items.push(
+            {
+              id: "organize-entries",
+              label: `Organize...${countSuffix}`,
+              icon: <Sparkles className="h-3.5 w-3.5" />,
+              disabled: !canUpload,
+              hint: !canUpload ? "Editor only" : undefined,
+              onSelect: () =>
+                setOrganizeTarget({
+                  folderPaths: actionFolderPaths,
+                  mediaIds: actionMediaIds,
+                }),
+            },
             {
               id: "move-entries",
               label: `Move to...${countSuffix}`,

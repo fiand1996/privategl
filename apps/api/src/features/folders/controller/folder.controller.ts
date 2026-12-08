@@ -12,6 +12,7 @@ import {
   MoveEntriesSchema,
   RenameFileSchema,
   RenameFolderSchema,
+  UpdateEntriesMetadataSchema,
 } from "../dto/folder.dto.js";
 import { BadRequestError } from "../../../common/errors/index.js";
 
@@ -134,6 +135,21 @@ export class FolderController {
       const { spaceId } = (req as SpaceScopedRequest).space;
       const input = DeleteEntriesSchema.parse(req.body);
       const data = await FolderService.deleteEntries(spaceId, input);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async updateEntriesMetadata(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = UpdateEntriesMetadataSchema.parse(req.body);
+      const data = await FolderService.updateEntriesMetadata(spaceId, input);
       res.json({ success: true, data });
     } catch (err) {
       next(err);

@@ -1,5 +1,13 @@
 import { SpaceRole } from "@repo/contracts";
-import { Copy, Download, FolderInput, Pencil, Trash2, X } from "lucide-react";
+import {
+  Copy,
+  Download,
+  FolderInput,
+  Pencil,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import React from "react";
 
 interface FolderSelectionBarProps {
@@ -9,6 +17,7 @@ interface FolderSelectionBarProps {
   spaceRole?: SpaceRole;
   busy?: boolean;
   onSelectAll: () => void;
+  onOrganize: () => void;
   onRename: () => void;
   onMove: () => void;
   onCopy: () => void;
@@ -24,6 +33,7 @@ export const FolderSelectionBar: React.FC<FolderSelectionBarProps> = ({
   spaceRole,
   busy = false,
   onSelectAll,
+  onOrganize,
   onRename,
   onMove,
   onCopy,
@@ -35,6 +45,10 @@ export const FolderSelectionBar: React.FC<FolderSelectionBarProps> = ({
   if (totalSelected === 0) return null;
 
   const isOwner = !spaceRole || spaceRole === SpaceRole.OWNER;
+  const canEdit =
+    !spaceRole ||
+    spaceRole === SpaceRole.OWNER ||
+    spaceRole === SpaceRole.EDITOR;
   const allLoadedSelected =
     totalLoadedEntriesCount > 0 && totalSelected >= totalLoadedEntriesCount;
 
@@ -64,6 +78,19 @@ export const FolderSelectionBar: React.FC<FolderSelectionBarProps> = ({
         )}
 
         <div className="h-4 w-px bg-border-subtle mx-0.5 hidden sm:block" />
+
+        {canEdit && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onOrganize}
+            title="Organize Favorite, Rating, People, or Tags"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-content-primary hover:bg-surface-hover transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-accent" />
+            <span>Organize</span>
+          </button>
+        )}
 
         {isOwner && totalSelected === 1 && (
           <button

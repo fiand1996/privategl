@@ -11,9 +11,11 @@ class FolderSelectionBar extends StatelessWidget {
     required this.selectedMediaCount,
     required this.totalLoadedEntriesCount,
     required this.isOwner,
+    this.canEdit = false,
     this.busy = false,
     required this.onDeselect,
     this.onSelectAll,
+    required this.onOrganize,
     required this.onRename,
     required this.onMove,
     required this.onCopy,
@@ -25,9 +27,11 @@ class FolderSelectionBar extends StatelessWidget {
   final int selectedMediaCount;
   final int totalLoadedEntriesCount;
   final bool isOwner;
+  final bool canEdit;
   final bool busy;
   final VoidCallback onDeselect;
   final VoidCallback? onSelectAll;
+  final VoidCallback onOrganize;
   final VoidCallback onRename;
   final VoidCallback onMove;
   final VoidCallback onCopy;
@@ -114,6 +118,14 @@ class FolderSelectionBar extends StatelessWidget {
                             color: p.contentSecondary,
                             busy: busy,
                             onTap: onSelectAll!,
+                          ),
+                        if (canEdit)
+                          _FolderBarAction(
+                            icon: Icons.auto_awesome_outlined,
+                            label: 'Organize',
+                            color: p.accent,
+                            busy: busy,
+                            onTap: onOrganize,
                           ),
                         if (isOwner && totalSelected == 1)
                           _FolderBarAction(

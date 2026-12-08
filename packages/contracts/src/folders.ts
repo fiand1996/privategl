@@ -132,3 +132,20 @@ export interface DeleteEntriesResult {
   deletedFolderPaths: string[];
   deletedMediaIds: string[];
 }
+
+export interface UpdateEntriesMetadataInput {
+  libraryId: string;
+  folderPaths?: string[];
+  mediaIds?: string[];
+  isFavorite?: boolean;
+  rating?: number;
+  tagsToAdd?: string[];
+  tagsToRemove?: string[];
+  peopleToAdd?: string[];
+  peopleToRemove?: string[];
+}
+
+export interface UpdateEntriesMetadataResult {
+  updatedCount: number;
+  affectedFoldersCount: number;
+}
