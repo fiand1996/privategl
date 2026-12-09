@@ -1400,8 +1400,7 @@ void main() {
     await tester.tap(find.text('Workspace'));
     await tester.pumpAndSettle();
     expect(find.text('Libraries & Scanning'), findsOneWidget);
-    expect(find.text('ML Engine & Indexing'), findsOneWidget);
-    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('ML Engine & Indexing'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

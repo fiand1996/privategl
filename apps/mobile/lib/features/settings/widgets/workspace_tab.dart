@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../common/widgets/ml_status_card.dart';
 import '../../../core/config/app_version.dart';
 import '../../../core/models/auth_models.dart';
 import '../../../core/models/enums.dart';
@@ -87,8 +86,6 @@ class WorkspaceTab extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        const MlStatusCard(),
         const SizedBox(height: 12),
         Card(
           child: Column(
