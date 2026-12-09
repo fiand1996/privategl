@@ -20,6 +20,7 @@ import {
   Heart,
   Image as ImageIcon,
   Layers,
+  Loader2,
   MapPin,
   ScanSearch,
   Sparkles,
@@ -1212,14 +1213,31 @@ export const SearchView: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-4">
+            {loading && (
+              <div
+                role="status"
+                aria-label="Searching"
+                className="h-0.5 w-full overflow-hidden rounded-full bg-accent-subtle"
+              >
+                <div className="h-full w-full animate-pulse bg-accent" />
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-medium text-content-muted">
-                Found{" "}
-                <strong className="text-content-primary">
-                  {totalItems.toLocaleString()}
-                </strong>{" "}
-                matching item{totalItems === 1 ? "" : "s"}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-content-muted">
+                  Found{" "}
+                  <strong className="text-content-primary">
+                    {totalItems.toLocaleString()}
+                  </strong>{" "}
+                  matching item{totalItems === 1 ? "" : "s"}
+                </span>
+                {loading && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-accent-subtle px-2 py-0.5 text-[11px] font-medium text-accent">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>Searching...</span>
+                  </span>
+                )}
+              </div>
               {!filters.similarToId &&
                 filters.libraryScope !== MediaTimelineView.TRASH && (
                   <button
@@ -1237,24 +1255,32 @@ export const SearchView: React.FC = () => {
                 )}
             </div>
 
-            {groups.map((group) => (
-              <section key={group.dateKey} className="mb-6">
-                <MediaDateGroupHeader
-                  group={group}
-                  selectedIds={selectedIds}
-                  onToggleGroup={toggleSelectGroup}
-                  className="py-2 px-1"
-                />
+            <div
+              className={
+                loading
+                  ? "opacity-60 transition-opacity duration-150"
+                  : "transition-opacity duration-150"
+              }
+            >
+              {groups.map((group) => (
+                <section key={group.dateKey} className="mb-6">
+                  <MediaDateGroupHeader
+                    group={group}
+                    selectedIds={selectedIds}
+                    onToggleGroup={toggleSelectGroup}
+                    className="py-2 px-1"
+                  />
 
-                <JustifiedMediaGrid
-                  items={group.items}
-                  selectedIds={selectedIds}
-                  onClickItem={setLightboxPhoto}
-                  onSelectItem={toggleSelectPhoto}
-                  onToggleFavorite={handleToggleFavorite}
-                />
-              </section>
-            ))}
+                  <JustifiedMediaGrid
+                    items={group.items}
+                    selectedIds={selectedIds}
+                    onClickItem={setLightboxPhoto}
+                    onSelectItem={toggleSelectPhoto}
+                    onToggleFavorite={handleToggleFavorite}
+                  />
+                </section>
+              ))}
+            </div>
 
             {loadingMore && (
               <div className="flex justify-center py-6">

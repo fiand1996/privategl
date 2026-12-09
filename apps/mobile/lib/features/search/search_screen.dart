@@ -814,6 +814,13 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
                               ? _buildEmptyResults(context, canEdit)
                               : Column(
                                   children: [
+                                    if (_searching)
+                                      LinearProgressIndicator(
+                                        minHeight: 2,
+                                        color: p.accent,
+                                        backgroundColor:
+                                            p.accent.withValues(alpha: 0.14),
+                                      ),
                                     _buildResultsHeader(
                                       context,
                                       canEdit: canEdit,
@@ -821,7 +828,11 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
                                       selectedCount: selectedItems.length,
                                     ),
                                     Expanded(
-                                      child: GroupedMediaTimeline(
+                                      child: AnimatedOpacity(
+                                        opacity: _searching ? 0.6 : 1.0,
+                                        duration:
+                                            const Duration(milliseconds: 150),
+                                        child: GroupedMediaTimeline(
                                         groups: _groups,
                                         controller: _resultsScrollCtrl,
                                         loadingMore: _loadingMore,
@@ -872,6 +883,7 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
                                               .read(timelineProvider.notifier)
                                               .removeItem(id);
                                         },
+                                        ),
                                       ),
                                     ),
                                   ],
