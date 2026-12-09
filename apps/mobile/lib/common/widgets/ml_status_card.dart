@@ -232,11 +232,79 @@ class _MlStatusCardState extends ConsumerState<MlStatusCard> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: p.contentSecondary),
                 )
-              else
+              else if (status.textFallback?.active == true) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.info.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: p.info.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Text Fallback · ${(status.textFallback?.device ?? 'CPU').toUpperCase()}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.info,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Semantic text search is active via Lite CPU fallback. Indexing new media requires the primary ML service online.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: p.contentSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (status.textFallback?.online == true &&
+                  !(status.textFallback?.compatibleWithSpace ?? true)) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.warning.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: p.warning.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    'Text fallback model does not match indexed Space embeddings — semantic search is unavailable while primary ML is offline.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: p.warning,
+                    ),
+                  ),
+                ),
+              ] else
                 Text(
                   'ML worker is unreachable. Core gallery remains unaffected.',
                   style: TextStyle(fontSize: 12, color: p.contentMuted),
                 ),
+              if (status.online && (status.textFallback?.configured ?? false)) ...[
+                const SizedBox(height: 6),
+                Text(
+                  status.textFallback?.online == true
+                      ? 'Text Fallback · ${(status.textFallback?.device ?? 'CPU').toUpperCase()} (Standby)'
+                      : 'Text Fallback · Offline',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: p.contentMuted),
+                ),
+              ],
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,

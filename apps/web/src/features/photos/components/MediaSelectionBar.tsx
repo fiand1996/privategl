@@ -22,6 +22,7 @@ import {
   MlReindexModule,
   SpaceRole,
 } from "@repo/contracts";
+import { useMlStatus } from "../../../common/hooks/useMlStatus";
 import { api } from "../../../common/lib/api-client";
 import { useAssistantDrawer } from "../../../context/AssistantDrawerContext";
 import { useSpace } from "../../../context/SpaceContext";
@@ -189,11 +190,17 @@ export const MediaSelectionBar: React.FC<MediaSelectionBarProps> = ({
   const { openWithMedia } = useAssistantDrawer();
   const [rateMenuOpen, setRateMenuOpen] = useState(false);
   const [mlMenuOpen, setMlMenuOpen] = useState(false);
+  const mlStatus = useMlStatus(
+    activeSpace?.id,
+    selectedCount > 0 && Boolean(onReindexMl),
+  );
 
   if (selectedCount === 0) return null;
 
+  const primaryMlOnline = Boolean(mlStatus?.enabled && mlStatus?.online);
   const mlOptions = getAvailableMlReindexOptions(activeSpace?.mlConfig);
   const canReindexMl =
+    primaryMlOnline &&
     (mode === "library" || mode === "archive") &&
     Boolean(onReindexMl) &&
     activeSpace?.role !== SpaceRole.VIEWER &&

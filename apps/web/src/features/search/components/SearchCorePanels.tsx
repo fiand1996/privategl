@@ -77,7 +77,10 @@ export const SearchTypePanel: React.FC<SearchTypePanelProps> = ({
                           ? "Semantic search ready on primary ML service"
                           : mlStatus.textFallback?.active
                             ? "Primary ML is offline; Semantic text search active via lightweight CPU fallback"
-                            : "ML service is offline"
+                            : mlStatus.textFallback?.online &&
+                                !mlStatus.textFallback.compatibleWithSpace
+                              ? "Fallback model does not match Space embeddings; semantic search unavailable while primary ML is offline"
+                              : "ML service is offline"
                     }
                     className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
                       !mlStatus.enabled
@@ -95,7 +98,10 @@ export const SearchTypePanel: React.FC<SearchTypePanelProps> = ({
                         ? "Ready"
                         : mlStatus.textFallback?.active
                           ? "Lite"
-                          : "Offline"}
+                          : mlStatus.textFallback?.online &&
+                              !mlStatus.textFallback.compatibleWithSpace
+                            ? "Mismatch"
+                            : "Offline"}
                   </span>
                 )}
                 {active && <Check className="h-3.5 w-3.5 text-accent shrink-0" />}

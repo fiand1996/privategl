@@ -88,45 +88,82 @@ Future<MediaSearchType?> showSearchTypeSheet(
                                   if (opt == MediaSearchType.semantic &&
                                       mlStatus != null) ...[
                                     const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: !mlStatus.enabled
+                                    Builder(
+                                      builder: (_) {
+                                        final fallback = mlStatus.textFallback;
+                                        final isLiteActive =
+                                            fallback?.active ?? false;
+                                        final isMismatch = !mlStatus.online &&
+                                            (fallback?.online ?? false) &&
+                                            !(fallback?.compatibleWithSpace ??
+                                                true);
+                                        final bgColor = !mlStatus.enabled
                                             ? p.muted
                                             : mlStatus.online
-                                                ? p.success.withValues(
-                                                    alpha: 0.16)
-                                                : p.warning.withValues(
-                                                    alpha: 0.16),
-                                        borderRadius:
-                                            BorderRadius.circular(999),
-                                      ),
-                                      child: Text(
-                                        !mlStatus.enabled
+                                                ? p.success
+                                                    .withValues(alpha: 0.16)
+                                                : isLiteActive
+                                                    ? p.info.withValues(
+                                                        alpha: 0.16)
+                                                    : p.warning.withValues(
+                                                        alpha: 0.16);
+                                        final fgColor = !mlStatus.enabled
+                                            ? p.contentMuted
+                                            : mlStatus.online
+                                                ? p.success
+                                                : isLiteActive
+                                                    ? p.info
+                                                    : p.warning;
+                                        final label = !mlStatus.enabled
                                             ? 'Off'
                                             : mlStatus.online
                                                 ? 'Ready'
-                                                : 'Offline',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: !mlStatus.enabled
-                                              ? p.contentMuted
-                                              : mlStatus.online
-                                                  ? p.success
-                                                  : p.warning,
-                                        ),
-                                      ),
+                                                : isLiteActive
+                                                    ? 'Lite'
+                                                    : isMismatch
+                                                        ? 'Mismatch'
+                                                        : 'Offline';
+                                        return Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: bgColor,
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                          child: Text(
+                                            label,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: fgColor,
+                                            ),
+                                          ),
+                                        );
+                                      },
                                     ),
                                   ],
                                 ],
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                SearchFilterState.searchTypeHint(opt),
+                                opt == MediaSearchType.semantic &&
+                                        mlStatus != null &&
+                                        mlStatus.enabled &&
+                                        !mlStatus.online
+                                    ? (mlStatus.textFallback?.active == true
+                                        ? 'Semantic text search active via Lite CPU fallback'
+                                        : (mlStatus.textFallback?.online ==
+                                                    true &&
+                                                !(mlStatus.textFallback
+                                                        ?.compatibleWithSpace ??
+                                                    true))
+                                            ? 'Fallback model does not match Space embeddings'
+                                            : SearchFilterState.searchTypeHint(
+                                                opt))
+                                    : SearchFilterState.searchTypeHint(opt),
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: p.contentMuted,

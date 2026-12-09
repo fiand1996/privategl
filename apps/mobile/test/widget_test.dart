@@ -1400,8 +1400,7 @@ void main() {
     await tester.tap(find.text('Workspace'));
     await tester.pumpAndSettle();
     expect(find.text('Libraries & Scanning'), findsOneWidget);
-    expect(find.text('ML Engine & Indexing'), findsOneWidget);
-    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('ML Engine & Indexing'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1752,6 +1751,29 @@ void main() {
     expect(status.queueCounts.waiting, 5);
     expect(status.spaceStats.embeddedCount, 80);
     expect(status.spaceStats.totalPending, 20);
+    expect(status.semanticSearchAvailable, isTrue);
+
+    final liteStatus = MlEngineStatusResponse.fromJson({
+      'enabled': true,
+      'autoProcess': true,
+      'online': false,
+      'semanticSearchAvailable': true,
+      'textFallback': {
+        'configured': true,
+        'serviceUrl': 'http://ml-lite:8001',
+        'online': true,
+        'device': 'cpu',
+        'model': 'google/siglip-base-patch16-256-multilingual',
+        'modelLoaded': true,
+        'active': true,
+        'compatibleWithSpace': true,
+      },
+    });
+    expect(liteStatus.online, isFalse);
+    expect(liteStatus.semanticSearchAvailable, isTrue);
+    expect(liteStatus.textFallback?.active, isTrue);
+    expect(liteStatus.textFallback?.device, 'cpu');
+    expect(liteStatus.textFallback?.compatibleWithSpace, isTrue);
   });
 
   testWidgets('SpacesManagementScreen supports Custom ML profile and switches',

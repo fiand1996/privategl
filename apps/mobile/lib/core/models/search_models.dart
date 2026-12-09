@@ -199,11 +199,48 @@ class MlSpaceStats {
   }
 }
 
+class MlTextFallbackStatus {
+  const MlTextFallbackStatus({
+    this.configured = false,
+    this.serviceUrl,
+    this.online = false,
+    this.device,
+    this.model,
+    this.modelLoaded = false,
+    this.active = false,
+    this.compatibleWithSpace = true,
+  });
+
+  final bool configured;
+  final String? serviceUrl;
+  final bool online;
+  final String? device;
+  final String? model;
+  final bool modelLoaded;
+  final bool active;
+  final bool compatibleWithSpace;
+
+  factory MlTextFallbackStatus.fromJson(Map<String, dynamic> json) {
+    return MlTextFallbackStatus(
+      configured: json['configured'] as bool? ?? false,
+      serviceUrl: json['serviceUrl'] as String?,
+      online: json['online'] as bool? ?? false,
+      device: json['device'] as String?,
+      model: json['model'] as String?,
+      modelLoaded: json['modelLoaded'] as bool? ?? false,
+      active: json['active'] as bool? ?? false,
+      compatibleWithSpace: json['compatibleWithSpace'] as bool? ?? true,
+    );
+  }
+}
+
 class MlEngineStatusResponse {
   const MlEngineStatusResponse({
     this.enabled = false,
     this.autoProcess = false,
     this.online = false,
+    this.semanticSearchAvailable = false,
+    this.textFallback,
     this.device,
     this.gpuName,
     this.vramAllocatedMb,
@@ -218,6 +255,8 @@ class MlEngineStatusResponse {
   final bool enabled;
   final bool autoProcess;
   final bool online;
+  final bool semanticSearchAvailable;
+  final MlTextFallbackStatus? textFallback;
   final String? device;
   final String? gpuName;
   final int? vramAllocatedMb;
@@ -229,10 +268,22 @@ class MlEngineStatusResponse {
   final MlSpaceStats spaceStats;
 
   factory MlEngineStatusResponse.fromJson(Map<String, dynamic> json) {
+    final online = json['online'] as bool? ?? false;
+    final enabled = json['enabled'] as bool? ?? false;
+    final textFallback = json['textFallback'] is Map<String, dynamic>
+        ? MlTextFallbackStatus.fromJson(
+            json['textFallback'] as Map<String, dynamic>,
+          )
+        : null;
+    final semanticAvailable = json['semanticSearchAvailable'] as bool? ??
+        (enabled && (online || (textFallback?.active ?? false)));
+
     return MlEngineStatusResponse(
-      enabled: json['enabled'] as bool? ?? false,
+      enabled: enabled,
       autoProcess: json['autoProcess'] as bool? ?? false,
-      online: json['online'] as bool? ?? false,
+      online: online,
+      semanticSearchAvailable: semanticAvailable,
+      textFallback: textFallback,
       device: json['device'] as String?,
       gpuName: json['gpuName'] as String?,
       vramAllocatedMb: (json['vramAllocatedMb'] as num?)?.toInt(),
