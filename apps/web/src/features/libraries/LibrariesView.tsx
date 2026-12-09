@@ -747,7 +747,7 @@ export const LibrariesView: React.FC = () => {
               </Badge>
               {!mlStatus.online && mlStatus.textFallback?.active && (
                 <Badge variant="info">
-                  Text Search Fallback ·{" "}
+                  Text Fallback ·{" "}
                   {mlStatus.textFallback.device?.toUpperCase() || "CPU"}
                 </Badge>
               )}
@@ -764,6 +764,24 @@ export const LibrariesView: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {!mlStatus.online && mlStatus.textFallback?.active && (
+            <div className="rounded-xl border border-info-border bg-info-subtle px-3 py-2 text-xs text-info">
+              Semantic text search is active via Lite{" "}
+              {mlStatus.textFallback.device?.toUpperCase() || "CPU"} fallback.
+              Indexing new media (images, faces, OCR) requires the primary ML
+              service online.
+            </div>
+          )}
+
+          {!mlStatus.online &&
+            mlStatus.textFallback?.online &&
+            !mlStatus.textFallback.compatibleWithSpace && (
+              <div className="rounded-xl border border-warning-border bg-warning-subtle px-3 py-2 text-xs text-warning">
+                Text fallback model does not match indexed Space embeddings —
+                semantic search is unavailable while primary ML is offline.
+              </div>
+            )}
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
             {[

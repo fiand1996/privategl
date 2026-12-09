@@ -18,6 +18,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ConfirmDialog } from "../../common/components/ui/ConfirmDialog";
 import { useToast } from "../../common/context/ToastContext";
 import { useSSE } from "../../common/hooks/useSSE";
+import { useMlStatus } from "../../common/hooks/useMlStatus";
 import { api } from "../../common/lib/api-client";
 import { buildOriginState } from "../../common/lib/navigation";
 import { useAssistantDrawer } from "../../context/AssistantDrawerContext";
@@ -74,6 +75,8 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     info: toastInfo,
   } = useToast();
   const { activeSpace } = useSpace();
+  const mlStatus = useMlStatus(activeSpace?.id, Boolean(photoProp));
+  const primaryMlOnline = Boolean(mlStatus?.enabled && mlStatus?.online);
   const [infoOpen, setInfoOpen] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= 768 : true,
   );
@@ -892,10 +895,12 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
   };
   const mlOptions = getAvailableMlReindexOptions(activeSpace?.mlConfig, isVideo);
   const canReindexMl =
+    primaryMlOnline &&
     !photo.trashedAt &&
     activeSpace?.role !== SpaceRole.VIEWER &&
     mlOptions.length > 0;
   const canRegionSearch =
+    primaryMlOnline &&
     !isVideo &&
     !photo.trashedAt &&
     Boolean(activeSpace?.mlConfig.enableSemanticSearch) &&
