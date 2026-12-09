@@ -270,11 +270,11 @@ const SKIP_REFRESH_ENDPOINTS = new Set([
   "/auth/setup-status",
 ]);
 
-async function request<T>(
+async function fetchWithAuth(
   endpoint: string,
   options: RequestInit = {},
   allowRetry = true,
-): Promise<T> {
+): Promise<Response> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
 
@@ -314,10 +314,19 @@ async function request<T>(
       if (spaceId && !retryHeaders.has("X-Space-Id")) {
         retryHeaders.set("X-Space-Id", spaceId);
       }
-      return request<T>(endpoint, { ...options, headers: retryHeaders }, false);
+      return fetchWithAuth(endpoint, { ...options, headers: retryHeaders }, false);
     }
   }
 
+  return res;
+}
+
+async function request<T>(
+  endpoint: string,
+  options: RequestInit = {},
+  allowRetry = true,
+): Promise<T> {
+  const res = await fetchWithAuth(endpoint, options, allowRetry);
   const json = (await res.json().catch(() => ({}))) as ApiResponse<T>;
 
   if (!res.ok || json.success === false) {
@@ -329,6 +338,28 @@ async function request<T>(
   }
 
   return json.data as T;
+}
+
+async function requestPaginated<T>(
+  endpoint: string,
+): Promise<PaginatedResponse<T>> {
+  const res = await fetchWithAuth(endpoint, { method: "GET" });
+  const json = (await res.json().catch(() => ({}))) as Partial<
+    Omit<PaginatedResponse<T>, "success">
+  > & {
+    success?: boolean;
+    error?: ApiResponse<unknown>["error"];
+  };
+
+  if (!res.ok || json.success === false) {
+    const error = json.error || {
+      code: "REQUEST_FAILED",
+      message: res.statusText || "Request failed",
+    };
+    throw new ApiError(error.code, error.message, res.status, error.details);
+  }
+
+  return json as PaginatedResponse<T>;
 }
 
 export const api = {
@@ -468,20 +499,7 @@ export const api = {
         if (qs) url += `?${qs}`;
       }
 
-      const token = getStoredToken();
-      const headers = new Headers({ "Content-Type": "application/json" });
-      if (token) headers.set("Authorization", `Bearer ${token}`);
-
-      const res = await fetch(`${API_BASE}${url}`, { headers });
-      const json =
-        (await res.json()) as PaginatedResponse<UserManagementRecord>;
-      if (!res.ok) {
-        throw new ApiError(
-          "USERS_FETCH_FAILED",
-          "Failed to fetch users",
-          res.status,
-        );
-      }
+      const json = await requestPaginated<UserManagementRecord>(url);
       return { users: json.data, pagination: json.pagination };
     },
     get: (id: string) => api.get<UserManagementRecord>(`/users/${id}`),
@@ -982,17 +1000,8 @@ export const api = {
         signal?: AbortSignal;
       },
     ): Promise<void> => {
-      const token = getStoredToken();
-      const spaceId = getStoredSpaceId();
-      const headers = new Headers({
-        "Content-Type": "application/json",
-      });
-      if (token) headers.set("Authorization", `Bearer ${token}`);
-      if (spaceId) headers.set("X-Space-Id", spaceId);
-
-      const res = await fetch(`${API_BASE}/assistant/chat`, {
+      const res = await fetchWithAuth("/assistant/chat", {
         method: "POST",
-        headers,
         body: JSON.stringify(input),
         signal: options.signal,
       });
