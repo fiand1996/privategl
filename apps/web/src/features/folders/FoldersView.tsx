@@ -725,30 +725,47 @@ export const FoldersView: React.FC = () => {
 
       const deletedFoldersSet = new Set(res.deletedFolderPaths);
       const deletedMediaSet = new Set(res.deletedMediaIds);
+      const currentSnapshot = browseDataRef.current;
+      const remainingLoadedMediaCount = currentSnapshot
+        ? currentSnapshot.media.filter((m) => !deletedMediaSet.has(m.id)).length
+        : 0;
+      const shouldReloadFirstPage = Boolean(
+        currentSnapshot?.hasMore && remainingLoadedMediaCount === 0,
+      );
+
       markSpaceFoldersCacheDirty();
-      setBrowseData((prev) => {
-        if (!prev) return prev;
-        const nextFolders = prev.folders.filter((f) => !deletedFoldersSet.has(f.path));
-        const nextMedia = prev.media.filter((m) => !deletedMediaSet.has(m.id));
-        const updated: FolderBrowseResponse = {
-          ...prev,
-          folders: nextFolders,
-          media: nextMedia,
-          totalFolders: Math.max(0, nextFolders.length),
-          totalMedia: Math.max(0, prev.totalMedia - (prev.media.length - nextMedia.length)),
-        };
-        folderBrowseCache.set(currentQueryKey, {
-          queryKey: currentQueryKey,
-          sort: sortOption,
-          query: debouncedQuery,
-          data: updated,
-          dirty: false,
-        });
-        return updated;
-      });
       clearSelection();
       setDeleteEntriesTarget(null);
       setDeleteNonMediaPrompt(null);
+
+      if (shouldReloadFirstPage) {
+        await loadFolder(activeLibraryId, urlPath, {
+          silent: true,
+          sort: sortOption,
+          q: debouncedQuery,
+        });
+      } else {
+        setBrowseData((prev) => {
+          if (!prev) return prev;
+          const nextFolders = prev.folders.filter((f) => !deletedFoldersSet.has(f.path));
+          const nextMedia = prev.media.filter((m) => !deletedMediaSet.has(m.id));
+          const updated: FolderBrowseResponse = {
+            ...prev,
+            folders: nextFolders,
+            media: nextMedia,
+            totalFolders: Math.max(0, nextFolders.length),
+            totalMedia: Math.max(0, prev.totalMedia - (prev.media.length - nextMedia.length)),
+          };
+          folderBrowseCache.set(currentQueryKey, {
+            queryKey: currentQueryKey,
+            sort: sortOption,
+            query: debouncedQuery,
+            data: updated,
+            dirty: false,
+          });
+          return updated;
+        });
+      }
 
       const parts: string[] = [];
       if (res.deletedFoldersCount > 0) {

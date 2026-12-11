@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
 import {
+  AlbumUpdatedAction,
   CopyEntriesInput,
   CopyEntriesResult,
   DeleteEntriesInput,
@@ -9,16 +10,25 @@ import {
   MoveConflictStrategy,
   MoveEntriesInput,
   MoveEntriesResult,
+  SseEventType,
   UpdateEntriesMetadataInput,
   UpdateEntriesMetadataResult,
+  type AlbumUpdatedSseData,
 } from "@repo/contracts";
 import { db } from "../../../common/db/index.js";
-import { BadRequestError, ConflictError } from "../../../common/errors/index.js";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+} from "../../../common/errors/index.js";
+import { sseManager } from "../../../common/sse/sse-manager.js";
+import { AlbumService } from "../../albums/service/album.service.js";
 import { pruneEmptyDirectoryAlbums } from "../../libraries/helper/scanner-reconcile.helper.js";
 import { PHOTO_EXTENSIONS, VIDEO_EXTENSIONS } from "../../libraries/service/scanner.service.js";
 import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.schema.js";
 import { PhotoMutationService } from "../../photos/service/photo-mutation.service.js";
 import {
+  type DirectoryTreeInspection,
   deduplicateAncestorDirectories,
   inspectDirectoryTree,
   isSameOrDescendantPath,
@@ -29,12 +39,14 @@ import {
   buildDirectorySubtreeSql,
   copyDirectoryRecursive,
   copyMediaItems,
+  countExternalDirectoryRefs,
   deleteDirectoryRecursive,
   moveStandaloneMediaItems,
   relocateDirectory,
 } from "./folder-mutation.helper.js";
 
 export const MAX_BATCH_METADATA_ITEMS = 5000;
+const DB_IN_BATCH_SIZE = 400;
 
 export type SubpathResolver = (
   libraryId: string,
@@ -55,7 +67,7 @@ function resolveUniqueFolderTargets(
   const byResolvedPath = new Map<string, ResolvedFolderTarget>();
   for (const subPath of folderPaths) {
     const { rootDir, resolvedPath } = resolveSubpath(libraryId, subPath);
-    if (resolvedPath === rootDir) {
+    if (pathsEqualForFs(resolvedPath, rootDir)) {
       throw new BadRequestError("Cannot modify or delete the root library directory");
     }
     byResolvedPath.set(resolvedPath, { subPath, rootDir, resolvedPath });
@@ -80,20 +92,24 @@ function filterStandaloneMediaIds(
 
   const coveredMediaIds = new Set<string>();
   for (const dirPath of coveredFolderPaths) {
-    const rows = db
-      .select({ id: mediaItems.id })
-      .from(mediaItems)
-      .where(
-        and(
-          eq(mediaItems.libraryId, libraryId),
-          eq(mediaItems.spaceId, spaceId),
-          inArray(mediaItems.id, uniqueIds),
-          buildDirectorySubtreeSql(dirPath)
+    const subtreeSql = buildDirectorySubtreeSql(dirPath);
+    for (let i = 0; i < uniqueIds.length; i += DB_IN_BATCH_SIZE) {
+      const slice = uniqueIds.slice(i, i + DB_IN_BATCH_SIZE);
+      const rows = db
+        .select({ id: mediaItems.id })
+        .from(mediaItems)
+        .where(
+          and(
+            eq(mediaItems.libraryId, libraryId),
+            eq(mediaItems.spaceId, spaceId),
+            inArray(mediaItems.id, slice),
+            subtreeSql
+          )
         )
-      )
-      .all();
-    for (const r of rows) {
-      coveredMediaIds.add(r.id);
+        .all();
+      for (const r of rows) {
+        coveredMediaIds.add(r.id);
+      }
     }
   }
 
@@ -316,7 +332,17 @@ export async function deleteFolderEntries(
     resolveSubpath
   );
 
+  // Upfront check: refuse batch if any target folder is referenced by another Library/Space
+  for (const folder of folderTargets) {
+    if (countExternalDirectoryRefs(spaceId, input.libraryId, folder.resolvedPath) > 0) {
+      throw new ConflictError(
+        `Folder "${basename(folder.resolvedPath)}" is still referenced by another library and cannot be removed from disk`
+      );
+    }
+  }
+
   // Pre-check non-media files across all selected folders before modifying anything
+  const inspectedTrees = new Map<string, DirectoryTreeInspection>();
   if (!input.deleteNonMedia && folderTargets.length > 0) {
     let totalNonMediaCount = 0;
     const sampleFiles: string[] = [];
@@ -325,6 +351,7 @@ export async function deleteFolderEntries(
         folder.resolvedPath,
         (ext) => PHOTO_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext)
       );
+      inspectedTrees.set(folder.resolvedPath, tree);
       totalNonMediaCount += tree.nonMediaFiles.length;
       for (const file of tree.nonMediaFiles) {
         if (sampleFiles.length < 5) {
@@ -361,7 +388,8 @@ export async function deleteFolderEntries(
       input.libraryId,
       folder.rootDir,
       folder.resolvedPath,
-      Boolean(input.deleteNonMedia)
+      Boolean(input.deleteNonMedia),
+      inspectedTrees.get(folder.resolvedPath)
     );
     deletedFoldersCount += res.deletedDirectoriesCount;
     deletedMediaCount += res.deletedMediaCount;
@@ -372,27 +400,50 @@ export async function deleteFolderEntries(
   let deletedMediaIds: string[] = [];
   if (standaloneMediaIds.length > 0) {
     // Scope media deletions to input.libraryId + spaceId for strict folder consistency
-    const scopedMediaIds = db
-      .select({ id: mediaItems.id })
-      .from(mediaItems)
-      .where(
-        and(
-          eq(mediaItems.libraryId, input.libraryId),
-          eq(mediaItems.spaceId, spaceId),
-          inArray(mediaItems.id, standaloneMediaIds)
+    const scopedMediaIds: string[] = [];
+    for (let i = 0; i < standaloneMediaIds.length; i += DB_IN_BATCH_SIZE) {
+      const slice = standaloneMediaIds.slice(i, i + DB_IN_BATCH_SIZE);
+      const batch = db
+        .select({ id: mediaItems.id })
+        .from(mediaItems)
+        .where(
+          and(
+            eq(mediaItems.libraryId, input.libraryId),
+            eq(mediaItems.spaceId, spaceId),
+            inArray(mediaItems.id, slice)
+          )
         )
-      )
-      .all()
-      .map((r) => r.id);
+        .all();
+      for (const row of batch) {
+        scopedMediaIds.push(row.id);
+      }
+    }
 
     if (scopedMediaIds.length > 0) {
-      const delRes = await PhotoMutationService.permanentlyDelete(
+      const delRes = await PhotoMutationService.permanentlyDeleteDetailed(
         scopedMediaIds,
         spaceId
       );
       deletedMediaCount += delRes.deletedCount;
-      deletedMediaIds = scopedMediaIds;
-      pruneEmptyDirectoryAlbums(input.libraryId);
+      deletedMediaIds = delRes.deletedIds;
+
+      if (delRes.deletedCount > 0) {
+        pruneEmptyDirectoryAlbums(input.libraryId);
+        AlbumService.invalidateDirectoryAlbumSync(spaceId);
+        sseManager.broadcast<AlbumUpdatedSseData>(SseEventType.ALBUM_UPDATED, {
+          spaceId,
+          action: AlbumUpdatedAction.UPDATED,
+        });
+      }
+
+      if (delRes.errorsCount > 0 && delRes.deletedCount === 0 && deletedFoldersCount === 0) {
+        if (delRes.hasPermissionError) {
+          throw new ForbiddenError("Library storage is read-only or lacks write permission");
+        }
+        throw new BadRequestError(
+          `Failed to delete ${delRes.errorsCount} file(s) from disk`
+        );
+      }
     }
   }
 

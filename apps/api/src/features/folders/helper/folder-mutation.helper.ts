@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, rm, stat, unlink } from "node:fs/promises";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
-import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import {
   AlbumUpdatedAction,
   MediaType,
@@ -41,7 +41,9 @@ import { PhotoService } from "../../photos/service/photo.service.js";
 import { SearchIndexService } from "../../photos/service/search-index.service.js";
 import { ThumbnailService } from "../../photos/service/thumbnail.service.js";
 import {
+  type DirectoryTreeInspection,
   inspectDirectoryTree,
+  isCaseInsensitiveFs,
   isReadOnlyFsError,
   isSameOrDescendantPath,
   moveDirectorySafely,
@@ -75,18 +77,50 @@ export function assertLibrariesReadyForMutation(libraryIds: Iterable<string>): v
 
 export function buildDirectorySubtreeSql(resolvedDirPath: string): SQL {
   const variants = Array.from(
-    new Set([resolvedDirPath, resolvedDirPath.normalize("NFC")])
+    new Set([
+      resolvedDirPath,
+      resolvedDirPath.normalize("NFC"),
+      resolvedDirPath.normalize("NFD"),
+    ])
   );
+  const caseInsensitive = isCaseInsensitiveFs();
   const clauses: SQL[] = [];
   for (const variant of variants) {
-    const escaped = escapeSqlLike(variant);
     clauses.push(eq(mediaItems.directoryPath, variant));
-    clauses.push(sql`${mediaItems.directoryPath} LIKE ${escaped + "/%"} ESCAPE '\\'`);
-    if (sep !== "/") {
-      clauses.push(sql`${mediaItems.directoryPath} LIKE ${escaped + sep + "%"} ESCAPE '\\'`);
+    const prefixes = sep !== "/" ? [variant + "/", variant + sep] : [variant + "/"];
+    for (const prefix of prefixes) {
+      if (caseInsensitive) {
+        const escaped = escapeSqlLike(prefix);
+        clauses.push(sql`${mediaItems.directoryPath} LIKE ${escaped + "%"} ESCAPE '\\'`);
+      } else {
+        // SQLite LIKE is ASCII case-insensitive by default; substr(...) = prefix enforces
+        // exact case-sensitive prefix matching on Linux/Docker without wildcard pitfalls.
+        clauses.push(
+          sql`substr(${mediaItems.directoryPath}, 1, ${prefix.length}) = ${prefix}`
+        );
+      }
     }
   }
   return or(...clauses)!;
+}
+
+export function countExternalDirectoryRefs(
+  spaceId: string,
+  libraryId: string,
+  resolvedPath: string
+): number {
+  return (
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(mediaItems)
+      .where(
+        and(
+          buildDirectorySubtreeSql(resolvedPath),
+          or(ne(mediaItems.libraryId, libraryId), ne(mediaItems.spaceId, spaceId))
+        )
+      )
+      .get()?.count ?? 0
+  );
 }
 
 function rebaseSubtreePath(
@@ -917,23 +951,33 @@ export async function deleteDirectoryRecursive(
   libraryId: string,
   rootDir: string,
   resolvedPath: string,
-  deleteNonMedia = false
+  deleteNonMedia = false,
+  preInspectedTree?: DirectoryTreeInspection
 ): Promise<{
   path: string;
   deletedMediaCount: number;
   deletedDirectoriesCount: number;
   deletedNonMediaCount: number;
 }> {
-  if (resolvedPath === rootDir) {
+  if (pathsEqualForFs(resolvedPath, rootDir)) {
     throw new BadRequestError("Cannot delete the root library directory");
   }
 
   assertLibrariesReadyForMutation([libraryId]);
 
-  const tree = await inspectDirectoryTree(
-    resolvedPath,
-    (ext) => PHOTO_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext)
-  );
+  // Verify no other Space/Library references files in this subtree BEFORE mutating DB or disk
+  if (countExternalDirectoryRefs(spaceId, libraryId, resolvedPath) > 0) {
+    throw new ConflictError(
+      "Folder files are still referenced by another library and cannot be removed from disk"
+    );
+  }
+
+  const tree =
+    preInspectedTree ??
+    (await inspectDirectoryTree(
+      resolvedPath,
+      (ext) => PHOTO_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext)
+    ));
 
   if (tree.nonMediaFiles.length > 0 && !deleteNonMedia) {
     throw new ConflictError(
@@ -961,19 +1005,23 @@ export async function deleteDirectoryRecursive(
 
   let deletedMediaCount = 0;
   if (mediaIds.length > 0) {
-    const deleteResult = await PhotoMutationService.permanentlyDelete(mediaIds, spaceId);
+    const deleteResult = await PhotoMutationService.permanentlyDeleteDetailed(
+      mediaIds,
+      spaceId
+    );
     deletedMediaCount = deleteResult.deletedCount;
+    if (deleteResult.errorsCount > 0) {
+      if (deleteResult.hasPermissionError) {
+        throw new ForbiddenError("Library storage is read-only or lacks write permission");
+      }
+      throw new ConflictError(
+        `Failed to delete ${deleteResult.errorsCount} media file(s) from disk; folder was not removed`
+      );
+    }
   }
 
-  // Ensure no other Space/Library still indexes files inside this disk subtree before removing directories
-  const remainingExternalRefs =
-    db
-      .select({ count: sql<number>`count(*)` })
-      .from(mediaItems)
-      .where(buildDirectorySubtreeSql(resolvedPath))
-      .get()?.count ?? 0;
-
-  if (remainingExternalRefs > 0) {
+  // Re-check before removing directory in case another Space/Library indexed this subtree concurrently
+  if (countExternalDirectoryRefs(spaceId, libraryId, resolvedPath) > 0) {
     throw new ConflictError(
       "Folder files are still referenced by another library and cannot be removed from disk"
     );
@@ -990,6 +1038,10 @@ export async function deleteDirectoryRecursive(
 
   pruneEmptyDirectoryAlbums(libraryId);
   AlbumService.invalidateDirectoryAlbumSync(spaceId);
+  sseManager.broadcast<AlbumUpdatedSseData>(SseEventType.ALBUM_UPDATED, {
+    spaceId,
+    action: AlbumUpdatedAction.DELETED,
+  });
 
   const deletedDirectoriesCount = 1 + tree.subdirectoriesCount;
   const deletedNonMediaCount = tree.nonMediaFiles.length;
