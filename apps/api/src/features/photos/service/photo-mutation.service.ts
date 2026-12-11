@@ -416,8 +416,28 @@ export class PhotoMutationService {
     ids: string[],
     spaceId?: string
   ): Promise<DeleteMediaResult> {
+    const { deletedCount, freedBytes, errorsCount } =
+      await this.permanentlyDeleteDetailed(ids, spaceId);
+    return { deletedCount, freedBytes, errorsCount };
+  }
+
+  public static async permanentlyDeleteDetailed(
+    ids: string[],
+    spaceId?: string
+  ): Promise<
+    DeleteMediaResult & {
+      deletedIds: string[];
+      hasPermissionError: boolean;
+    }
+  > {
     if (!ids || ids.length === 0) {
-      return { deletedCount: 0, freedBytes: 0, errorsCount: 0 };
+      return {
+        deletedCount: 0,
+        freedBytes: 0,
+        errorsCount: 0,
+        deletedIds: [],
+        hasPermissionError: false,
+      };
     }
 
     const targets: {
@@ -446,7 +466,13 @@ export class PhotoMutationService {
     }
 
     if (targets.length === 0) {
-      return { deletedCount: 0, freedBytes: 0, errorsCount: 0 };
+      return {
+        deletedCount: 0,
+        freedBytes: 0,
+        errorsCount: 0,
+        deletedIds: [],
+        hasPermissionError: false,
+      };
     }
 
     // Batch reference count per disk path so multi-delete never runs N+1 count queries
@@ -478,6 +504,7 @@ export class PhotoMutationService {
 
     let freedBytes = 0;
     let errorsCount = 0;
+    let hasPermissionError = false;
     const deletedIds: string[] = [];
     const affectedLibraries = new Set<string>();
     const unlinkedPaths = new Set<string>();
@@ -504,6 +531,9 @@ export class PhotoMutationService {
             unlinkedPaths.add(item.absolutePath);
             diskRemoved = true;
           } else {
+            if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
+              hasPermissionError = true;
+            }
             log.warn({ id: item.id, path: item.absolutePath, err }, "Failed to delete file from disk");
             errorsCount++;
           }
@@ -564,6 +594,8 @@ export class PhotoMutationService {
       deletedCount: deletedIds.length,
       freedBytes,
       errorsCount,
+      deletedIds,
+      hasPermissionError,
     };
   }
 

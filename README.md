@@ -4,7 +4,7 @@
 
 Designed for personal photo libraries, Camera RAW archives, videos, screenshots, memes, and illustration or artwork collections, PrivateGL indexes your existing directories in place, generates sharded WebP thumbnails and video proxies into isolated local storage, and keeps multi-Space libraries completely separated—without modifying or moving your original files unless you explicitly choose to.
 
-![PrivateGL Explore View](./docs/screenshoot/explore.png)
+![PrivateGL Explore View](./docs/screenshot/explore.png)
 
 ---
 
