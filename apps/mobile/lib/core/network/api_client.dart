@@ -1497,9 +1497,25 @@ class PrivateGlApiClient {
     await _delete<dynamic>('/albums/$id');
   }
 
-  Future<ExploreSummaryResponse> getExploreSummary() async {
-    final data = await _get<Map<String, dynamic>>('/explore/summary');
-    return ExploreSummaryResponse.fromJson(data);
+  Future<ExploreHighlightsResponse> getExploreHighlights() async {
+    final data = await _get<Map<String, dynamic>>('/explore/highlights');
+    return ExploreHighlightsResponse.fromJson(data);
+  }
+
+  Future<ExploreDuplicatesSummaryResponse> getExploreDuplicatesSummary() async {
+    final data =
+        await _get<Map<String, dynamic>>('/explore/duplicates/summary');
+    return ExploreDuplicatesSummaryResponse.fromJson(data);
+  }
+
+  Future<ExplorePeopleSummaryResponse> getExplorePeopleSummary() async {
+    final data = await _get<Map<String, dynamic>>('/explore/people-summary');
+    return ExplorePeopleSummaryResponse.fromJson(data);
+  }
+
+  Future<GearStatsSummary> getExploreGear() async {
+    final data = await _get<Map<String, dynamic>>('/explore/gear');
+    return GearStatsSummary.fromJson(data);
   }
 
   Future<MomentsListResponse> listMoments() async {
@@ -1557,6 +1573,7 @@ class PrivateGlApiClient {
     return PaginatedDirectoryPage(
       items: items,
       hasNext: pagination['hasNext'] as bool? ?? false,
+      total: (pagination['total'] as num?)?.toInt(),
     );
   }
 
@@ -1579,6 +1596,7 @@ class PrivateGlApiClient {
     return PaginatedDirectoryPage(
       items: items,
       hasNext: pagination['hasNext'] as bool? ?? false,
+      total: (pagination['total'] as num?)?.toInt(),
     );
   }
 
@@ -1600,6 +1618,7 @@ class PrivateGlApiClient {
     return PaginatedDirectoryPage(
       items: items,
       hasNext: pagination['hasNext'] as bool? ?? false,
+      total: (pagination['total'] as num?)?.toInt(),
     );
   }
 

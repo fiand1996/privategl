@@ -1,0 +1,143 @@
+# PrivateGL Scale & Explore Architecture Plan (100k → 1M+ Media)
+
+> [!NOTE]
+> **Baseline (71,896 media Artwork Space, ~1.44M `media_tags`)**:
+> - Sebelum optimasi batch 1 (`9559a10`): `/explore/summary` `5–6s (×2)` + `/moments` `7–9s (×2)`.
+> - Sesudah optimasi batch 1: `/explore/summary` `~1s+ (×1)` + `/moments` `~1s+ (×1)` (halaman lain belasan–ratusan ms).
+> - **Tujuan plan ini**: menghilangkan seluruh bottleneck **O(N)** agar performa tetap datar (**< 50–100 ms**) baik di 10k, 100k, maupun 1M+ media tanpa bergantung pada *cache workaround*.
+
+---
+
+## Ringkasan 4 Fase Utama
+
+```mermaid
+flowchart LR
+    P1["Fase 1: Pecah /explore/summary<br/>(Granular Endpoints + Progressive UI)"]
+    P2["Fase 2: Incremental Rollups<br/>(O(1) Tag, Stats, Gear & Places)"]
+    P3["Fase 3: Hot/Cold Table Split<br/>(Pecah metadata_json & ocr_text)"]
+    P4["Fase 4: SQLite Read Workers<br/>(worker_threads WAL Non-Blocking)"]
+
+    P1 --> P2 --> P3 --> P4
+```
+
+| Fase | Target Masalah | Dampak Utama | Risiko / Effort |
+|---|---|---|---|
+| **Fase 1** | God endpoint `/explore/summary` saling menyandera & invalidasi boros | Section tampil progresif, cache & SSE invalidation per domain, lazy-load below-the-fold | Rendah–Sedang |
+| **Fase 2** | Query `O(N)` di `ExploreService` & `TagService` (scan 72k–1M media & jutaan `media_tags`) | Latency **O(1) / O(log N)** (< 5–20 ms) konstan di skala jutaan media | Sedang |
+| **Fase 3** | Tabel `media_items` gemuk di disk karena `metadata_json` & `ocr_text` | Ukuran B-tree utama mengecil drastis, OS page-cache hit naik di seluruh aplikasi | Sedang (migrasi DB) |
+| **Fase 4** | `better-sqlite3` synchronous memblokir event loop Express | Query analitik berat tidak pernah mengganggu timeline, thumbnail, atau video stream | Sedang |
+
+---
+
+## Fase 1 — Pecah God Endpoint `/api/v1/explore/summary` *(✅ Selesai)*
+
+### Masalah Saat Ini
+`/api/v1/explore/summary` menggabungkan 7 domain sekaligus dalam 1 request:
+1. Quick Highlights & Ratings (Favorites, 5-Star, Videos, Rating 1–5)
+2. Duplicate Finder stats
+3. People & Unassigned Faces
+4. Formats & Metadata Topics
+5. Places & Pending Geocode count
+6. Equipment & Gear Lab (EXIF)
+7. Top Tags
+
+Akibatnya: 1 section berat menyandera seluruh halaman di `<Skeleton>`, 1 perubahan kecil (misal rename 1 person / tambah 1 tag) memaksa hitung ulang semua 7 domain, dan section bawah (*below the fold*) ikut memperlambat *initial load*.
+
+### Target Desain Endpoint *(Diimplementasi)*
+Manfaatkan endpoint yang sudah ada + pecah sisanya menjadi endpoint kecil per domain (dan hapus `/api/v1/explore/summary`):
+
+| Section di Explore | Endpoint Target | Status |
+|---|---|---|
+| Highlights, Ratings & Topics | `GET /api/v1/explore/highlights` | ✅ Selesai |
+| Moments | `GET /api/v1/moments` | ✅ Sudah terpisah |
+| Duplicate Finder Banner | `GET /api/v1/explore/duplicates/summary` | ✅ Selesai |
+| People & Unassigned Faces | `GET /api/v1/explore/people-summary` | ✅ Selesai |
+| Places | `GET /api/v1/explore/places?page=1&limit=12` (+ O(log N) probe) | ✅ Selesai |
+| Equipment & Gear Lab | `GET /api/v1/explore/gear` | ✅ Selesai |
+| Top Tags | `GET /api/v1/tags?page=1&limit=20` (+ SWR cache) | ✅ Selesai |
+
+### Cache & SSE Invalidation Per-Domain *(Diimplementasi)*
+- `TAG_UPDATED` → hanya invalidate / SWR cache `tags` (tidak menyentuh `highlights`, `gear`, `places`, `duplicates`, `people`).
+- `PEOPLE_UPDATED` → hanya invalidate / SWR cache `people-summary`.
+- `ALBUM_UPDATED` → hanya invalidate `highlights`.
+- `SCAN_COMPLETED` / `MEDIA_DELETED` / `MEDIA_UPDATED` → invalidate domain terkait.
+
+### Frontend & Mobile Compatibility *(Diimplementasi)*
+- **Web (`ExploreView.tsx` & `SearchView.tsx`)**:
+  - Render per-section dengan skeleton lokal masing-masing + lazy-load `IntersectionObserver` (`rootMargin: 300px`) untuk **Gear Lab** dan **Tags Collection**.
+  - Aktifkan `restorePolicy: "always"` pada `useViewRestoration` di `ExploreView.tsx`.
+  - `SearchView.tsx` hanya memanggil `/explore/highlights` + `/explore/places?limit=6`.
+- **Mobile (`apps/mobile`)**:
+  - `ExploreScreen` dan `SearchScreen` langsung dimigrasikan ke endpoint granular baru dan `/api/v1/explore/summary` dihapus bersih.
+  - Minimum compatibility bounds dinaikkan ke `MIN_MOBILE_VERSION: 0.3.0` (API) & `kMinSupportedServerVersion: 0.10.0` (Mobile `0.3.0+300`).
+
+---
+
+## Fase 2 — O(1) Materialized Rollups & Incremental Counters
+
+> [!IMPORTANT]
+> Ini kunci utama agar performa **tidak melambat seiring bertambahnya media** (100k → 1M+ item).
+
+### 2.1 Counter Aktif untuk `tags` & `people`
+- **Masalah**: Di 72k Artwork sudah ada ~1,44 juta baris `media_tags`. Di 500k–1M Artwork akan ada **10–20 juta baris `media_tags`**. Query `GROUP BY tags.id` + `ORDER BY count(*) DESC` akan tetap `O(M)` berapa pun index-nya — apalagi kalau ada walau 1 item di Trash/Archive.
+- **Solusi**:
+  - Tambah kolom `active_media_count INTEGER NOT NULL DEFAULT 0` + index `(space_id, active_media_count DESC, name ASC)` di `tags` (dan serupa di `people` untuk non-hidden).
+  - Update counter secara **incremental dalam transaksi Drizzle yang sama** saat:
+    - Tambah/hapus tag atau face (manual maupun ML batch).
+    - Archive / Unarchive, Move to Trash / Restore, Permanent Delete media.
+  - **Jangan andalkan SQLite `AFTER DELETE` trigger untuk `ON DELETE CASCADE`** (karena SQLite tidak memicu trigger pada cascade delete secara default). Sediakan fungsi `reconcileTagAndPeopleCounts(spaceId)` yang jalan ringan di akhir `SCAN_COMPLETED` atau lewat tombol maintenance admin untuk menjamin konsistensi 100%.
+- **Hasil**: `GET /api/v1/tags?page=1&limit=20` dan `/explore/tags` turun dari scan jutaan baris → **O(log N) (< 1 ms)**.
+
+### 2.2 Rollup Per-Space (`space_explore_rollups`)
+- **Masalah**: `EXPLORE_AGGREGATE_SQL` tetap harus memindai seluruh baris `media_items` per Space (`O(N)`).
+- **Solusi**:
+  - Buat tabel rollup terpisah per Space:
+    - `space_explore_stats` (1 row per Space: `total_photos`, `total_videos`, `total_favorites`, `total_with_ocr`, `raw_count`, `panoramas_count`, `sphere_360_count`, `vertical_count`, `geotagged_count`, `geotagged_pending_count`, `long_exposure_count`, `night_count`, `rating_1..5`, `favorite_cover_id`, `top_rated_cover_id`, `video_cover_id`, `updated_at`).
+    - `space_gear_facets` (`space_id`, `facet_type` [`camera` | `lens` | `focal` | `aperture` | `iso`], `value`, `count`).
+  - Update incremental pada mutasi satuan (favorite, rating, delete, archive/trash), dan rebuild asinkron per-Space di background setelah `SCAN_COMPLETED` / batch import besar.
+- **Hasil**: `/explore/highlights` & `/explore/gear` menjadi **O(1) single-row read (< 1–3 ms)** bahkan di 2 juta media, sekaligus **bertahan lintas restart container**.
+
+---
+
+## Fase 3 — Hot / Cold Table Split pada `media_items`
+
+### Masalah Saat Ini
+`media_items` menyimpan 51 kolom dalam satu B-tree, termasuk kolom teks panjang:
+- `metadata_json` (EXIF/FFprobe JSON penuh, sering 1–10 KB per baris)
+- `ocr_text` (bisa ratusan byte hingga beberapa KB pada dokumen/screenshot)
+
+Di 100k–1M media, kolom dingin ini membuat file B-tree `media_items` membengkak ratusan MB hingga multi-GB sehingga setiap query non-covering membaca jauh lebih banyak halaman disk.
+
+### Solusi
+1. Buat tabel satelit 1:1 `media_metadata`:
+   - `media_id TEXT PRIMARY KEY REFERENCES media_items(id) ON DELETE CASCADE`
+   - `metadata_json TEXT`
+   - `ocr_text TEXT`
+2. Simpan flag ringan `has_ocr INTEGER NOT NULL DEFAULT 0` di `media_items` (supaya filter & rollup OCR tidak perlu menyentuh tabel `media_metadata`).
+3. Migrasi data bertahap / sekali jalan saat startup migration + `VACUUM` opsional di panduan maintenance.
+4. Hanya endpoint detail (`GET /photos/:id`, transcode probe, OCR detail, FTS sync) yang membaca `media_metadata`.
+
+---
+
+## Fase 4 — Non-Blocking SQLite Read Worker Pool (`worker_threads`)
+
+### Masalah Saat Ini
+`better-sqlite3` berjalan **synchronous** di thread utama Node.js. Satu query berat berdurasi 500 ms–2 detik (misal rebuild rollup, Near-Duplicates, Pixel-Duplicates scan, atau cold Moments) akan membekukan seluruh Express event loop — membuat request lain (`/photos`, `/thumbnail`, `/stream`, `/events`) ikut antre.
+
+### Solusi
+1. Jalankan pool kecil (misal 2–4 thread) `worker_threads` yang masing-masing membuka koneksi SQLite **read-only** (`new Database(dbPath, { readonly: true })`) memanfaatkan **SQLite WAL concurrent readers**.
+2. Rutekan query analitik/read berat (rebuild Explore rollup, `MomentService` cold compute, Near/Pixel Duplicates computation, Map clustering besar) ke read worker pool.
+3. Jalankan `PRAGMA optimize;` secara berkala (misal saat startup/idle harian) agar `sqlite_stat1` selalu akurat di produksi sehingga query planner SQLite tidak salah pilih index.
+
+---
+
+## Checklist Verifikasi & Benchmark (Saat Eksekusi Nanti)
+- [ ] Tambah benchmark script terisolasi (`DATABASE_URL=:memory:` + temp disk DB) untuk skala **100k, 250k, dan 500k media** dengan `metadata_json` realistis.
+- [ ] Target metrik pada 250k+ media (disk DB, cold cache):
+  - `/explore/highlights`: **< 10 ms**
+  - `/explore/tags` (top 20): **< 5 ms**
+  - `/explore/gear`: **< 10 ms**
+  - `/explore/duplicates/summary`: **< 30 ms**
+  - `/moments`: **< 50 ms**
+  - Event loop lag Express saat query analitik jalan: **< 10 ms**
+- [ ] Pastikan kompatibilitas `apps/mobile` terjaga (atau di-upgrade sejalan di Fase 1).

@@ -8,7 +8,10 @@ export const exploreRouter = Router();
 
 exploreRouter.use(requireAuthOrApiKey);
 
-exploreRouter.get("/summary", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getSummary);
+exploreRouter.get("/highlights", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getHighlights);
+exploreRouter.get("/duplicates/summary", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getDuplicatesSummary);
+exploreRouter.get("/people-summary", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getPeopleSummary);
+exploreRouter.get("/gear", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getGear);
 exploreRouter.get("/places", requireSpaceRole(SpaceRole.VIEWER), ExploreController.listPlaces);
 exploreRouter.get("/duplicates", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getDuplicates);
 exploreRouter.get("/pixel-duplicates", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getPixelDuplicates);

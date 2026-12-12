@@ -6,10 +6,12 @@ class PaginatedDirectoryPage<T> {
   const PaginatedDirectoryPage({
     required this.items,
     required this.hasNext,
+    this.total,
   });
 
   final List<T> items;
   final bool hasNext;
+  final int? total;
 }
 
 /// Reusable searchable & paginated "View All" Scaffold used by Explore People,

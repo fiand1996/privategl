@@ -129,8 +129,8 @@ class PersonSummaryRecord {
   }
 }
 
-class ExploreSummaryResponse {
-  const ExploreSummaryResponse({
+class ExploreHighlightsResponse {
+  const ExploreHighlightsResponse({
     required this.totalPhotos,
     required this.totalVideos,
     required this.totalFavorites,
@@ -139,19 +139,9 @@ class ExploreSummaryResponse {
     this.topRatedCoverId,
     this.videoCoverId,
     required this.totalAlbums,
-    this.duplicateGroupsCount = 0,
-    this.duplicateReclaimableBytes = 0,
     this.ratingDistribution = const [],
     required this.topics,
-    required this.places,
     this.geotaggedPendingPlacesCount = 0,
-    this.gear = const GearStatsSummary(),
-    this.topTags = const [],
-    this.topPeople = const [],
-    this.totalTagsCount,
-    this.totalPeopleCount,
-    this.totalPlacesCount,
-    this.unassignedFacesCount = 0,
   });
 
   final int totalPhotos;
@@ -162,19 +152,9 @@ class ExploreSummaryResponse {
   final String? topRatedCoverId;
   final String? videoCoverId;
   final int totalAlbums;
-  final int duplicateGroupsCount;
-  final int duplicateReclaimableBytes;
   final List<({int rating, int count})> ratingDistribution;
   final List<SmartTopicSummary> topics;
-  final List<PlaceSummary> places;
   final int geotaggedPendingPlacesCount;
-  final GearStatsSummary gear;
-  final List<TagRecord> topTags;
-  final List<PersonSummaryRecord> topPeople;
-  final int? totalTagsCount;
-  final int? totalPeopleCount;
-  final int? totalPlacesCount;
-  final int unassignedFacesCount;
 
   int get fiveStarCount {
     for (final entry in ratingDistribution) {
@@ -183,8 +163,8 @@ class ExploreSummaryResponse {
     return 0;
   }
 
-  factory ExploreSummaryResponse.fromJson(Map<String, dynamic> json) {
-    return ExploreSummaryResponse(
+  factory ExploreHighlightsResponse.fromJson(Map<String, dynamic> json) {
+    return ExploreHighlightsResponse(
       totalPhotos: (json['totalPhotos'] as num?)?.toInt() ?? 0,
       totalVideos: (json['totalVideos'] as num?)?.toInt() ?? 0,
       totalFavorites: (json['totalFavorites'] as num?)?.toInt() ?? 0,
@@ -193,41 +173,63 @@ class ExploreSummaryResponse {
       topRatedCoverId: json['topRatedCoverId'] as String?,
       videoCoverId: json['videoCoverId'] as String?,
       totalAlbums: (json['totalAlbums'] as num?)?.toInt() ?? 0,
-      duplicateGroupsCount:
-          (json['duplicateGroupsCount'] as num?)?.toInt() ?? 0,
-      duplicateReclaimableBytes:
-          (json['duplicateReclaimableBytes'] as num?)?.toInt() ?? 0,
-      ratingDistribution: (json['ratingDistribution'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map(
-            (e) => (
-              rating: (e['rating'] as num?)?.toInt() ?? 0,
-              count: (e['count'] as num?)?.toInt() ?? 0,
-            ),
-          )
-          .toList(),
+      ratingDistribution:
+          (json['ratingDistribution'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(
+                (e) => (
+                  rating: (e['rating'] as num?)?.toInt() ?? 0,
+                  count: (e['count'] as num?)?.toInt() ?? 0,
+                ),
+              )
+              .toList(),
       topics: (json['topics'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(SmartTopicSummary.fromJson)
           .toList(),
-      places: (json['places'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map(PlaceSummary.fromJson)
-          .toList(),
       geotaggedPendingPlacesCount:
           (json['geotaggedPendingPlacesCount'] as num?)?.toInt() ?? 0,
-      gear: GearStatsSummary.fromJson(json['gear'] as Map<String, dynamic>?),
-      topTags: (json['topTags'] as List<dynamic>? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map(TagRecord.fromJson)
-          .toList(),
+    );
+  }
+}
+
+class ExploreDuplicatesSummaryResponse {
+  const ExploreDuplicatesSummaryResponse({
+    this.duplicateGroupsCount = 0,
+    this.duplicateReclaimableBytes = 0,
+  });
+
+  final int duplicateGroupsCount;
+  final int duplicateReclaimableBytes;
+
+  factory ExploreDuplicatesSummaryResponse.fromJson(Map<String, dynamic> json) {
+    return ExploreDuplicatesSummaryResponse(
+      duplicateGroupsCount:
+          (json['duplicateGroupsCount'] as num?)?.toInt() ?? 0,
+      duplicateReclaimableBytes:
+          (json['duplicateReclaimableBytes'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class ExplorePeopleSummaryResponse {
+  const ExplorePeopleSummaryResponse({
+    this.topPeople = const [],
+    this.totalPeopleCount = 0,
+    this.unassignedFacesCount = 0,
+  });
+
+  final List<PersonSummaryRecord> topPeople;
+  final int totalPeopleCount;
+  final int unassignedFacesCount;
+
+  factory ExplorePeopleSummaryResponse.fromJson(Map<String, dynamic> json) {
+    return ExplorePeopleSummaryResponse(
       topPeople: (json['topPeople'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(PersonSummaryRecord.fromJson)
           .toList(),
-      totalTagsCount: (json['totalTagsCount'] as num?)?.toInt(),
-      totalPeopleCount: (json['totalPeopleCount'] as num?)?.toInt(),
-      totalPlacesCount: (json['totalPlacesCount'] as num?)?.toInt(),
+      totalPeopleCount: (json['totalPeopleCount'] as num?)?.toInt() ?? 0,
       unassignedFacesCount:
           (json['unassignedFacesCount'] as num?)?.toInt() ?? 0,
     );

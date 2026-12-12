@@ -87,7 +87,8 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
   bool get _persistSession => widget.initialFilters == null;
 
   // Metadata for discovery & cascading filters
-  ExploreSummaryResponse? _summary;
+  ExploreHighlightsResponse? _highlights;
+  List<PlaceSummary> _places = const [];
   List<PersonSummaryRecord> _people = const [];
   MediaGearFilterOptionsResponse _gearOptions =
       const MediaGearFilterOptionsResponse();
@@ -124,7 +125,8 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
       _cursor = session.nextCursor;
       _hasMore = session.hasMore;
       if (session.hasMetadata) {
-        _summary = session.summary;
+        _highlights = session.highlights;
+        _places = session.places;
         _people = session.people;
         _gearOptions = session.gearOptions;
         _locationOptions = session.locationOptions;
@@ -194,14 +196,17 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
     final api = ref.read(apiClientProvider);
     await api.ensureFreshSession();
     final results = await Future.wait([
-      api.getExploreSummary().catchError((_) => const ExploreSummaryResponse(
+      api.getExploreHighlights().catchError((_) => const ExploreHighlightsResponse(
             totalPhotos: 0,
             totalVideos: 0,
             totalFavorites: 0,
             totalAlbums: 0,
             topics: [],
-            places: [],
           )),
+      api
+          .listPlaces(page: 1, limit: 6)
+          .then((r) => r.items)
+          .catchError((_) => const <PlaceSummary>[]),
       api
           .listPeople(limit: 80)
           .then((r) => r.items)
@@ -216,16 +221,18 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
     ]);
     if (!mounted || seq != _metaSeq) return;
     setState(() {
-      _summary = results[0] as ExploreSummaryResponse;
-      _people = results[1] as List<PersonSummaryRecord>;
-      _gearOptions = results[2] as MediaGearFilterOptionsResponse;
-      _locationOptions = results[3] as MediaLocationFilterOptionsResponse;
-      _mlStatus = results[4] as MlEngineStatusResponse?;
+      _highlights = results[0] as ExploreHighlightsResponse;
+      _places = results[1] as List<PlaceSummary>;
+      _people = results[2] as List<PersonSummaryRecord>;
+      _gearOptions = results[3] as MediaGearFilterOptionsResponse;
+      _locationOptions = results[4] as MediaLocationFilterOptionsResponse;
+      _mlStatus = results[5] as MlEngineStatusResponse?;
     });
     if (_persistSession) {
       ref.read(searchSessionProvider.notifier).saveMetadata(
             spaceId: _lastSpaceId,
-            summary: _summary!,
+            highlights: _highlights!,
+            places: _places,
             people: _people,
             gearOptions: _gearOptions,
             locationOptions: _locationOptions,
@@ -1098,11 +1105,9 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
 
   Widget _buildDiscoveryLanding(BuildContext context, PrivateGlApiClient api) {
     final p = context.palette;
-    final summary = _summary;
-    final places = summary?.places ?? const <PlaceSummary>[];
-    final topPeople = _people.isNotEmpty
-        ? _people
-        : (summary?.topPeople ?? const <PersonSummaryRecord>[]);
+    final highlights = _highlights;
+    final places = _places;
+    final topPeople = _people;
     final models = _gearOptions.models;
 
     return ListView(
@@ -1133,7 +1138,7 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
               icon: Icons.favorite,
               iconColor: p.danger,
               label: 'Favorites',
-              count: summary?.totalFavorites,
+              count: highlights?.totalFavorites,
               onTap: () =>
                   _applyFilters(_filters.copyWith(favoriteOnly: true)),
             ),
@@ -1141,7 +1146,7 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
               icon: Icons.videocam_outlined,
               iconColor: p.accent,
               label: 'Videos',
-              count: summary?.totalVideos,
+              count: highlights?.totalVideos,
               onTap: () => _applyFilters(
                 _filters.copyWith(mediaType: MediaType.video),
               ),
@@ -1150,7 +1155,7 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
               icon: Icons.photo_outlined,
               iconColor: p.accent,
               label: 'Photos',
-              count: summary?.totalPhotos,
+              count: highlights?.totalPhotos,
               onTap: () => _applyFilters(
                 _filters.copyWith(mediaType: MediaType.photo),
               ),
@@ -1179,12 +1184,12 @@ class SearchScreenState extends ConsumerState<SearchScreen> {
                 _filters.copyWith(libraryScope: MediaTimelineView.archive),
               ),
             ),
-            if ((summary?.totalWithOcr ?? 0) > 0)
+            if ((highlights?.totalWithOcr ?? 0) > 0)
               _QuickFilterCard(
                 icon: Icons.document_scanner_outlined,
                 iconColor: p.accent,
                 label: 'Documents & Text',
-                count: summary?.totalWithOcr,
+                count: highlights?.totalWithOcr,
                 onTap: () => _applyFilters(_filters.copyWith(hasOcr: true)),
               ),
           ],

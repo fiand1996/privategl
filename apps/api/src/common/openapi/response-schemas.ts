@@ -224,7 +224,7 @@ export const PersonRecordSchema = z.object({
   updatedAt: z.string(),
 });
 
-export const ExploreSummaryResponseSchema = z.object({
+export const ExploreHighlightsResponseSchema = z.object({
   totalPhotos: z.number(),
   totalVideos: z.number(),
   totalFavorites: z.number(),
@@ -233,8 +233,6 @@ export const ExploreSummaryResponseSchema = z.object({
   topRatedCoverId: z.string().nullable(),
   videoCoverId: z.string().nullable(),
   totalAlbums: z.number(),
-  duplicateGroupsCount: z.number(),
-  duplicateReclaimableBytes: z.number(),
   ratingDistribution: z.array(
     z.object({ rating: z.number(), count: z.number() }),
   ),
@@ -246,31 +244,26 @@ export const ExploreSummaryResponseSchema = z.object({
       count: z.number(),
     }),
   ),
-  places: z.array(
-    z.object({
-      city: z.string(),
-      state: z.string().nullable(),
-      country: z.string(),
-      countryCode: z.string().nullable(),
-      label: z.string(),
-      count: z.number(),
-      coverMediaId: z.string().nullable(),
-    }),
-  ),
   geotaggedPendingPlacesCount: z.number(),
-  gear: z.object({
-    cameras: z.array(z.object({ camera: z.string(), count: z.number() })),
-    lenses: z.array(z.object({ lens: z.string(), count: z.number() })),
-    focalLengths: z.array(z.object({ range: z.string(), count: z.number() })),
-    apertures: z.array(z.object({ aperture: z.string(), count: z.number() })),
-    isos: z.array(z.object({ range: z.string(), count: z.number() })),
-  }),
-  topTags: z.array(TagRecordSchema),
+});
+
+export const ExploreDuplicatesSummaryResponseSchema = z.object({
+  duplicateGroupsCount: z.number(),
+  duplicateReclaimableBytes: z.number(),
+});
+
+export const ExplorePeopleSummaryResponseSchema = z.object({
   topPeople: z.array(PersonRecordSchema),
-  totalTagsCount: z.number().optional(),
-  totalPeopleCount: z.number().optional(),
-  totalPlacesCount: z.number().optional(),
+  totalPeopleCount: z.number(),
   unassignedFacesCount: z.number(),
+});
+
+export const ExploreGearResponseSchema = z.object({
+  cameras: z.array(z.object({ camera: z.string(), count: z.number() })),
+  lenses: z.array(z.object({ lens: z.string(), count: z.number() })),
+  focalLengths: z.array(z.object({ range: z.string(), count: z.number() })),
+  apertures: z.array(z.object({ aperture: z.string(), count: z.number() })),
+  isos: z.array(z.object({ range: z.string(), count: z.number() })),
 });
 
 export const FolderBrowseResponseSchema = z.object({

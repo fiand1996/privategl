@@ -189,21 +189,63 @@ class _FakeApiClient extends PrivateGlApiClient {
   }
 
   @override
-  Future<ExploreSummaryResponse> getExploreSummary() async {
-    return const ExploreSummaryResponse(
+  Future<ExploreHighlightsResponse> getExploreHighlights() async {
+    return const ExploreHighlightsResponse(
       totalPhotos: 10,
       totalVideos: 2,
       totalFavorites: 3,
       ratingDistribution: [(rating: 5, count: 4)],
       totalAlbums: 1,
       topics: [],
-      places: [],
+    );
+  }
+
+  @override
+  Future<ExploreDuplicatesSummaryResponse> getExploreDuplicatesSummary() async {
+    return const ExploreDuplicatesSummaryResponse();
+  }
+
+  @override
+  Future<ExplorePeopleSummaryResponse> getExplorePeopleSummary() async {
+    return const ExplorePeopleSummaryResponse(
       topPeople: [
         PersonSummaryRecord(id: 'p1', name: 'Vian', mediaCount: 5),
       ],
-      topTags: [
+      totalPeopleCount: 1,
+      unassignedFacesCount: 0,
+    );
+  }
+
+  @override
+  Future<GearStatsSummary> getExploreGear() async {
+    return const GearStatsSummary();
+  }
+
+  @override
+  Future<PaginatedDirectoryPage<PlaceSummary>> listPlaces({
+    int page = 1,
+    int limit = 60,
+    String? search,
+  }) async {
+    return const PaginatedDirectoryPage<PlaceSummary>(
+      items: [],
+      hasNext: false,
+      total: 0,
+    );
+  }
+
+  @override
+  Future<PaginatedDirectoryPage<TagRecord>> listTags({
+    int page = 1,
+    int limit = 60,
+    String? search,
+  }) async {
+    return const PaginatedDirectoryPage<TagRecord>(
+      items: [
         TagRecord(id: 't1', name: 'travel', mediaCount: 8),
       ],
+      hasNext: false,
+      total: 1,
     );
   }
 
@@ -717,9 +759,9 @@ class _FakeApiClient extends PrivateGlApiClient {
       fakeHealth ??
       const HealthCheckStatus(
         status: 'ok',
-        version: '0.8.0',
+        version: '0.10.0',
         apiVersion: 1,
-        minMobileVersion: '0.2.0',
+        minMobileVersion: '0.3.0',
       );
 
   @override
@@ -2192,11 +2234,11 @@ void main() {
 
     expect(
       evaluateVersionCompatibility(
-        appVersion: '0.2.0',
+        appVersion: '0.3.0',
         serverHealth: const HealthCheckStatus(
           status: 'ok',
-          version: '0.8.0',
-          minMobileVersion: '0.2.0',
+          version: '0.10.0',
+          minMobileVersion: '0.3.0',
         ),
       ),
       CompatibilityLevel.compatible,
@@ -2204,11 +2246,11 @@ void main() {
 
     expect(
       evaluateVersionCompatibility(
-        appVersion: '0.1.4',
+        appVersion: '0.2.3',
         serverHealth: const HealthCheckStatus(
           status: 'ok',
-          version: '0.8.0',
-          minMobileVersion: '0.2.0',
+          version: '0.10.0',
+          minMobileVersion: '0.3.0',
         ),
       ),
       CompatibilityLevel.mobileUpdateRequired,
@@ -2216,11 +2258,11 @@ void main() {
 
     expect(
       evaluateVersionCompatibility(
-        appVersion: '0.2.0',
+        appVersion: '0.3.0',
         serverHealth: const HealthCheckStatus(
           status: 'ok',
-          version: '0.7.0',
-          minMobileVersion: '0.2.0',
+          version: '0.9.0',
+          minMobileVersion: '0.3.0',
         ),
       ),
       CompatibilityLevel.serverTooOld,
