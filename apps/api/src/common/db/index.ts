@@ -10,7 +10,7 @@ import { createScopedLogger } from "../logger/index.js";
 const log = createScopedLogger("Database");
 
 const databasePath = CONFIG.DATABASE_URL;
-const resolvedDatabasePath =
+export const resolvedDatabasePath =
   databasePath === ":memory:" ? databasePath : resolve(databasePath);
 
 if (resolvedDatabasePath !== ":memory:") {

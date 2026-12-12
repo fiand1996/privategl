@@ -20,6 +20,7 @@ export const tags = sqliteTable(
       .references(() => spaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     color: text("color"),
+    activeMediaCount: integer("active_media_count").notNull().default(0),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
@@ -33,6 +34,11 @@ export const tags = sqliteTable(
       table.name,
       table.color,
       table.createdAt
+    ),
+    index("idx_tags_space_active_count").on(
+      table.spaceId,
+      table.activeMediaCount,
+      table.name
     ),
   ]
 );

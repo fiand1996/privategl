@@ -7,7 +7,6 @@ import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.sche
 import { PhotoService } from "../../photos/service/photo.service.js";
 import { GeocodingService } from "../../photos/service/geocoding.service.js";
 import { computeFileHash } from "../../libraries/service/scanner.service.js";
-import { albums } from "../../albums/schema/album.schema.js";
 import { mediaEmbeddings } from "../../ml/schema/ml.schema.js";
 import { PeopleService } from "../../people/service/people.service.js";
 import { sseManager } from "../../../common/sse/sse-manager.js";
@@ -26,7 +25,6 @@ import {
   ExploreHighlightsResponse,
   ExplorePeopleSummaryResponse,
   GearStatsSummary,
-  MediaTopic,
   MediaType,
   NearDuplicateGroupRecord,
   NearDuplicateKind,
@@ -34,52 +32,12 @@ import {
   PaginatedItemsResponse,
   PixelDuplicatesResponse,
   PlaceSummary,
-  SmartTopicSummary,
   SseEventType,
 } from "@repo/contracts";
 import type { ExploreListQueryInput } from "../dto/explore.dto.js";
 import { canonicalPairKey } from "../helper/perceptual-hash.helper.js";
+import { ExploreRollupService } from "./explore-rollup.service.js";
 import { PixelDuplicatesService } from "./pixel-duplicates.service.js";
-
-const RAW_MIME_LIST = [
-  "image/x-adobe-dng",
-  "image/x-canon-cr2",
-  "image/x-canon-cr3",
-  "image/x-nikon-nef",
-  "image/x-sony-arw",
-  "image/x-panasonic-rw2",
-  "image/x-olympus-orf",
-  "image/x-pentax-pef",
-  "image/x-fuji-raf",
-] as const;
-
-const RAW_MIME_SQL_LIST = RAW_MIME_LIST.map((m) => `'${m}'`).join(", ");
-
-const EXPLORE_HIGHLIGHTS_SQL = `
-  SELECT
-    COALESCE(SUM(CASE WHEN media_type = 'photo' THEN 1 ELSE 0 END), 0) AS totalPhotos,
-    COALESCE(SUM(CASE WHEN media_type = 'video' THEN 1 ELSE 0 END), 0) AS totalVideos,
-    COALESCE(SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END), 0) AS totalFavorites,
-    COALESCE(SUM(CASE WHEN ocr_text IS NOT NULL AND ocr_text != '' THEN 1 ELSE 0 END), 0) AS totalWithOcr,
-    COALESCE(SUM(CASE WHEN mime_type IN (${RAW_MIME_SQL_LIST}) THEN 1 ELSE 0 END), 0) AS rawCount,
-    COALESCE(SUM(CASE WHEN aspect_ratio IS NOT NULL AND aspect_ratio >= 2.0 THEN 1 ELSE 0 END), 0) AS panoramasCount,
-    COALESCE(SUM(CASE WHEN is_sphere_360 = 1 THEN 1 ELSE 0 END), 0) AS sphere360Count,
-    COALESCE(SUM(CASE WHEN media_type = 'photo' AND aspect_ratio IS NOT NULL AND aspect_ratio <= 0.85 THEN 1 ELSE 0 END), 0) AS verticalCount,
-    COALESCE(SUM(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN 1 ELSE 0 END), 0) AS geotaggedCount,
-    COALESCE(SUM(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL AND (location_name IS NULL OR location_name = '' OR location_city IS NULL OR location_city = '') THEN 1 ELSE 0 END), 0) AS geotaggedPendingPlacesCount,
-    COALESCE(SUM(CASE WHEN shutter_speed IS NOT NULL AND shutter_speed != '' AND instr(shutter_speed, '/') = 0 AND CAST(shutter_speed AS REAL) >= 1.0 THEN 1 ELSE 0 END), 0) AS longExposureCount,
-    COALESCE(SUM(CASE WHEN iso IS NOT NULL AND iso >= 3200 THEN 1 ELSE 0 END), 0) AS nightCount,
-    COALESCE(SUM(CASE WHEN rating = 1 THEN 1 ELSE 0 END), 0) AS rating1,
-    COALESCE(SUM(CASE WHEN rating = 2 THEN 1 ELSE 0 END), 0) AS rating2,
-    COALESCE(SUM(CASE WHEN rating = 3 THEN 1 ELSE 0 END), 0) AS rating3,
-    COALESCE(SUM(CASE WHEN rating = 4 THEN 1 ELSE 0 END), 0) AS rating4,
-    COALESCE(SUM(CASE WHEN rating = 5 THEN 1 ELSE 0 END), 0) AS rating5,
-    MAX(CASE WHEN is_favorite = 1 THEN printf('%016d', COALESCE(taken_at, created_at) + 10000000000000) || ':' || id END) AS favoriteCoverComposite,
-    MAX(CASE WHEN rating = 5 THEN printf('%016d', COALESCE(taken_at, created_at) + 10000000000000) || ':' || id END) AS topRatedCoverComposite,
-    MAX(CASE WHEN media_type = 'video' THEN printf('%016d', COALESCE(taken_at, created_at) + 10000000000000) || ':' || id END) AS videoCoverComposite
-  FROM media_items
-  WHERE space_id = ? AND is_archived = 0 AND trashed_at IS NULL
-`;
 
 const SPACE_HAS_PLACES_SQL = `
   SELECT 1
@@ -87,65 +45,6 @@ const SPACE_HAS_PLACES_SQL = `
   WHERE space_id = ? AND location_country IS NOT NULL AND location_city IS NOT NULL
   LIMIT 1
 `;
-
-const EXPLORE_EXIF_GEAR_SQL = `
-  SELECT camera_model, lens_model, focal_length, aperture, iso
-  FROM media_items
-  WHERE space_id = ?
-    AND is_archived = 0
-    AND trashed_at IS NULL
-    AND (
-      camera_model IS NOT NULL
-      OR lens_model IS NOT NULL
-      OR focal_length IS NOT NULL
-      OR aperture IS NOT NULL
-      OR iso IS NOT NULL
-    )
-`;
-
-const UNASSIGNED_FACES_COUNT_SQL = `
-  SELECT count(*) AS count
-  FROM media_faces
-  CROSS JOIN media_items
-    ON media_faces.media_id = media_items.id
-    AND media_items.space_id = ?
-    AND media_items.is_archived = 0
-    AND media_items.trashed_at IS NULL
-  WHERE media_faces.person_id IS NULL
-`;
-
-interface ExploreHighlightsRow {
-  totalPhotos: number;
-  totalVideos: number;
-  totalFavorites: number;
-  totalWithOcr: number;
-  rawCount: number;
-  panoramasCount: number;
-  sphere360Count: number;
-  verticalCount: number;
-  geotaggedCount: number;
-  geotaggedPendingPlacesCount: number;
-  longExposureCount: number;
-  nightCount: number;
-  rating1: number;
-  rating2: number;
-  rating3: number;
-  rating4: number;
-  rating5: number;
-  favoriteCoverComposite: string | null;
-  topRatedCoverComposite: string | null;
-  videoCoverComposite: string | null;
-}
-
-function extractCompositeId(composite: string | null | undefined): string | null {
-  if (!composite) return null;
-  const idx = composite.indexOf(":");
-  return idx >= 0 ? composite.slice(idx + 1) : null;
-}
-
-function incrementMapCount<K>(map: Map<K, number>, key: K): void {
-  map.set(key, (map.get(key) ?? 0) + 1);
-}
 
 interface RawPlaceRow {
   city: string | null;
@@ -179,111 +78,8 @@ function mapPlaceRows(rows: RawPlaceRow[]): PlaceSummary[] {
 }
 
 const EXPLORE_CACHE_TTL_MS = 5 * 60_000;
-const EXPLORE_ML_REVALIDATE_COOLDOWN_MS = 30_000;
-
-interface ScopedCacheEntry<T> {
-  data: T;
-  computedAt: number;
-  expiresAt: number;
-  dirty: boolean;
-}
-
-class SpaceScopedCache<T> {
-  private entries = new Map<string, ScopedCacheEntry<T>>();
-  private pending = new Map<string, Promise<T>>();
-  private hardEpochs = new Map<string, number>();
-  private dirtyEpochs = new Map<string, number>();
-
-  constructor(private readonly ttlMs: number) {}
-
-  public markDirty(spaceId?: string): void {
-    if (spaceId) {
-      this.dirtyEpochs.set(spaceId, (this.dirtyEpochs.get(spaceId) ?? 0) + 1);
-      const cached = this.entries.get(spaceId);
-      if (cached) cached.dirty = true;
-      return;
-    }
-    for (const [key, entry] of this.entries.entries()) {
-      this.dirtyEpochs.set(key, (this.dirtyEpochs.get(key) ?? 0) + 1);
-      entry.dirty = true;
-    }
-    for (const key of this.pending.keys()) {
-      this.dirtyEpochs.set(key, (this.dirtyEpochs.get(key) ?? 0) + 1);
-    }
-  }
-
-  public invalidate(spaceId?: string): void {
-    if (spaceId) {
-      this.hardEpochs.set(spaceId, (this.hardEpochs.get(spaceId) ?? 0) + 1);
-      this.entries.delete(spaceId);
-      return;
-    }
-    for (const key of this.entries.keys()) {
-      this.hardEpochs.set(key, (this.hardEpochs.get(key) ?? 0) + 1);
-    }
-    for (const key of this.pending.keys()) {
-      this.hardEpochs.set(key, (this.hardEpochs.get(key) ?? 0) + 1);
-    }
-    this.entries.clear();
-  }
-
-  private refresh(spaceId: string, compute: () => Promise<T>): Promise<T> {
-    const existing = this.pending.get(spaceId);
-    if (existing) return existing;
-
-    const startHard = this.hardEpochs.get(spaceId) ?? 0;
-    const startDirty = this.dirtyEpochs.get(spaceId) ?? 0;
-    const task = compute()
-      .then((data) => {
-        if ((this.hardEpochs.get(spaceId) ?? 0) === startHard) {
-          const now = Date.now();
-          this.entries.set(spaceId, {
-            data,
-            computedAt: now,
-            expiresAt: now + this.ttlMs,
-            dirty: (this.dirtyEpochs.get(spaceId) ?? 0) !== startDirty,
-          });
-        }
-        return data;
-      })
-      .finally(() => {
-        this.pending.delete(spaceId);
-      });
-    this.pending.set(spaceId, task);
-    return task;
-  }
-
-  public get(spaceId: string, compute: () => Promise<T>, swrCooldownMs?: number): Promise<T> {
-    const now = Date.now();
-    const cached = this.entries.get(spaceId);
-    if (cached && cached.expiresAt > now) {
-      if (cached.dirty) {
-        if (
-          swrCooldownMs &&
-          now - cached.computedAt >= swrCooldownMs &&
-          !this.pending.has(spaceId)
-        ) {
-          void this.refresh(spaceId, compute).catch(() => {});
-        }
-        return Promise.resolve(cached.data);
-      }
-      return Promise.resolve(cached.data);
-    }
-    return this.refresh(spaceId, compute);
-  }
-}
 
 export class ExploreService {
-  private static highlightsCache = new SpaceScopedCache<ExploreHighlightsResponse>(
-    EXPLORE_CACHE_TTL_MS
-  );
-  private static duplicatesSummaryCache = new SpaceScopedCache<ExploreDuplicatesSummaryResponse>(
-    EXPLORE_CACHE_TTL_MS
-  );
-  private static peopleSummaryCache = new SpaceScopedCache<ExplorePeopleSummaryResponse>(
-    EXPLORE_CACHE_TTL_MS
-  );
-  private static gearCache = new SpaceScopedCache<GearStatsSummary>(EXPLORE_CACHE_TTL_MS);
   private static pendingNearDuplicates = new Map<string, Promise<NearDuplicatesResponse>>();
   private static nearDuplicatesCache = new Map<
     string,
@@ -292,6 +88,7 @@ export class ExploreService {
   private static cacheListenerRegistered = false;
 
   private static ensureCacheListener(): void {
+    ExploreRollupService.ensureInitialized();
     if (this.cacheListenerRegistered) return;
     this.cacheListenerRegistered = true;
     sseManager.onBroadcast((event, data) => {
@@ -299,7 +96,9 @@ export class ExploreService {
         event === SseEventType.PING ||
         event === SseEventType.SYSTEM_NOTICE ||
         event === SseEventType.ML_UPDATED ||
-        event === SseEventType.TAG_UPDATED
+        event === SseEventType.TAG_UPDATED ||
+        event === SseEventType.PEOPLE_UPDATED ||
+        event === SseEventType.ALBUM_UPDATED
       ) {
         return;
       }
@@ -307,234 +106,76 @@ export class ExploreService {
         const status = (data as { status?: string })?.status;
         if (status && status !== "completed" && status !== "failed") return;
       }
-      const payload = data as { spaceId?: string; source?: string } | undefined;
-      const spaceId = payload?.spaceId;
-      if (event === SseEventType.PEOPLE_UPDATED) {
-        if (payload?.source === "ml") {
-          this.peopleSummaryCache.markDirty(spaceId);
-        } else {
-          this.peopleSummaryCache.invalidate(spaceId);
-        }
-        return;
-      }
-      if (event === SseEventType.ALBUM_UPDATED) {
-        this.highlightsCache.invalidate(spaceId);
-        return;
-      }
-      this.invalidateAllCaches(spaceId, true);
-    });
-  }
-
-  public static invalidateAllCaches(spaceId?: string, includeNear = true): void {
-    this.highlightsCache.invalidate(spaceId);
-    this.duplicatesSummaryCache.invalidate(spaceId);
-    this.peopleSummaryCache.invalidate(spaceId);
-    this.gearCache.invalidate(spaceId);
-    if (includeNear) {
+      const spaceId = (data as { spaceId?: string })?.spaceId;
       if (spaceId) {
         this.nearDuplicatesCache.delete(spaceId);
       } else {
         this.nearDuplicatesCache.clear();
       }
-    }
+    });
   }
 
   public static async getHighlights(spaceId: string): Promise<ExploreHighlightsResponse> {
     this.ensureCacheListener();
-    return this.highlightsCache.get(spaceId, () => this.computeHighlights(spaceId));
-  }
-
-  private static async computeHighlights(spaceId: string): Promise<ExploreHighlightsResponse> {
-    const agg = sqlite.prepare(EXPLORE_HIGHLIGHTS_SQL).get(spaceId) as ExploreHighlightsRow;
-
-    const totalAlbums =
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(albums)
-        .where(eq(albums.spaceId, spaceId))
-        .get()?.count || 0;
-
-    const ratingDistribution = [
-      { rating: 1, count: agg.rating1 },
-      { rating: 2, count: agg.rating2 },
-      { rating: 3, count: agg.rating3 },
-      { rating: 4, count: agg.rating4 },
-      { rating: 5, count: agg.rating5 },
-    ];
-
-    const topics: SmartTopicSummary[] = [
-      {
-        id: MediaTopic.RAW,
-        title: "Camera RAW",
-        description: "Uncompressed sensor negatives (DNG, CR2, NEF, ARW)",
-        count: agg.rawCount,
-      },
-      {
-        id: MediaTopic.PANORAMAS,
-        title: "Panoramas",
-        description: "Ultra-wide images with 2:1+ aspect ratio",
-        count: agg.panoramasCount,
-      },
-      {
-        id: MediaTopic.SPHERE_360,
-        title: "360° Spheres",
-        description: "Interactive 360° equirectangular spherical panoramas",
-        count: agg.sphere360Count,
-      },
-      {
-        id: MediaTopic.VERTICAL,
-        title: "Vertical Shots",
-        description: "Portrait orientation photos (ratio 0.85 or taller)",
-        count: agg.verticalCount,
-      },
-      {
-        id: MediaTopic.GEOTAGGED,
-        title: "Geotagged",
-        description: "Media with embedded GPS location coordinates",
-        count: agg.geotaggedCount,
-      },
-      {
-        id: MediaTopic.LONG_EXPOSURE,
-        title: "Long Exposures",
-        description: "EXIF shutter speed of 1 second or longer",
-        count: agg.longExposureCount,
-      },
-      {
-        id: MediaTopic.NIGHT,
-        title: "High ISO (3200+)",
-        description: "Low-light / high-sensitivity shots at ISO 3200+",
-        count: agg.nightCount,
-      },
-      {
-        id: MediaTopic.VIDEOS,
-        title: "Motion Videos",
-        description: "All captured video reels and recordings",
-        count: agg.totalVideos,
-      },
-    ];
-
-    return {
-      totalPhotos: agg.totalPhotos,
-      totalVideos: agg.totalVideos,
-      totalFavorites: agg.totalFavorites,
-      totalWithOcr: agg.totalWithOcr,
-      favoriteCoverId: extractCompositeId(agg.favoriteCoverComposite),
-      topRatedCoverId: extractCompositeId(agg.topRatedCoverComposite),
-      videoCoverId: extractCompositeId(agg.videoCoverComposite),
-      totalAlbums,
-      ratingDistribution,
-      topics,
-      geotaggedPendingPlacesCount: agg.geotaggedPendingPlacesCount,
-    };
+    const snapshot = ExploreRollupService.readSnapshot(spaceId);
+    if (snapshot?.highlights) {
+      return snapshot.highlights;
+    }
+    const computed = ExploreRollupService.computeAndPersistNow(spaceId, ["highlights"]);
+    return computed.highlights!;
   }
 
   public static async getDuplicatesSummary(
     spaceId: string
   ): Promise<ExploreDuplicatesSummaryResponse> {
     this.ensureCacheListener();
-    return this.duplicatesSummaryCache.get(spaceId, async () => {
-      const duplicateStatsRows = db
-        .select({
-          cnt: sql<number>`count(*)`,
-          sizeBytes: sql<number>`max(${mediaItems.sizeBytes})`,
-        })
-        .from(mediaItems)
-        .where(
-          and(
-            eq(mediaItems.spaceId, spaceId),
-            isNull(mediaItems.trashedAt),
-            isNotNull(mediaItems.hash)
-          )
-        )
-        .groupBy(mediaItems.hash)
-        .having(sql`count(*) > 1`)
-        .all();
-
-      let duplicateGroupsCount = 0;
-      let duplicateReclaimableBytes = 0;
-      for (const row of duplicateStatsRows) {
-        duplicateGroupsCount++;
-        duplicateReclaimableBytes += Math.max(0, row.cnt - 1) * (row.sizeBytes || 0);
-      }
-
-      return {
-        duplicateGroupsCount,
-        duplicateReclaimableBytes,
-      };
-    });
+    const snapshot = ExploreRollupService.readSnapshot(spaceId);
+    if (snapshot?.duplicates) {
+      return snapshot.duplicates;
+    }
+    const computed = ExploreRollupService.computeAndPersistNow(spaceId, ["duplicates"]);
+    return computed.duplicates!;
   }
 
   public static async getPeopleSummary(spaceId: string): Promise<ExplorePeopleSummaryResponse> {
     this.ensureCacheListener();
-    return this.peopleSummaryCache.get(
-      spaceId,
-      async () => {
-        const peopleRes = await PeopleService.list(spaceId, {
-          page: 1,
-          limit: 16,
-          includeHidden: false,
-          nonEmpty: true,
-        });
-        const unassignedFacesCount =
-          (sqlite.prepare(UNASSIGNED_FACES_COUNT_SQL).get(spaceId) as { count: number } | undefined)
-            ?.count ?? 0;
+    const snapshot = ExploreRollupService.readSnapshot(spaceId);
+    if (snapshot && snapshot.peopleCountsSyncedAt !== null) {
+      const peopleRes = await PeopleService.list(spaceId, {
+        page: 1,
+        limit: 16,
+        includeHidden: false,
+        nonEmpty: true,
+      });
+      return {
+        topPeople: peopleRes.items,
+        totalPeopleCount: peopleRes.pagination.total,
+        unassignedFacesCount: snapshot.unassignedFacesCount,
+      };
+    }
 
-        return {
-          topPeople: peopleRes.items,
-          totalPeopleCount: peopleRes.pagination.total,
-          unassignedFacesCount,
-        };
-      },
-      EXPLORE_ML_REVALIDATE_COOLDOWN_MS
-    );
+    const computed = ExploreRollupService.computeAndPersistNow(spaceId, ["people"]);
+    const peopleRes = await PeopleService.list(spaceId, {
+      page: 1,
+      limit: 16,
+      includeHidden: false,
+      nonEmpty: true,
+    });
+    return {
+      topPeople: peopleRes.items,
+      totalPeopleCount: peopleRes.pagination.total,
+      unassignedFacesCount: computed.unassignedFacesCount ?? 0,
+    };
   }
 
   public static async getGear(spaceId: string): Promise<GearStatsSummary> {
     this.ensureCacheListener();
-    return this.gearCache.get(spaceId, async () => {
-      const cameraMap = new Map<string, number>();
-      const lensMap = new Map<string, number>();
-      const focalMap = new Map<number, number>();
-      const apertureMap = new Map<number, number>();
-      const isoMap = new Map<number, number>();
-
-      const exifIter = sqlite
-        .prepare(EXPLORE_EXIF_GEAR_SQL)
-        .raw(true)
-        .iterate(spaceId) as IterableIterator<
-        [string | null, string | null, number | null, number | null, number | null]
-      >;
-      for (const [cameraModel, lensModel, focalLength, aperture, iso] of exifIter) {
-        if (cameraModel) incrementMapCount(cameraMap, cameraModel);
-        if (lensModel) incrementMapCount(lensMap, lensModel);
-        if (focalLength !== null) incrementMapCount(focalMap, focalLength);
-        if (aperture !== null) incrementMapCount(apertureMap, aperture);
-        if (iso !== null) incrementMapCount(isoMap, iso);
-      }
-
-      return {
-        cameras: Array.from(cameraMap.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 10)
-          .map(([camera, count]) => ({ camera: camera || "Unknown", count })),
-        lenses: Array.from(lensMap.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 10)
-          .map(([lens, count]) => ({ lens: lens || "Unknown", count })),
-        focalLengths: Array.from(focalMap.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5)
-          .map(([focal, count]) => ({ range: `${focal}mm`, count })),
-        apertures: Array.from(apertureMap.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5)
-          .map(([aperture, count]) => ({ aperture: `f/${aperture}`, count })),
-        isos: Array.from(isoMap.entries())
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5)
-          .map(([iso, count]) => ({ range: `ISO ${iso}`, count })),
-      };
-    });
+    const snapshot = ExploreRollupService.readSnapshot(spaceId);
+    if (snapshot?.gear) {
+      return snapshot.gear;
+    }
+    const computed = ExploreRollupService.computeAndPersistNow(spaceId, ["gear"]);
+    return computed.gear!;
   }
 
   public static async listPlaces(
@@ -605,7 +246,7 @@ export class ExploreService {
 
   public static async backfillMissingPlaces(spaceId: string): Promise<BackfillPlacesResult> {
     const res = await GeocodingService.backfillMissingPlaces(spaceId);
-    this.highlightsCache.invalidate(spaceId);
+    ExploreRollupService.scheduleRebuild(spaceId, ["highlights"], { delayMs: 200 });
     return res;
   }
 
@@ -1055,7 +696,7 @@ export class ExploreService {
     }
 
     if (updatedCount > 0) {
-      this.duplicatesSummaryCache.invalidate(spaceId);
+      ExploreRollupService.scheduleRebuild(spaceId, ["duplicates"], { delayMs: 200 });
     }
 
     return {

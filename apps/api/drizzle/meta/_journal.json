@@ -267,6 +267,13 @@
       "when": 1797084751861,
       "tag": "0037_explore_tag_covering_index",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797108974417,
+      "tag": "0038_explore_materialized_rollups",
+      "breakpoints": true
     }
   ]
 }

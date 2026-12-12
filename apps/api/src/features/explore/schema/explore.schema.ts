@@ -31,3 +31,27 @@ export const dismissedDuplicatePairs = sqliteTable(
 );
 
 export type DismissedDuplicatePairRecord = typeof dismissedDuplicatePairs.$inferSelect;
+
+/**
+ * Persistent materialized Explore rollups per Space.
+ * Computed off the Express event loop by a read-only SQLite WAL worker thread
+ * and written atomically by the main thread so Explore, Tags, People, and Search
+ * stay O(1) / O(log K) across restarts and 100k-1M+ media libraries.
+ */
+export const spaceExploreSnapshots = sqliteTable("space_explore_snapshots", {
+  spaceId: text("space_id")
+    .primaryKey()
+    .references(() => spaces.id, { onDelete: "cascade" }),
+  highlightsJson: text("highlights_json"),
+  duplicatesJson: text("duplicates_json"),
+  gearJson: text("gear_json"),
+  unassignedFacesCount: integer("unassigned_faces_count").notNull().default(0),
+  tagsCountsSyncedAt: integer("tags_counts_synced_at"),
+  peopleCountsSyncedAt: integer("people_counts_synced_at"),
+  dirtyDomains: text("dirty_domains").notNull().default(""),
+  updatedAt: integer("updated_at")
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
+export type SpaceExploreSnapshotRecord = typeof spaceExploreSnapshots.$inferSelect;
