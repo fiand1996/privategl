@@ -7,6 +7,7 @@ import { SettingsService } from "./features/settings/service/settings.service.js
 import { PhotoService } from "./features/photos/service/photo.service.js";
 import { GeocodingService } from "./features/photos/service/geocoding.service.js";
 import { SearchIndexService } from "./features/photos/service/search-index.service.js";
+import { ExploreRollupService } from "./features/explore/service/explore-rollup.service.js";
 import { ScannerService } from "./features/libraries/service/scanner.service.js";
 import { AutoScanService } from "./features/libraries/service/auto-scan.service.js";
 import { startThumbnailWorker } from "./features/photos/workers/thumbnail.worker.js";
@@ -76,6 +77,10 @@ async function bootstrap() {
     void ScannerService.resumeInterruptedScans();
 
     setTimeout(() => {
+      ExploreRollupService.scheduleStartupBackfill();
+    }, 1000).unref();
+
+    setTimeout(() => {
       void AutoScanService.start();
     }, 2000).unref();
 
@@ -108,6 +113,7 @@ async function bootstrap() {
     AutoScanService.stop();
     sseManager.destroy();
     server.close(async () => {
+      await ExploreRollupService.shutdown();
       if (thumbnailWorker) {
         await thumbnailWorker.close();
       }

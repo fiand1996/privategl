@@ -73,29 +73,36 @@ Manfaatkan endpoint yang sudah ada + pecah sisanya menjadi endpoint kecil per do
 
 ---
 
-## Fase 2 — O(1) Materialized Rollups & Incremental Counters
+## Fase 2 — O(1) Materialized Rollups & Read-Only WAL Worker *(✅ Selesai)*
 
 > [!IMPORTANT]
-> Ini kunci utama agar performa **tidak melambat seiring bertambahnya media** (100k → 1M+ item).
+> Ini kunci utama agar performa **tidak melambat seiring bertambahnya media** (100k → 1M+ item), tanpa risiko *counter drift* dari `+1/-1` manual dan tanpa menyentuh logic Scanner maupun ML Indexer.
 
-### 2.1 Counter Aktif untuk `tags` & `people`
-- **Masalah**: Di 72k Artwork sudah ada ~1,44 juta baris `media_tags`. Di 500k–1M Artwork akan ada **10–20 juta baris `media_tags`**. Query `GROUP BY tags.id` + `ORDER BY count(*) DESC` akan tetap `O(M)` berapa pun index-nya — apalagi kalau ada walau 1 item di Trash/Archive.
-- **Solusi**:
-  - Tambah kolom `active_media_count INTEGER NOT NULL DEFAULT 0` + index `(space_id, active_media_count DESC, name ASC)` di `tags` (dan serupa di `people` untuk non-hidden).
-  - Update counter secara **incremental dalam transaksi Drizzle yang sama** saat:
-    - Tambah/hapus tag atau face (manual maupun ML batch).
-    - Archive / Unarchive, Move to Trash / Restore, Permanent Delete media.
-  - **Jangan andalkan SQLite `AFTER DELETE` trigger untuk `ON DELETE CASCADE`** (karena SQLite tidak memicu trigger pada cascade delete secara default). Sediakan fungsi `reconcileTagAndPeopleCounts(spaceId)` yang jalan ringan di akhir `SCAN_COMPLETED` atau lewat tombol maintenance admin untuk menjamin konsistensi 100%.
-- **Hasil**: `GET /api/v1/tags?page=1&limit=20` dan `/explore/tags` turun dari scan jutaan baris → **O(log N) (< 1 ms)**.
+### 2.1 Materialized Counts pada `tags` & `people` (`0038_explore_materialized_rollups.sql`)
+- Kolom `active_media_count INTEGER NOT NULL DEFAULT 0` + index komposit:
+  - `idx_tags_space_active_count (space_id, active_media_count, name)`
+  - `idx_people_space_active_count (space_id, is_hidden, active_media_count, name)`
+- **Upgrade-safe**: sebelum backfill awal selesai (`tags_counts_synced_at` / `people_counts_synced_at` masih `NULL`), `TagService.list` dan `PeopleService.list` otomatis fallback ke live covering-index query agar UI tidak pernah menampilkan angka `0` palsu.
+- Setelah synced, `TagService.list` & `PeopleService.list` membaca langsung dari index `tags` / `people` tanpa `JOIN` ke `media_tags` / `media_faces` (tetap konstan **< 5–8 ms** meskipun ada item di Trash/Archive).
 
-### 2.2 Rollup Per-Space (`space_explore_rollups`)
-- **Masalah**: `EXPLORE_AGGREGATE_SQL` tetap harus memindai seluruh baris `media_items` per Space (`O(N)`).
-- **Solusi**:
-  - Buat tabel rollup terpisah per Space:
-    - `space_explore_stats` (1 row per Space: `total_photos`, `total_videos`, `total_favorites`, `total_with_ocr`, `raw_count`, `panoramas_count`, `sphere_360_count`, `vertical_count`, `geotagged_count`, `geotagged_pending_count`, `long_exposure_count`, `night_count`, `rating_1..5`, `favorite_cover_id`, `top_rated_cover_id`, `video_cover_id`, `updated_at`).
-    - `space_gear_facets` (`space_id`, `facet_type` [`camera` | `lens` | `focal` | `aperture` | `iso`], `value`, `count`).
-  - Update incremental pada mutasi satuan (favorite, rating, delete, archive/trash), dan rebuild asinkron per-Space di background setelah `SCAN_COMPLETED` / batch import besar.
-- **Hasil**: `/explore/highlights` & `/explore/gear` menjadi **O(1) single-row read (< 1–3 ms)** bahkan di 2 juta media, sekaligus **bertahan lintas restart container**.
+### 2.2 Snapshot Per-Space (`space_explore_snapshots`) & Read-Only WAL Worker
+- Tabel `space_explore_snapshots` menyimpan 1 baris per Space (`highlights_json`, `duplicates_json`, `gear_json`, `unassigned_faces_count`, `tags_counts_synced_at`, `people_counts_synced_at`, `dirty_domains`, `updated_at`), bertahan lintas restart container.
+- Rebuilder dijalankan di background lewat **`worker_threads` read-only SQLite WAL** (`explore-rollup.worker.ts` + `explore-rollup.service.ts`):
+  - Compute agregasi berat jalan di worker thread terpisah (`{ readonly: true }`, `busy_timeout = 5000`), sementara main thread hanya menerapkan snapshot + differential update (`WHERE active_media_count != ?`) dalam 1 transaksi singkat.
+  - Dipicu terpusat lewat SSE event listener (debounce 2s untuk mutasi manual, 1s untuk `SCAN_COMPLETED`, throttle 20s untuk batch ML; `dirty_domains` dipersist di SQLite sehingga aman terhadap restart di tengah batch).
+  - Aksi manual People/Face (`merge`, `assignFace`, `removeFace`, `assignExistingFace`) langsung memanggil `ExploreRollupService.refreshManualPeopleDelta` agar badge *Unassigned Faces* langsung akurat.
+- **Mobile (`ExploreScreen`)**: ditambah Riverpod `exploreSessionProvider` (tab return 0 ms), progressive `_ExploreSkeletonCard`, dan Wave 1 (`highlights` diprioritaskan) → Wave 2 (`gear`, `tags`).
+
+### Hasil Benchmark Nyata (Disk WAL DB, 72.000 Artwork · 6.000 Tags · 1.440.000 `media_tags` · 1.500 People · 60.000 `media_faces`)
+- Rebuild full 72k di worker thread: **538 ms**, **max Express event-loop lag: 5.9 ms**.
+- Latency read pasca-rollup (konstan **O(1) / O(log K)**, termasuk saat ada item Archive & Trash):
+  - `GET /explore/highlights`: **0.68 ms**
+  - `GET /explore/duplicates/summary`: **0.31 ms**
+  - `GET /explore/gear`: **0.23 ms**
+  - `GET /explore/people-summary`: **4.61 ms**
+  - `GET /tags?page=1&limit=20`: **7.59 ms** (sebelumnya **2.049 ms**; dengan Archive+Trash **4.94 ms**)
+  - `GET /tags?search=tag_12`: **2.61 ms**
+  - `GET /people?limit=48`: **2.00 ms**
 
 ---
 

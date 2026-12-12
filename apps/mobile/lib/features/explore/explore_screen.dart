@@ -16,6 +16,7 @@ import '../spaces/space_provider.dart';
 import 'duplicates_screen.dart';
 import 'explore_people_screen.dart';
 import 'explore_places_screen.dart';
+import 'explore_provider.dart';
 import 'explore_tags_screen.dart';
 import 'explore_topic_screen.dart';
 import 'moment_detail_screen.dart';
@@ -88,14 +89,39 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     });
     final spaceState = ref.read(spaceProvider);
     final initialSpaceId = spaceState.activeSpace?.id;
+    final cached = ref.read(exploreSessionProvider);
+    if (cached.spaceId == initialSpaceId && cached.hasAnyData) {
+      _applySessionSnapshot(cached);
+      _loading = false;
+    }
     if (initialSpaceId != null) {
       _lastSpaceId = initialSpaceId;
       _initialLoadDispatched = true;
-      Future.microtask(_load);
+      final hasCached = cached.spaceId == initialSpaceId && cached.hasAnyData;
+      Future.microtask(() => _load(silent: hasCached));
     } else if (!spaceState.loading) {
       _initialLoadDispatched = true;
       Future.microtask(_load);
     }
+  }
+
+  void _applySessionSnapshot(ExploreSessionState s) {
+    _highlights = s.highlights;
+    _moments = s.moments;
+    _duplicates = s.duplicates;
+    _people = s.people;
+    _places = s.places;
+    _totalPlacesCount = s.totalPlacesCount;
+    _gear = s.gear;
+    _topTags = s.topTags;
+    _totalTagsCount = s.totalTagsCount;
+  }
+
+  void _syncSession(
+    String? spaceId,
+    ExploreSessionState Function(ExploreSessionState current) updater,
+  ) {
+    ref.read(exploreSessionProvider.notifier).updateForSpace(spaceId, updater);
   }
 
   @override
@@ -108,29 +134,36 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   }
 
   Future<void> _loadPeopleOnly() async {
+    final spaceId = _lastSpaceId;
     try {
       final api = ref.read(apiClientProvider);
       await api.ensureFreshSession();
       final res = await api.getExplorePeopleSummary();
-      if (!mounted) return;
+      if (!mounted || spaceId != _lastSpaceId) return;
       setState(() {
         _people = res;
       });
+      _syncSession(spaceId, (s) => s.copyWith(people: res));
     } catch (_) {
       // silent background refresh
     }
   }
 
   Future<void> _loadTagsOnly() async {
+    final spaceId = _lastSpaceId;
     try {
       final api = ref.read(apiClientProvider);
       await api.ensureFreshSession();
       final res = await api.listTags(page: 1, limit: 20);
-      if (!mounted) return;
+      if (!mounted || spaceId != _lastSpaceId) return;
       setState(() {
         _topTags = res.items;
         _totalTagsCount = res.total;
       });
+      _syncSession(
+        spaceId,
+        (s) => s.copyWith(topTags: res.items, totalTagsCount: res.total),
+      );
     } catch (_) {
       // silent background refresh
     }
@@ -138,7 +171,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
 
   Future<void> _load({bool silent = false}) async {
     final seq = ++_loadSeq;
-    if (!silent || _highlights == null) {
+    final spaceId = _lastSpaceId;
+    if (!silent && _highlights == null) {
       setState(() {
         _loading = true;
         _error = null;
@@ -149,17 +183,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       await api.ensureFreshSession();
       if (!mounted || seq != _loadSeq) return;
 
-      // Fire every Explore section independently so fast sections render progressively
-      // without being blocked by slower domains (such as large tag collections or gear).
-      final momentsTask = api.listMoments().then(
-        (res) {
-          if (!mounted || seq != _loadSeq) return;
-          setState(() {
-            _moments = res.moments;
-          });
-        },
-        onError: (_) {},
-      );
+      // Wave 1 (above-the-fold): dispatch highlights FIRST so fast/critical
+      // sections render immediately without waiting behind below-the-fold gear/tags.
+      final highlightsTask = api.getExploreHighlights();
 
       final duplicatesTask = api.getExploreDuplicatesSummary().then(
         (res) {
@@ -167,6 +193,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           setState(() {
             _duplicates = res;
           });
+          _syncSession(spaceId, (s) => s.copyWith(duplicates: res));
         },
         onError: (_) {},
       );
@@ -177,6 +204,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           setState(() {
             _people = res;
           });
+          _syncSession(spaceId, (s) => s.copyWith(people: res));
         },
         onError: (_) {},
       );
@@ -188,16 +216,43 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             _places = res.items;
             _totalPlacesCount = res.total;
           });
+          _syncSession(
+            spaceId,
+            (s) => s.copyWith(places: res.items, totalPlacesCount: res.total),
+          );
         },
         onError: (_) {},
       );
 
+      final momentsTask = api.listMoments().then(
+        (res) {
+          if (!mounted || seq != _loadSeq) return;
+          setState(() {
+            _moments = res.moments;
+          });
+          _syncSession(spaceId, (s) => s.copyWith(moments: res.moments));
+        },
+        onError: (_) {},
+      );
+
+      final highlights = await highlightsTask;
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _highlights = highlights;
+        _loading = false;
+        _error = null;
+      });
+      _syncSession(spaceId, (s) => s.copyWith(highlights: highlights));
+
+      // Wave 2 (below-the-fold): dispatch gear & tags after highlights resolves
+      // so they never stall above-the-fold rendering on cold servers or mobile links.
       final gearTask = api.getExploreGear().then(
         (res) {
           if (!mounted || seq != _loadSeq) return;
           setState(() {
             _gear = res;
           });
+          _syncSession(spaceId, (s) => s.copyWith(gear: res));
         },
         onError: (_) {},
       );
@@ -209,32 +264,28 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             _topTags = res.items;
             _totalTagsCount = res.total;
           });
+          _syncSession(
+            spaceId,
+            (s) => s.copyWith(topTags: res.items, totalTagsCount: res.total),
+          );
         },
         onError: (_) {},
       );
 
-      final highlights = await api.getExploreHighlights();
-      if (!mounted || seq != _loadSeq) return;
-      setState(() {
-        _highlights = highlights;
-        _loading = false;
-        _error = null;
-      });
-
       if (silent) {
         await Future.wait([
-          momentsTask,
           duplicatesTask,
           peopleTask,
           placesTask,
+          momentsTask,
           gearTask,
           tagsTask,
         ]);
       } else {
-        unawaited(momentsTask);
         unawaited(duplicatesTask);
         unawaited(peopleTask);
         unawaited(placesTask);
+        unawaited(momentsTask);
         unawaited(gearTask);
         unawaited(tagsTask);
       }
@@ -254,12 +305,15 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   }
 
   Future<void> _dismissMoment(MomentCoverSummary moment) async {
+    final spaceId = _lastSpaceId;
     try {
       await ref.read(apiClientProvider).dismissMoment(moment.id);
       if (!mounted) return;
+      final nextMoments = _moments.where((m) => m.id != moment.id).toList();
       setState(() {
-        _moments = _moments.where((m) => m.id != moment.id).toList();
+        _moments = nextMoments;
       });
+      _syncSession(spaceId, (s) => s.copyWith(moments: nextMoments));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -319,27 +373,33 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     if (activeSpaceId != null && activeSpaceId != _lastSpaceId) {
       _lastSpaceId = activeSpaceId;
       _initialLoadDispatched = true;
-      _highlights = null;
-      _moments = const [];
-      _duplicates = null;
-      _people = null;
-      _places = const [];
-      _totalPlacesCount = null;
-      _gear = const GearStatsSummary();
-      _topTags = const [];
-      _totalTagsCount = null;
-      _error = null;
-      _loading = true;
-      Future.microtask(_load);
+      final cached = ref.read(exploreSessionProvider);
+      if (cached.spaceId == activeSpaceId && cached.hasAnyData) {
+        _applySessionSnapshot(cached);
+        _error = null;
+        _loading = false;
+        Future.microtask(() => _load(silent: true));
+      } else {
+        _highlights = null;
+        _moments = const [];
+        _duplicates = null;
+        _people = null;
+        _places = const [];
+        _totalPlacesCount = null;
+        _gear = const GearStatsSummary();
+        _topTags = const [];
+        _totalTagsCount = null;
+        _error = null;
+        _loading = true;
+        Future.microtask(_load);
+      }
     } else if (!_initialLoadDispatched && !spaceState.loading) {
       _initialLoadDispatched = true;
       Future.microtask(_load);
     }
 
-    if (_loading && _highlights == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if ((_error != null && _highlights == null) || _highlights == null) {
+    final highlights = _highlights;
+    if (_error != null && highlights == null && !_loading) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -355,12 +415,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       );
     }
 
-    final highlights = _highlights!;
     final duplicates = _duplicates;
     final topPeople = _people?.topPeople ?? const <PersonSummaryRecord>[];
     final totalPeopleCount = _people?.totalPeopleCount ?? topPeople.length;
     final unassignedFacesCount = _people?.unassignedFacesCount ?? 0;
-    final visibleTopics = highlights.topics
+    final visibleTopics = (highlights?.topics ?? const <SmartTopicSummary>[])
         .where((t) => t.id != MediaTopic.videos && t.count > 0)
         .toList();
 
@@ -369,97 +428,108 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
-          // Zone 1: Quick Access Highlights (matching Web Favorites / 5-Star / Videos cards)
-          _HighlightCoverCard(
-            title: 'Favorites',
-            subtitle: '${highlights.totalFavorites} starred memories',
-            icon: Icons.favorite,
-            accentColor: p.danger,
-            coverUrl: highlights.favoriteCoverId != null
-                ? api.buildThumbnailUrl(
-                    highlights.favoriteCoverId!,
-                    size: 'medium',
-                  )
-                : null,
-            coverCacheKey: highlights.favoriteCoverId != null
-                ? api.buildThumbnailCacheKey(
-                    highlights.favoriteCoverId!,
-                    size: 'medium',
-                  )
-                : null,
-            httpHeaders: api.authHeaders,
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MediaCollectionScreen(
-                    title: 'Favorites',
-                    favoriteOnly: true,
-                    emptyTitle: 'No favorites yet',
-                    emptyIcon: Icons.favorite_outline,
+          // Zone 1: Quick Access Highlights (progressive skeleton while highlights loads)
+          if (highlights == null) ...[
+            const _ExploreSkeletonCard(height: 76),
+            const SizedBox(height: 10),
+            const _ExploreSkeletonCard(height: 76),
+            const SizedBox(height: 10),
+            const _ExploreSkeletonCard(height: 76),
+          ] else ...[
+            _HighlightCoverCard(
+              title: 'Favorites',
+              subtitle: '${highlights.totalFavorites} starred memories',
+              icon: Icons.favorite,
+              accentColor: p.danger,
+              coverUrl: highlights.favoriteCoverId != null
+                  ? api.buildThumbnailUrl(
+                      highlights.favoriteCoverId!,
+                      size: 'medium',
+                    )
+                  : null,
+              coverCacheKey: highlights.favoriteCoverId != null
+                  ? api.buildThumbnailCacheKey(
+                      highlights.favoriteCoverId!,
+                      size: 'medium',
+                    )
+                  : null,
+              httpHeaders: api.authHeaders,
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const MediaCollectionScreen(
+                      title: 'Favorites',
+                      favoriteOnly: true,
+                      emptyTitle: 'No favorites yet',
+                      emptyIcon: Icons.favorite_outline,
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          _HighlightCoverCard(
-            title: 'Top Rated (5 Stars)',
-            subtitle: '${highlights.fiveStarCount} master shots',
-            icon: Icons.star,
-            accentColor: p.warning,
-            coverUrl: highlights.topRatedCoverId != null
-                ? api.buildThumbnailUrl(
-                    highlights.topRatedCoverId!,
-                    size: 'medium',
-                  )
-                : null,
-            coverCacheKey: highlights.topRatedCoverId != null
-                ? api.buildThumbnailCacheKey(
-                    highlights.topRatedCoverId!,
-                    size: 'medium',
-                  )
-                : null,
-            httpHeaders: api.authHeaders,
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MediaCollectionScreen(
-                    title: 'Top Rated (5 Stars)',
-                    minRating: 5,
-                    emptyTitle: 'No 5-star photos yet',
-                    emptyIcon: Icons.star_outline,
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            _HighlightCoverCard(
+              title: 'Top Rated (5 Stars)',
+              subtitle: '${highlights.fiveStarCount} master shots',
+              icon: Icons.star,
+              accentColor: p.warning,
+              coverUrl: highlights.topRatedCoverId != null
+                  ? api.buildThumbnailUrl(
+                      highlights.topRatedCoverId!,
+                      size: 'medium',
+                    )
+                  : null,
+              coverCacheKey: highlights.topRatedCoverId != null
+                  ? api.buildThumbnailCacheKey(
+                      highlights.topRatedCoverId!,
+                      size: 'medium',
+                    )
+                  : null,
+              httpHeaders: api.authHeaders,
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const MediaCollectionScreen(
+                      title: 'Top Rated (5 Stars)',
+                      minRating: 5,
+                      emptyTitle: 'No 5-star photos yet',
+                      emptyIcon: Icons.star_outline,
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          _HighlightCoverCard(
-            title: 'Motion & Videos',
-            subtitle: '${highlights.totalVideos} video recordings',
-            icon: Icons.play_arrow_rounded,
-            accentColor: p.accent,
-            coverUrl: highlights.videoCoverId != null
-                ? api.buildThumbnailUrl(highlights.videoCoverId!, size: 'medium')
-                : null,
-            coverCacheKey: highlights.videoCoverId != null
-                ? api.buildThumbnailCacheKey(
-                    highlights.videoCoverId!,
-                    size: 'medium',
-                  )
-                : null,
-            httpHeaders: api.authHeaders,
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ExploreTopicScreen(
-                    title: 'Motion & Videos',
-                    topic: MediaTopic.videos,
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            _HighlightCoverCard(
+              title: 'Motion & Videos',
+              subtitle: '${highlights.totalVideos} video recordings',
+              icon: Icons.play_arrow_rounded,
+              accentColor: p.accent,
+              coverUrl: highlights.videoCoverId != null
+                  ? api.buildThumbnailUrl(
+                      highlights.videoCoverId!,
+                      size: 'medium',
+                    )
+                  : null,
+              coverCacheKey: highlights.videoCoverId != null
+                  ? api.buildThumbnailCacheKey(
+                      highlights.videoCoverId!,
+                      size: 'medium',
+                    )
+                  : null,
+              httpHeaders: api.authHeaders,
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ExploreTopicScreen(
+                      title: 'Motion & Videos',
+                      topic: MediaTopic.videos,
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
+                );
+              },
+            ),
+          ],
 
           // Zone 2: Moments Carousel
           if (_moments.isNotEmpty) ...[
@@ -1251,7 +1321,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           ],
 
           // Zone 8: Rating Explorer
-          if (highlights.ratingDistribution.isNotEmpty) ...[
+          if (highlights != null && highlights.ratingDistribution.isNotEmpty) ...[
             const SizedBox(height: 24),
             const _SectionHeader(
               icon: Icons.star_outline,
@@ -1643,6 +1713,25 @@ class _WebTagPill extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ExploreSkeletonCard extends StatelessWidget {
+  const _ExploreSkeletonCard({required this.height});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      height: height,
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.borderSubtle),
       ),
     );
   }

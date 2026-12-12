@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "../../../common/db/index.js";
 import { buildPaginationMeta } from "../../../common/utils/index.js";
 import { people, mediaFaces } from "../schema/people.schema.js";
 import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.schema.js";
 import { SearchIndexService } from "../../photos/service/search-index.service.js";
+import { ExploreRollupService } from "../../explore/service/explore-rollup.service.js";
 import { sseManager } from "../../../common/sse/sse-manager.js";
 import {
   PersonRecord,
@@ -44,6 +45,60 @@ export class PeopleService {
         sql`LOWER(COALESCE(${people.name}, 'unnamed')) LIKE ${searchPattern}`
       );
     }
+
+    // O(log K) materialized count path: zero joins to media_faces / media_items
+    if (ExploreRollupService.isPeopleCountSynced(spaceId)) {
+      const matConditions = [...conditions];
+      if (nonEmpty) matConditions.push(gt(people.activeMediaCount, 0));
+
+      const rows = db
+        .select({
+          id: people.id,
+          name: people.name,
+          thumbnailMediaId: people.thumbnailMediaId,
+          representativeFaceId: people.representativeFaceId,
+          isHidden: people.isHidden,
+          count: people.activeMediaCount,
+          totalCount: sql<number>`count(*) OVER()`,
+          createdAt: people.createdAt,
+          updatedAt: people.updatedAt,
+        })
+        .from(people)
+        .where(and(...matConditions))
+        .orderBy(desc(people.activeMediaCount), asc(sql`COALESCE(${people.name}, 'zzzz')`))
+        .limit(limit)
+        .offset(offset)
+        .all();
+
+      let total = 0;
+      if (rows.length > 0) {
+        total = rows[0]!.totalCount;
+      } else if (page > 1) {
+        total =
+          db
+            .select({ count: sql<number>`count(*)` })
+            .from(people)
+            .where(and(...matConditions))
+            .get()?.count ?? 0;
+      }
+
+      return {
+        items: rows.map((p) => ({
+          id: p.id,
+          name: p.name,
+          thumbnailMediaId: p.thumbnailMediaId,
+          representativeFaceId: p.representativeFaceId,
+          isHidden: Boolean(p.isHidden),
+          mediaCount: p.count,
+          createdAt: p.createdAt.toISOString(),
+          updatedAt: p.updatedAt.toISOString(),
+        })),
+        pagination: buildPaginationMeta(page, limit, total),
+      };
+    }
+
+    // First-boot / pre-backfill live fallback so users never see fake zero counts
+    ExploreRollupService.scheduleRebuild(spaceId, ["people"], { delayMs: 500 });
 
     const baseQuery = db
       .select({
@@ -235,6 +290,7 @@ export class PeopleService {
       uniqueSources.map((srcId) => FaceClusteringService.invalidateAvatar(srcId))
     );
     await FaceClusteringService.recomputePersonCentroid(spaceId, targetPersonId);
+    ExploreRollupService.refreshManualPeopleDelta(spaceId, [targetPersonId]);
 
     sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
     return this.getById(targetPersonId, spaceId);
@@ -287,6 +343,7 @@ export class PeopleService {
       personName = p?.name || null;
     }
     SearchIndexService.syncMediaIds([mediaId]);
+    ExploreRollupService.refreshManualPeopleDelta(spaceId, personId ? [personId] : []);
     sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
 
     return {
@@ -304,7 +361,7 @@ export class PeopleService {
 
   public static async removeFace(spaceId: string, faceId: string): Promise<void> {
     const existing = db
-      .select({ id: mediaFaces.id, mediaId: mediaFaces.mediaId })
+      .select({ id: mediaFaces.id, mediaId: mediaFaces.mediaId, personId: mediaFaces.personId })
       .from(mediaFaces)
       .innerJoin(mediaItems, eq(mediaFaces.mediaId, mediaItems.id))
       .where(and(eq(mediaFaces.id, faceId), eq(mediaItems.spaceId, spaceId)))
@@ -313,6 +370,10 @@ export class PeopleService {
 
     db.delete(mediaFaces).where(eq(mediaFaces.id, faceId)).run();
     SearchIndexService.syncMediaIds([existing.mediaId]);
+    ExploreRollupService.refreshManualPeopleDelta(
+      spaceId,
+      existing.personId ? [existing.personId] : []
+    );
     sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
   }
 
@@ -398,6 +459,7 @@ export class PeopleService {
       .select({
         id: mediaFaces.id,
         mediaId: mediaFaces.mediaId,
+        previousPersonId: mediaFaces.personId,
         boundingBox: mediaFaces.boundingBox,
         confidence: mediaFaces.confidence,
         detectionSource: mediaFaces.detectionSource,
@@ -452,6 +514,10 @@ export class PeopleService {
     SearchIndexService.syncMediaIds([existing.mediaId]);
     const { FaceClusteringService } = await import("../../ml/service/face-clustering.service.js");
     await FaceClusteringService.recomputePersonCentroid(spaceId, personId);
+    ExploreRollupService.refreshManualPeopleDelta(spaceId, [
+      personId,
+      ...(existing.previousPersonId ? [existing.previousPersonId] : []),
+    ]);
     sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
 
     let parsedBox: BoundingBox | null = null;

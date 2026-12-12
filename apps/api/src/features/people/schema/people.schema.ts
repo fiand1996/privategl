@@ -20,6 +20,7 @@ export const people = sqliteTable(
     representativeFaceId: text("representative_face_id"),
     representativeEmbedding: blob("representative_embedding"),
     isHidden: integer("is_hidden", { mode: "boolean" }).notNull().default(false),
+    activeMediaCount: integer("active_media_count").notNull().default(0),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
@@ -30,6 +31,12 @@ export const people = sqliteTable(
   (table) => [
     index("idx_people_space").on(table.spaceId),
     index("idx_people_space_hidden").on(table.spaceId, table.isHidden, table.id, table.name),
+    index("idx_people_space_active_count").on(
+      table.spaceId,
+      table.isHidden,
+      table.activeMediaCount,
+      table.name
+    ),
   ]
 );
 
