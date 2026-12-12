@@ -1,6 +1,9 @@
 import type { RouteDoc } from "../../common/openapi/helpers.js";
 import { ExploreSummaryResponseSchema } from "../../common/openapi/response-schemas.js";
-import { ExploreListQuerySchema } from "./dto/explore.dto.js";
+import {
+  DismissDuplicateGroupSchema,
+  ExploreListQuerySchema,
+} from "./dto/explore.dto.js";
 
 export const exploreOpenApiRoutes: RouteDoc[] = [
   {
@@ -32,6 +35,14 @@ export const exploreOpenApiRoutes: RouteDoc[] = [
   },
   {
     method: "get",
+    path: "/explore/pixel-duplicates",
+    tag: "Explore",
+    summary: "List pixel-identical photos across different resolutions, formats, or metadata (pHash + local patch diff)",
+    spaceScoped: true,
+    role: "viewer",
+  },
+  {
+    method: "get",
     path: "/explore/near-duplicates",
     tag: "Explore",
     summary: "List visual near-duplicates (ML) and rapid camera burst groups",
@@ -46,6 +57,23 @@ export const exploreOpenApiRoutes: RouteDoc[] = [
     summary: "Compute missing SHA-256 hashes for existing media items",
     spaceScoped: true,
     role: "editor",
+  },
+  {
+    method: "post",
+    path: "/explore/duplicates/backfill-perceptual-hashes",
+    tag: "Explore",
+    summary: "Compute missing 64-bit DCT perceptual hashes for photos",
+    spaceScoped: true,
+    role: "editor",
+  },
+  {
+    method: "post",
+    path: "/explore/duplicates/dismiss",
+    tag: "Explore",
+    summary: "Dismiss a duplicate group so its pairs are excluded from Same Image and Near-Duplicate lists",
+    spaceScoped: true,
+    role: "editor",
+    bodySchema: DismissDuplicateGroupSchema,
   },
   {
     method: "post",

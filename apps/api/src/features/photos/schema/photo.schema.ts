@@ -44,6 +44,7 @@ export const mediaItems = sqliteTable(
     fileCreatedAt: integer("file_created_at", { mode: "timestamp_ms" }).notNull(),
     fileModifiedAt: integer("file_modified_at", { mode: "timestamp_ms" }).notNull(),
     hash: text("hash"),
+    perceptualHash: text("perceptual_hash"),
     isFavorite: integer("is_favorite", { mode: "boolean" }).notNull().default(false),
     rating: integer("rating").notNull().default(0),
     title: text("title"),
@@ -89,6 +90,12 @@ export const mediaItems = sqliteTable(
       table.trashedAt,
       table.hash,
       table.sizeBytes
+    ),
+    index("idx_media_space_phash").on(
+      table.spaceId,
+      table.mediaType,
+      table.trashedAt,
+      table.perceptualHash
     ),
     index("idx_media_space_geo").on(table.spaceId, table.latitude, table.longitude),
     index("idx_media_space_location").on(

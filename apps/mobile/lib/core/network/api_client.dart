@@ -1263,6 +1263,11 @@ class PrivateGlApiClient {
     return DuplicatesResponse.fromJson(data);
   }
 
+  Future<PixelDuplicatesResponse> getPixelDuplicates() async {
+    final data = await _get<Map<String, dynamic>>('/explore/pixel-duplicates');
+    return PixelDuplicatesResponse.fromJson(data);
+  }
+
   Future<NearDuplicatesResponse> getNearDuplicates() async {
     final data = await _get<Map<String, dynamic>>('/explore/near-duplicates');
     return NearDuplicatesResponse.fromJson(data);
@@ -1272,6 +1277,23 @@ class PrivateGlApiClient {
     final data =
         await _post<Map<String, dynamic>>('/explore/duplicates/backfill-hashes');
     return BackfillHashesResult.fromJson(data);
+  }
+
+  Future<BackfillPerceptualHashesResult> backfillPerceptualHashes() async {
+    final data = await _post<Map<String, dynamic>>(
+      '/explore/duplicates/backfill-perceptual-hashes',
+    );
+    return BackfillPerceptualHashesResult.fromJson(data);
+  }
+
+  Future<DismissDuplicateGroupResponse> dismissDuplicateGroup(
+    List<String> mediaIds,
+  ) async {
+    final data = await _post<Map<String, dynamic>>(
+      '/explore/duplicates/dismiss',
+      data: {'mediaIds': mediaIds},
+    );
+    return DismissDuplicateGroupResponse.fromJson(data);
   }
 
   static const _mediaSaveChannel =

@@ -21,6 +21,7 @@ import { mediaItems } from "../schema/photo.schema.js";
 import { libraries } from "../../libraries/schema/library.schema.js";
 import { PhotoService } from "./photo.service.js";
 import { ThumbnailService } from "./thumbnail.service.js";
+import { computePerceptualHash } from "../../explore/helper/perceptual-hash.helper.js";
 import { SearchIndexService } from "./search-index.service.js";
 import { MlClientService, MlOfflineError } from "../../ml/service/ml-client.service.js";
 import { ImageEditProviderService } from "./prompt-edit-providers.js";
@@ -337,6 +338,10 @@ export class PhotoEditService {
           false
         );
 
+        const nextPerceptualHash = hasThumb
+          ? await computePerceptualHash(ThumbnailService.getThumbnailPath(row.id, "medium"))
+          : await computePerceptualHash(row.absolutePath);
+
         const nextIsSphere360 =
           row.isSphere360 &&
           aspectRatio !== null &&
@@ -351,6 +356,7 @@ export class PhotoEditService {
             sizeBytes: fileStat.size,
             fileModifiedAt: fileStat.mtime,
             hash: newHash,
+            perceptualHash: nextPerceptualHash,
             orientation: 1,
             isSphere360: nextIsSphere360,
             hasThumbnail: hasThumb,

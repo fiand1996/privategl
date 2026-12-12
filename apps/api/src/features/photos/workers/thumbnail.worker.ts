@@ -9,6 +9,7 @@ import {
 } from "../../../common/queue/index.js";
 import { ThumbnailService, ThumbnailSize } from "../service/thumbnail.service.js";
 import { VideoThumbnailService } from "../service/video-thumbnail.service.js";
+import { computePerceptualHash } from "../../explore/helper/perceptual-hash.helper.js";
 import { createScopedLogger } from "../../../common/logger/index.js";
 import { CONFIG } from "../../../common/config/index.js";
 
@@ -99,8 +100,21 @@ export function startThumbnailWorker(initialConcurrency = 2): Worker<ThumbnailJo
           return;
         }
 
+        let perceptualHash: string | null = null;
+        if (!isVideo) {
+          try {
+            const thumbPath = ThumbnailService.getThumbnailPath(mediaId, "medium");
+            perceptualHash = await computePerceptualHash(thumbPath);
+          } catch {
+            // Non-fatal: can be computed later via backfill
+          }
+        }
+
         db.update(mediaItems)
-          .set({ hasThumbnail: true })
+          .set({
+            hasThumbnail: true,
+            ...(perceptualHash ? { perceptualHash } : {}),
+          })
           .where(eq(mediaItems.id, mediaId))
           .run();
 

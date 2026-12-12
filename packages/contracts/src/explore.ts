@@ -106,6 +106,39 @@ export interface BackfillHashesResult {
   errorsCount: number;
 }
 
+export interface PixelDuplicateGroupRecord {
+  id: string;
+  perceptualHash: string;
+  similarity: number;
+  hammingDistance: number;
+  reclaimableBytes: number;
+  count: number;
+  items: MediaItemRecord[];
+}
+
+export interface PixelDuplicatesResponse {
+  groups: PixelDuplicateGroupRecord[];
+  totalGroups: number;
+  totalExtraItems: number;
+  totalReclaimableBytes: number;
+  unhashedCount: number;
+}
+
+export interface BackfillPerceptualHashesResult {
+  scannedCount: number;
+  updatedCount: number;
+  flatSkippedCount: number;
+  errorsCount: number;
+}
+
+export interface DismissDuplicateGroupRequest {
+  mediaIds: string[];
+}
+
+export interface DismissDuplicateGroupResponse {
+  dismissedPairsCount: number;
+}
+
 // ==========================================
 // Moments Discovery DTOs
 // ==========================================

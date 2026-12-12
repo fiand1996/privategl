@@ -128,6 +128,10 @@ class _FakeApiClient extends PrivateGlApiClient {
   int? lastMetadataRating;
   List<String>? lastMetadataPeopleToAdd;
   int bulkUpdateCalls = 0;
+  int backfillPerceptualHashesCalls = 0;
+  List<String>? lastDismissedDuplicateIds;
+  bool _pixelGroupDismissed = false;
+  int _pixelUnhashedCount = 3;
   List<String>? lastBulkIds;
   bool? lastBulkFavorite;
   int? lastBulkRating;
@@ -611,6 +615,77 @@ class _FakeApiClient extends PrivateGlApiClient {
         totalDuplicateFiles: 1,
         totalReclaimableBytes: 2048,
       );
+
+  @override
+  Future<PixelDuplicatesResponse> getPixelDuplicates() async =>
+      PixelDuplicatesResponse(
+        groups: _pixelGroupDismissed
+            ? const []
+            : [
+                PixelDuplicateGroupRecord(
+                  id: 'px_group_1',
+                  perceptualHash: '0123456789abcdef',
+                  similarity: 0.984,
+                  hammingDistance: 1,
+                  reclaimableBytes: 524288,
+                  count: 2,
+                  items: [
+                    MediaItemRecord.fromJson({
+                      'id': 'px_1',
+                      'libraryId': 'lib_1',
+                      'filename': 'hero_4k.png',
+                      'mediaType': 'photo',
+                      'mimeType': 'image/png',
+                      'width': 4000,
+                      'height': 3000,
+                      'sizeBytes': 4194304,
+                      'fileCreatedAt': '2026-12-01T10:00:00.000Z',
+                      'hasThumbnail': true,
+                      'updatedAt': '2026-12-01T10:00:00.000Z',
+                    }),
+                    MediaItemRecord.fromJson({
+                      'id': 'px_2',
+                      'libraryId': 'lib_1',
+                      'filename': 'hero_web.jpg',
+                      'mediaType': 'photo',
+                      'mimeType': 'image/jpeg',
+                      'width': 1024,
+                      'height': 768,
+                      'sizeBytes': 524288,
+                      'fileCreatedAt': '2026-12-01T10:05:00.000Z',
+                      'hasThumbnail': true,
+                      'updatedAt': '2026-12-01T10:05:00.000Z',
+                    }),
+                  ],
+                ),
+              ],
+        totalGroups: _pixelGroupDismissed ? 0 : 1,
+        totalExtraItems: _pixelGroupDismissed ? 0 : 1,
+        totalReclaimableBytes: _pixelGroupDismissed ? 0 : 524288,
+        unhashedCount: _pixelUnhashedCount,
+      );
+
+  @override
+  Future<BackfillPerceptualHashesResult> backfillPerceptualHashes() async {
+    backfillPerceptualHashesCalls++;
+    final scanned = _pixelUnhashedCount;
+    _pixelUnhashedCount = 0;
+    return BackfillPerceptualHashesResult(
+      scannedCount: scanned,
+      updatedCount: scanned,
+      flatSkippedCount: 0,
+      errorsCount: 0,
+    );
+  }
+
+  @override
+  Future<DismissDuplicateGroupResponse> dismissDuplicateGroup(
+    List<String> mediaIds,
+  ) async {
+    lastDismissedDuplicateIds = List<String>.from(mediaIds);
+    _pixelGroupDismissed = true;
+    return const DismissDuplicateGroupResponse(dismissedPairsCount: 1);
+  }
 
   @override
   Future<NearDuplicatesResponse> getNearDuplicates() async =>
@@ -1837,6 +1912,45 @@ void main() {
     });
     expect(face.id, 'f1');
     expect(face.filename, 'trip.jpg');
+
+    final pixelDups = PixelDuplicatesResponse.fromJson({
+      'totalGroups': 1,
+      'totalExtraItems': 1,
+      'totalReclaimableBytes': 524288,
+      'unhashedCount': 4,
+      'groups': [
+        {
+          'id': 'pg_1',
+          'perceptualHash': 'a1b2c3d4e5f60708',
+          'similarity': 0.984,
+          'hammingDistance': 1,
+          'reclaimableBytes': 524288,
+          'count': 2,
+          'items': const [],
+        },
+      ],
+    });
+    expect(pixelDups.totalGroups, 1);
+    expect(pixelDups.totalExtraItems, 1);
+    expect(pixelDups.unhashedCount, 4);
+    expect(pixelDups.groups.first.id, 'pg_1');
+    expect(pixelDups.groups.first.similarity, closeTo(0.984, 0.0001));
+    expect(pixelDups.groups.first.hammingDistance, 1);
+
+    final phashBackfill = BackfillPerceptualHashesResult.fromJson({
+      'scannedCount': 12,
+      'updatedCount': 10,
+      'flatSkippedCount': 2,
+      'errorsCount': 0,
+    });
+    expect(phashBackfill.scannedCount, 12);
+    expect(phashBackfill.updatedCount, 10);
+    expect(phashBackfill.flatSkippedCount, 2);
+
+    final dismissRes = DismissDuplicateGroupResponse.fromJson({
+      'dismissedPairsCount': 3,
+    });
+    expect(dismissRes.dismissedPairsCount, 3);
   });
 
   testWidgets(
@@ -1866,6 +1980,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Exact'), findsOneWidget);
+    expect(find.text('Same Image'), findsOneWidget);
+    expect(find.text('Near & Burst'), findsOneWidget);
     expect(find.text('Keep'), findsOneWidget);
     expect(find.text('Select Extras'), findsOneWidget);
 
@@ -1875,6 +1992,65 @@ void main() {
     expect(find.text('1 selected'), findsOneWidget);
     expect(find.text('Trash'), findsOneWidget);
     expect(find.text('Delete'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DuplicatesScreen Same Image tab supports Scan Photos and Not a Duplicate dismiss',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final storage = _MemoryTokenStorage();
+    final api = _FakeApiClient(storage: storage);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(storage),
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith(_AuthenticatedAuthNotifier.new),
+          uploadQueueProvider.overrideWith(_IdleUploadQueueNotifier.new),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: const DuplicatesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Same Image'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Scan Photos'), findsOneWidget);
+    await tester.ensureVisible(find.text('Scan Photos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scan Photos'));
+    await tester.pumpAndSettle();
+    expect(api.backfillPerceptualHashesCalls, 1);
+    expect(find.text('Scan Photos'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Not a Duplicate'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('98.4%'), findsOneWidget);
+    expect(find.text('Pixel match · 2 copies'), findsOneWidget);
+    expect(find.text('Not a Duplicate'), findsOneWidget);
+
+    await tester.tap(find.text('Not a Duplicate'));
+    await tester.pumpAndSettle();
+    expect(api.lastDismissedDuplicateIds, ['px_1', 'px_2']);
+    expect(find.text('No pixel-identical duplicates found'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

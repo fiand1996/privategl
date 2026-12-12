@@ -1,7 +1,10 @@
 import type { Request, Response, NextFunction } from "express";
 import { SpaceScopedRequest } from "../../../common/middleware/space.middleware.js";
 import { ExploreService } from "../service/explore.service.js";
-import { ExploreListQuerySchema } from "../dto/explore.dto.js";
+import {
+  DismissDuplicateGroupSchema,
+  ExploreListQuerySchema,
+} from "../dto/explore.dto.js";
 
 export class ExploreController {
   public static async getSummary(
@@ -55,6 +58,49 @@ export class ExploreController {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
       const data = await ExploreService.getNearDuplicates(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async getPixelDuplicates(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.getPixelDuplicates(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async backfillPerceptualHashes(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.backfillMissingPerceptualHashes(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async dismissDuplicateGroup(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const input = DismissDuplicateGroupSchema.parse(req.body);
+      const data = await ExploreService.dismissDuplicateGroup(spaceId, input.mediaIds);
       res.json({ success: true, data });
     } catch (err) {
       next(err);

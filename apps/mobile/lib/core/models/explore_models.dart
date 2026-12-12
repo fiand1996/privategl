@@ -475,6 +475,109 @@ class BackfillHashesResult {
   }
 }
 
+class PixelDuplicateGroupRecord {
+  const PixelDuplicateGroupRecord({
+    required this.id,
+    required this.perceptualHash,
+    required this.similarity,
+    required this.hammingDistance,
+    required this.reclaimableBytes,
+    required this.count,
+    required this.items,
+  });
+
+  final String id;
+  final String perceptualHash;
+  final double similarity;
+  final int hammingDistance;
+  final int reclaimableBytes;
+  final int count;
+  final List<MediaItemRecord> items;
+
+  factory PixelDuplicateGroupRecord.fromJson(Map<String, dynamic> json) {
+    return PixelDuplicateGroupRecord(
+      id: json['id'] as String? ?? '',
+      perceptualHash: json['perceptualHash'] as String? ?? '',
+      similarity: (json['similarity'] as num?)?.toDouble() ?? 1.0,
+      hammingDistance: (json['hammingDistance'] as num?)?.toInt() ?? 0,
+      reclaimableBytes: (json['reclaimableBytes'] as num?)?.toInt() ?? 0,
+      count: (json['count'] as num?)?.toInt() ?? 0,
+      items: (json['items'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(MediaItemRecord.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class PixelDuplicatesResponse {
+  const PixelDuplicatesResponse({
+    this.groups = const [],
+    this.totalGroups = 0,
+    this.totalExtraItems = 0,
+    this.totalReclaimableBytes = 0,
+    this.unhashedCount = 0,
+  });
+
+  final List<PixelDuplicateGroupRecord> groups;
+  final int totalGroups;
+  final int totalExtraItems;
+  final int totalReclaimableBytes;
+  final int unhashedCount;
+
+  factory PixelDuplicatesResponse.fromJson(Map<String, dynamic> json) {
+    return PixelDuplicatesResponse(
+      groups: (json['groups'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(PixelDuplicateGroupRecord.fromJson)
+          .toList(),
+      totalGroups: (json['totalGroups'] as num?)?.toInt() ?? 0,
+      totalExtraItems: (json['totalExtraItems'] as num?)?.toInt() ?? 0,
+      totalReclaimableBytes:
+          (json['totalReclaimableBytes'] as num?)?.toInt() ?? 0,
+      unhashedCount: (json['unhashedCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class BackfillPerceptualHashesResult {
+  const BackfillPerceptualHashesResult({
+    this.scannedCount = 0,
+    this.updatedCount = 0,
+    this.flatSkippedCount = 0,
+    this.errorsCount = 0,
+  });
+
+  final int scannedCount;
+  final int updatedCount;
+  final int flatSkippedCount;
+  final int errorsCount;
+
+  factory BackfillPerceptualHashesResult.fromJson(Map<String, dynamic> json) {
+    return BackfillPerceptualHashesResult(
+      scannedCount: (json['scannedCount'] as num?)?.toInt() ?? 0,
+      updatedCount: (json['updatedCount'] as num?)?.toInt() ?? 0,
+      flatSkippedCount: (json['flatSkippedCount'] as num?)?.toInt() ?? 0,
+      errorsCount: (json['errorsCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class DismissDuplicateGroupResponse {
+  const DismissDuplicateGroupResponse({
+    this.dismissedPairsCount = 0,
+  });
+
+  final int dismissedPairsCount;
+
+  factory DismissDuplicateGroupResponse.fromJson(Map<String, dynamic> json) {
+    return DismissDuplicateGroupResponse(
+      dismissedPairsCount:
+          (json['dismissedPairsCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class UnassignedFaceRecord {
   const UnassignedFaceRecord({
     required this.id,

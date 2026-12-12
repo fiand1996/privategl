@@ -29,6 +29,7 @@ import type {
   AuthTokenResult,
   AuthUser,
   BackfillHashesResult,
+  BackfillPerceptualHashesResult,
   BackfillPlacesResult,
   BrowseFilesystemResponse,
   BulkUpdateMediaInput,
@@ -51,6 +52,8 @@ import type {
   DeleteEntriesInput,
   DeleteEntriesResult,
   DeleteMediaResult,
+  DismissDuplicateGroupRequest,
+  DismissDuplicateGroupResponse,
   DuplicatesResponse,
   EditPhotoInput,
   EditPhotoResult,
@@ -87,6 +90,7 @@ import type {
   PaginatedResponse,
   PersonRecord,
   PhotoEditCapabilities,
+  PixelDuplicatesResponse,
   PlaceSummary,
   QueryAlbumsInput,
   QueryUsersInput,
@@ -859,10 +863,21 @@ export const api = {
         query as Record<string, unknown>,
       ),
     getDuplicates: () => api.get<DuplicatesResponse>("/explore/duplicates"),
+    getPixelDuplicates: () =>
+      api.get<PixelDuplicatesResponse>("/explore/pixel-duplicates"),
     getNearDuplicates: () =>
       api.get<NearDuplicatesResponse>("/explore/near-duplicates"),
     backfillHashes: () =>
       api.post<BackfillHashesResult>("/explore/duplicates/backfill-hashes"),
+    backfillPerceptualHashes: () =>
+      api.post<BackfillPerceptualHashesResult>(
+        "/explore/duplicates/backfill-perceptual-hashes",
+      ),
+    dismissDuplicateGroup: (input: DismissDuplicateGroupRequest) =>
+      api.post<DismissDuplicateGroupResponse>(
+        "/explore/duplicates/dismiss",
+        input,
+      ),
     backfillPlaces: () =>
       api.post<BackfillPlacesResult>("/explore/places/backfill"),
   },
