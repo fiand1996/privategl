@@ -790,6 +790,14 @@ export const ServerSettingsPanel: React.FC = () => {
                         label: "Illustration Tagging",
                         info: mlStatus.models.illustrationTagger,
                       },
+                      ...(mlStatus.models.photoTagger
+                        ? [
+                            {
+                              label: "Photo Auto-Tags",
+                              info: mlStatus.models.photoTagger,
+                            },
+                          ]
+                        : []),
                       {
                         label: "Remove Background",
                         info: mlStatus.models.removeBackground,

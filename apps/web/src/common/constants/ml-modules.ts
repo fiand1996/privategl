@@ -51,7 +51,7 @@ export const ML_MODULES: readonly MlModuleDescriptor[] = [
     configKey: "enableAutoTags",
     label: "Auto-Tags",
     description:
-      "Re-evaluate zero-shot concept tags (Sunset, Food, Receipt, etc.)",
+      "Re-run RAM++ photo tagging for objects, scenes, subjects & styles",
   },
 ] as const;
 

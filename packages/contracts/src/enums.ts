@@ -160,6 +160,18 @@ export const DETECTION_SOURCES = [
   DetectionSource.ML,
 ] as const;
 
+export enum MediaTagSource {
+  MANUAL = "manual",
+  AUTO = "auto",
+  ILLUSTRATION = "illustration",
+}
+
+export const MEDIA_TAG_SOURCES = [
+  MediaTagSource.MANUAL,
+  MediaTagSource.AUTO,
+  MediaTagSource.ILLUSTRATION,
+] as const;
+
 export enum MomentKind {
   ON_THIS_DAY = "on_this_day",
   TRIP = "trip",

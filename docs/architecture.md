@@ -68,7 +68,7 @@ PrivateGL separates the React SPA (`apps/web`), the Express 5 API & BullMQ worke
 ### 4. Optional ML Service & Face Clustering (`features/ml`, `apps/ml`)
 
 - **Cross-Host Transport**: `apps/api` sends binary image uploads (`multipart/form-data`) over HTTP so `apps/ml` can run on a separate GPU host or container without shared filesystem paths.
-- **Zero-Shot Auto-Tags & Characters**: `ZeroShotTaggerService` reuses stored `media_embeddings` float32 vectors + `/embed/text-batch` calibration (`0` extra GPU image pass), while `WD-Tagger` character predictions (`cat == 4`) link into `people` and `media_faces`.
+- **Photo Auto-Tags (RAM++), Tag Sources & Characters**: `enableAutoTags` runs the **RAM++ ONNX** multi-label photo tagger (`/photo/tag`, 4,585 tags + official per-tag thresholds) independently of SigLIP embeddings, while `WD-Tagger` character predictions (`cat == 4`) link into `people` and `media_faces`. `media_tags.source` (`manual` | `auto` | `illustration`) allows re-indexing to replace old ML tags cleanly without touching manual tags.
 - **Face Clustering**: `FaceClusteringService` normalizes L2 embeddings (`computeNormalizedCentroid`), clusters unassigned ML faces by cosine similarity, and updates `people.representative_embedding` on cluster, merge, and face assignment.
 - **Graceful Degradation**: If `apps/ml` is offline or disabled, `MlWorker` pauses `ml-processing-queue` without losing jobs, and the core gallery remains fully operational.
 

@@ -4,7 +4,7 @@ Lightweight, **PyTorch-free** ONNX Runtime (CPU) microservice designed to keep *
 
 ## How It Fits With `apps/ml`
 
-1. **Batch Indexing & Heavy AI** (SigLIP image embeddings, WD-Tagger, InsightFace, RapidOCR, Remove BG, Upscale): run `apps/ml` on your GPU host (`ML_SERVICE_URL`).
+1. **Batch Indexing & Heavy AI** (SigLIP image embeddings, RAM++ photo auto-tagging, WD-Tagger, InsightFace, RapidOCR, Remove BG, Upscale): run `apps/ml` on your GPU host (`ML_SERVICE_URL`).
 2. **24/7 Semantic Text Search**: run `apps/ml-lite` on your always-on CPU server (`ML_TEXT_FALLBACK_URL`).
 3. Whenever `ML_SERVICE_URL` is offline, PrivateGL automatically routes `/embed/text` to `ML_TEXT_FALLBACK_URL` after verifying model compatibility against the Space's indexed embeddings.
 
