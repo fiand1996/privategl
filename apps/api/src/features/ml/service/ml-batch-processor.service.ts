@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   DetectionSource,
+  MediaTagSource,
   MediaTimelineResponse,
   MediaTimelineView,
   MediaType,
@@ -27,7 +28,6 @@ import {
   type MlEnqueueItem,
   resolveReadableImageTargets,
 } from "../helper/ml-target.helper.js";
-import { mediaEmbeddings } from "../schema/ml.schema.js";
 import { FaceClusteringService } from "./face-clustering.service.js";
 import { MlClientService, MlOfflineError } from "./ml-client.service.js";
 import { VectorSearchService } from "./vector-search.service.js";
@@ -54,21 +54,12 @@ export class MlBatchProcessorService {
       return { processed: 0 };
     }
 
-    const spaceRow = db
-      .select({ mlEnableAutoTags: spaces.mlEnableAutoTags })
-      .from(spaces)
-      .where(eq(spaces.id, spaceId))
-      .get();
-    const autoTagsEnabled = Boolean(spaceRow?.mlEnableAutoTags);
-
     const resp = await MlClientService.embedImages(
       resolvedTargets.map((t) => t.imagePath)
     );
 
     let processed = 0;
     const failedTargets: { mediaId: string; error?: string | null }[] = [];
-    const tagAssignments: MediaTagAssignment[] = [];
-    const autoTaggedIds: string[] = [];
 
     for (let i = 0; i < resolvedTargets.length; i++) {
       const emb = resp.embeddings[i];
@@ -86,17 +77,6 @@ export class MlBatchProcessorService {
         vector: emb.vector,
       });
       processed++;
-
-      if (autoTagsEnabled) {
-        const predicted = await ZeroShotTaggerService.predictTagsFromVector(
-          emb.vector,
-          resp.model
-        );
-        autoTaggedIds.push(target.mediaId);
-        if (predicted.length > 0) {
-          tagAssignments.push({ mediaId: target.mediaId, tags: predicted });
-        }
-      }
     }
 
     if (failedTargets.length > 0) {
@@ -106,33 +86,10 @@ export class MlBatchProcessorService {
       );
     }
 
-    let autoTagsAssigned = 0;
-    if (autoTagsEnabled && autoTaggedIds.length > 0) {
-      const scannedAt = new Date();
-      db.transaction((tx) => {
-        autoTagsAssigned = ZeroShotTaggerService.applyTagsToMediaBatchInTx(
-          tx,
-          spaceId,
-          tagAssignments
-        );
-        for (let i = 0; i < autoTaggedIds.length; i += 200) {
-          tx.update(mediaItems)
-            .set({ mlAutoTaggedAt: scannedAt, updatedAt: scannedAt })
-            .where(inArray(mediaItems.id, autoTaggedIds.slice(i, i + 200)))
-            .run();
-        }
-      });
-      SearchIndexService.syncMediaIds(autoTaggedIds);
-      if (autoTagsAssigned > 0) {
-        sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId });
-      }
-    }
-
     if (processed > 0) {
       sseManager.broadcast(SseEventType.ML_UPDATED, {
         spaceId,
         processed,
-        autoTagsAssigned,
       });
     }
 
@@ -334,7 +291,8 @@ export class MlBatchProcessorService {
         tagsAssigned = ZeroShotTaggerService.applyTagsToMediaBatchInTx(
           tx,
           spaceId,
-          tagAssignments
+          tagAssignments,
+          { source: MediaTagSource.ILLUSTRATION, replaceMediaIds: scannedIds }
         );
         const charRes = ZeroShotTaggerService.syncIllustrationCharactersToPeopleInTx(
           tx,
@@ -379,97 +337,26 @@ export class MlBatchProcessorService {
       return { scanned: 0, tagsAssigned: 0 };
     }
 
-    const spaceRow = db
-      .select({ mlEnableSemantic: spaces.mlEnableSemantic })
-      .from(spaces)
-      .where(eq(spaces.id, spaceId))
-      .get();
-
-    const itemIds = items.map((i) => i.mediaId);
-    const cachedEmbeddings = new Map<
-      string,
-      { model: string; vector: Float32Array }
-    >();
-
-    for (let i = 0; i < itemIds.length; i += 200) {
-      const rows = db
-        .select({
-          mediaId: mediaEmbeddings.mediaId,
-          model: mediaEmbeddings.model,
-          dimensions: mediaEmbeddings.dimensions,
-          vectorBlob: mediaEmbeddings.vectorBlob,
-        })
-        .from(mediaEmbeddings)
-        .where(
-          and(
-            eq(mediaEmbeddings.spaceId, spaceId),
-            inArray(mediaEmbeddings.mediaId, itemIds.slice(i, i + 200))
-          )
-        )
-        .all();
-
-      for (const r of rows) {
-        if (r.dimensions > 0 && r.vectorBlob.byteLength === r.dimensions * 4) {
-          const buf = r.vectorBlob;
-          const vec = new Float32Array(
-            buf.buffer,
-            buf.byteOffset,
-            r.dimensions
-          );
-          cachedEmbeddings.set(r.mediaId, { model: r.model, vector: vec });
-        }
-      }
+    const resolvedTargets = await resolveReadableImageTargets(items);
+    if (resolvedTargets.length === 0) {
+      return { scanned: 0, tagsAssigned: 0 };
     }
 
-    const tagAssignments: MediaTagAssignment[] = [];
+    const resp = await MlClientService.tagPhoto(
+      resolvedTargets.map((t) => t.imagePath)
+    );
+
     const scannedIds: string[] = [];
-    const missingItems: MlEnqueueItem[] = [];
+    const tagAssignments: MediaTagAssignment[] = [];
 
-    for (const item of items) {
-      const cached = cachedEmbeddings.get(item.mediaId);
-      if (!cached) {
-        missingItems.push(item);
-        continue;
-      }
-      const predicted = await ZeroShotTaggerService.predictTagsFromVector(
-        cached.vector,
-        cached.model
-      );
-      scannedIds.push(item.mediaId);
-      if (predicted.length > 0) {
-        tagAssignments.push({ mediaId: item.mediaId, tags: predicted });
-      }
-    }
+    for (let i = 0; i < resolvedTargets.length; i++) {
+      const target = resolvedTargets[i];
+      const resItem = resp.results[i];
+      if (!target || !resItem || resItem.error) continue;
 
-    if (missingItems.length > 0) {
-      const resolvedTargets = await resolveReadableImageTargets(missingItems);
-      if (resolvedTargets.length > 0) {
-        const resp = await MlClientService.embedImages(
-          resolvedTargets.map((t) => t.imagePath)
-        );
-        for (let i = 0; i < resp.embeddings.length; i++) {
-          const emb = resp.embeddings[i];
-          const target = resolvedTargets[i];
-          if (!emb?.vector || !target) continue;
-
-          if (spaceRow?.mlEnableSemantic) {
-            VectorSearchService.upsertEmbedding({
-              mediaId: target.mediaId,
-              spaceId,
-              model: resp.model,
-              vector: emb.vector,
-            });
-          }
-
-          const predicted = await ZeroShotTaggerService.predictTagsFromVector(
-            emb.vector,
-            resp.model
-          );
-          scannedIds.push(target.mediaId);
-          if (predicted.length > 0) {
-            tagAssignments.push({ mediaId: target.mediaId, tags: predicted });
-          }
-        }
+      scannedIds.push(target.mediaId);
+      if (resItem.tags?.length) {
+        tagAssignments.push({ mediaId: target.mediaId, tags: resItem.tags });
       }
     }
 
@@ -480,7 +367,8 @@ export class MlBatchProcessorService {
         tagsAssigned = ZeroShotTaggerService.applyTagsToMediaBatchInTx(
           tx,
           spaceId,
-          tagAssignments
+          tagAssignments,
+          { source: MediaTagSource.AUTO, replaceMediaIds: scannedIds }
         );
         for (let i = 0; i < scannedIds.length; i += 200) {
           tx.update(mediaItems)
@@ -491,9 +379,7 @@ export class MlBatchProcessorService {
       });
 
       SearchIndexService.syncMediaIds(scannedIds);
-      if (tagsAssigned > 0) {
-        sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId });
-      }
+      sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId });
       sseManager.broadcast(SseEventType.ML_UPDATED, {
         spaceId,
         scannedAutoTags: scannedIds.length,

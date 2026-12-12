@@ -112,6 +112,17 @@ export interface MlTagIllustrationResponse {
   model: string;
 }
 
+export interface MlTagPhotoItemResult {
+  index: number;
+  tags: string[];
+  error?: string | null;
+}
+
+export interface MlTagPhotoResponse {
+  results: MlTagPhotoItemResult[];
+  model: string;
+}
+
 export interface MlEditImageResponse {
   imageBase64: string;
   width: number;
@@ -318,6 +329,9 @@ export class MlClientService {
           illustrationTaggerModel?: string | null;
           illustrationTaggerModelLoaded?: boolean;
           illustrationTaggerProvider?: string | null;
+          photoTaggerModel?: string | null;
+          photoTaggerModelLoaded?: boolean;
+          photoTaggerProvider?: string | null;
           editModels?: {
             removeBackground?: { repo?: string | null; loaded?: boolean; provider?: string | null };
             upscale?: { repo?: string | null; loaded?: boolean; provider?: string | null };
@@ -353,6 +367,11 @@ export class MlClientService {
               name: data.illustrationTaggerModel ?? null,
               loaded: Boolean(data.illustrationTaggerModelLoaded),
               provider: data.illustrationTaggerProvider ?? null,
+            },
+            photoTagger: {
+              name: data.photoTaggerModel ?? null,
+              loaded: Boolean(data.photoTaggerModelLoaded),
+              provider: data.photoTaggerProvider ?? null,
             },
             removeBackground: {
               name: data.editModels?.removeBackground?.repo ?? null,
@@ -486,6 +505,15 @@ export class MlClientService {
       "tagIllustration",
       paths,
       120_000
+    );
+  }
+
+  public static async tagPhoto(paths: string[]): Promise<MlTagPhotoResponse> {
+    return this.postImageFiles<MlTagPhotoResponse>(
+      "/photo/tag",
+      "tagPhoto",
+      paths,
+      180_000
     );
   }
 

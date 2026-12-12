@@ -16,6 +16,7 @@ export interface MlModelsSummary {
   faces: MlModelInfo;
   ocr: MlModelInfo;
   illustrationTagger: MlModelInfo;
+  photoTagger?: MlModelInfo;
   removeBackground: MlModelInfo;
   upscale: MlModelInfo;
 }

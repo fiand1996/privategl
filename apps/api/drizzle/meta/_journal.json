@@ -253,6 +253,13 @@
       "when": 1797054894989,
       "tag": "0035_add_perceptual_hash_and_dismissed_duplicates",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797075578787,
+      "tag": "0036_add_media_tag_source",
+      "breakpoints": true
     }
   ]
 }

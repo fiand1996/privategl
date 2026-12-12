@@ -7,6 +7,7 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { MEDIA_TAG_SOURCES, MediaTagSource } from "@repo/contracts";
 import { spaces } from "../../spaces/schema/space.schema.js";
 import { mediaItems } from "../../photos/schema/photo.schema.js";
 
@@ -38,11 +39,15 @@ export const mediaTags = sqliteTable(
     tagId: text("tag_id")
       .notNull()
       .references(() => tags.id, { onDelete: "cascade" }),
+    source: text("source", { enum: MEDIA_TAG_SOURCES })
+      .notNull()
+      .default(MediaTagSource.MANUAL),
   },
   (table) => [
     primaryKey({ columns: [table.mediaId, table.tagId] }),
     index("idx_media_tags_tag").on(table.tagId),
     index("idx_media_tags_tag_media").on(table.tagId, table.mediaId),
+    index("idx_media_tags_media_source").on(table.mediaId, table.source),
   ]
 );
 

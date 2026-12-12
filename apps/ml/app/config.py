@@ -35,6 +35,16 @@ class MlConfig:
     illustration_tagger_repo: str = os.environ.get(
         "ML_ILLUSTRATION_TAGGER_REPO", "SmilingWolf/wd-vit-tagger-v3"
     )
+    photo_tagger_repo: str = os.environ.get("ML_PHOTO_TAGGER_REPO", "")
+    photo_tagger_file: str = os.environ.get("ML_PHOTO_TAGGER_FILE", "")
+    photo_tagger_tags_file: str = os.environ.get("ML_PHOTO_TAGGER_TAGS_FILE", "")
+    photo_tagger_thresholds_file: str = os.environ.get(
+        "ML_PHOTO_TAGGER_THRESHOLDS_FILE", ""
+    )
+    photo_tagger_threshold_offset: float = float(
+        os.environ.get("ML_PHOTO_TAGGER_THRESHOLD_OFFSET", "0.0")
+    )
+    photo_tagger_max_tags: int = int(os.environ.get("ML_PHOTO_TAGGER_MAX_TAGS", "12"))
     rmbg_repo: str = os.environ.get("ML_RMBG_REPO", "briaai/RMBG-1.4")
     rmbg_file: str = os.environ.get("ML_RMBG_FILE", "onnx/model.onnx")
     upscale_repo: str = os.environ.get(

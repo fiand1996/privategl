@@ -10,6 +10,7 @@ from .face_manager import FACE_MODEL_NAME, face_manager
 from .illustration_tagger_manager import illustration_tagger_manager
 from .model_manager import manager
 from .ocr_manager import ocr_manager
+from .photo_tagger_manager import photo_tagger_manager
 
 app = FastAPI(title="PrivateGL ML Service", version="0.1.0")
 
@@ -45,6 +46,7 @@ def health() -> dict:
         **face_manager.status(),
         **ocr_manager.status(),
         **illustration_tagger_manager.status(),
+        **photo_tagger_manager.status(),
         **edit_manager.status(),
     }
 
@@ -117,6 +119,18 @@ async def tag_illustration(files: list[UploadFile] = File(...)) -> dict:
     }
 
 
+@app.post("/photo/tag", dependencies=[Depends(_verify_secret)])
+async def tag_photo(files: list[UploadFile] = File(...)) -> dict:
+    raw_list = await _read_upload_batch(files)
+    results = await run_in_threadpool(
+        photo_tagger_manager.tag_image_bytes, raw_list
+    )
+    return {
+        "results": results,
+        "model": photo_tagger_manager.status()["photoTaggerModel"],
+    }
+
+
 @app.post("/edit/remove-bg", dependencies=[Depends(_verify_secret)])
 async def edit_remove_bg(file: UploadFile = File(...)) -> dict:
     raw = await file.read()
@@ -145,6 +159,7 @@ def unload() -> dict:
     faces_unloaded = face_manager.unload()
     ocr_unloaded = ocr_manager.unload()
     illustration_unloaded = illustration_tagger_manager.unload()
+    photo_tagger_unloaded = photo_tagger_manager.unload()
     edit_unloaded = edit_manager.unload()
     return {
         "unloaded": (
@@ -152,6 +167,7 @@ def unload() -> dict:
             or faces_unloaded
             or ocr_unloaded
             or illustration_unloaded
+            or photo_tagger_unloaded
             or edit_unloaded
         )
     }

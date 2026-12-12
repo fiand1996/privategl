@@ -6,6 +6,7 @@ import {
   DeleteMediaResult,
   DetectionSource,
   MediaItemRecord,
+  MediaTagSource,
   MediaUpdatedReason,
   SingleUpdateMediaInput,
   SseEventType,
@@ -132,6 +133,14 @@ export class PhotoMutationService {
         .run();
 
       if (Array.isArray(input.tagIds)) {
+        const existingSources = new Map(
+          tx
+            .select({ tagId: mediaTags.tagId, source: mediaTags.source })
+            .from(mediaTags)
+            .where(eq(mediaTags.mediaId, id))
+            .all()
+            .map((row) => [row.tagId, row.source] as const)
+        );
         tx.delete(mediaTags).where(eq(mediaTags.mediaId, id)).run();
         if (input.tagIds.length > 0) {
           const validTagIds = tx
@@ -141,7 +150,13 @@ export class PhotoMutationService {
             .all()
             .map((t) => t.id);
           for (const tagId of validTagIds) {
-            tx.insert(mediaTags).values({ mediaId: id, tagId }).run();
+            tx.insert(mediaTags)
+              .values({
+                mediaId: id,
+                tagId,
+                source: existingSources.get(tagId) ?? MediaTagSource.MANUAL,
+              })
+              .run();
           }
         }
       }

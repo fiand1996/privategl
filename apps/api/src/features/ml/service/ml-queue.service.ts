@@ -43,7 +43,7 @@ type MlBatchJobName =
 const BATCH_SIZE_BY_JOB: Record<MlBatchJobName, number> = {
   "ml-embed-batch": 16,
   "ml-illustration-tag-batch": 16,
-  "ml-auto-tag-batch": 32,
+  "ml-auto-tag-batch": 12,
   "ml-face-batch": 8,
   "ml-ocr-batch": 6,
 };
@@ -417,7 +417,8 @@ export class MlQueueService {
 
       if (space.mlEnableSemantic) {
         await this.addChunkedJobs("ml-embed-batch", spaceId, items);
-      } else if (space.mlEnableAutoTags) {
+      }
+      if (space.mlEnableAutoTags) {
         await this.addChunkedJobs("ml-auto-tag-batch", spaceId, items);
       }
 
@@ -727,7 +728,6 @@ export class MlQueueService {
     );
     const pendingIllustration = illustrationResult.page;
 
-    const pendingSemanticIdSet = new Set(pendingSemantic.map((r) => r.mediaId));
     const rawAutoTags =
       space.mlEnableAutoTags && cursors.autoTags !== null
         ? db
@@ -751,15 +751,12 @@ export class MlQueueService {
             .limit(queryLimit)
             .all()
         : [];
-    // Advance autoTags cursor before filtering out semantic-covered IDs so pagination never stalls
     const autoTagsResult = computeNextCursor(
       rawAutoTags,
       cursors.autoTags,
       "autoTags"
     );
-    const pendingAutoTags = autoTagsResult.page.filter(
-      (r) => !pendingSemanticIdSet.has(r.mediaId)
-    );
+    const pendingAutoTags = autoTagsResult.page;
 
     const nextCursors: MlWaveCursors = {
       semantic: semanticResult.nextCursor,
@@ -1079,7 +1076,8 @@ export class MlQueueService {
 
       if (resetSemantic) {
         await this.addChunkedJobs("ml-embed-batch", spaceId, allEnqueueItems);
-      } else if (resetAutoTags) {
+      }
+      if (resetAutoTags) {
         await this.addChunkedJobs("ml-auto-tag-batch", spaceId, allEnqueueItems);
       }
 
