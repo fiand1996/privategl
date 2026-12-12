@@ -171,7 +171,7 @@ export class MlBatchProcessorService {
     if (facesDetected > 0) {
       const clusterRes = FaceClusteringService.assignAndClusterSpaceFaces(spaceId);
       if (clusterRes.assignedCount > 0 || clusterRes.newClustersCount > 0) {
-        sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
+        sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId, source: "ml" });
       }
     }
 
@@ -312,10 +312,10 @@ export class MlBatchProcessorService {
 
       SearchIndexService.syncMediaIds(scannedIds);
       if (tagsAssigned > 0) {
-        sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId });
+        sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId, source: "ml" });
       }
       if (charactersLinked > 0) {
-        sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
+        sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId, source: "ml" });
       }
       sseManager.broadcast(SseEventType.ML_UPDATED, {
         spaceId,
@@ -379,7 +379,7 @@ export class MlBatchProcessorService {
       });
 
       SearchIndexService.syncMediaIds(scannedIds);
-      sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId });
+      sseManager.broadcast(SseEventType.TAG_UPDATED, { spaceId, source: "ml" });
       sseManager.broadcast(SseEventType.ML_UPDATED, {
         spaceId,
         scannedAutoTags: scannedIds.length,

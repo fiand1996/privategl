@@ -240,10 +240,31 @@ export function useViewRestoration<
     return typeof init === "function" ? (init as () => TState)() : init;
   };
 
-  const cachedState = shouldRestore
-    ? (viewStateCache.get(routeKey) as TState | undefined)
-    : undefined;
-  const isRestored = typeof cachedState !== "undefined";
+  // Evaluate restoration snapshot once per routeKey so writing initial state into
+  // viewStateCache on render 1 never flips `isRestored` from false -> true on render 2
+  // (which previously caused mount effects depending on `isRestored` to fire twice).
+  const restorationSnapshotRef = useRef<{
+    routeKey: string;
+    isRestored: boolean;
+    cachedState: TState | undefined;
+  } | null>(null);
+
+  if (
+    restorationSnapshotRef.current === null ||
+    restorationSnapshotRef.current.routeKey !== routeKey
+  ) {
+    const found = shouldRestore
+      ? (viewStateCache.get(routeKey) as TState | undefined)
+      : undefined;
+    restorationSnapshotRef.current = {
+      routeKey,
+      isRestored: typeof found !== "undefined",
+      cachedState: found,
+    };
+  }
+
+  const cachedState = restorationSnapshotRef.current.cachedState;
+  const isRestored = restorationSnapshotRef.current.isRestored;
 
   const [state, setState] = React.useState<TState>(() => {
     if (typeof cachedState !== "undefined") {
@@ -263,9 +284,7 @@ export function useViewRestoration<
   useEffect(() => {
     if (prevRouteKeyRef.current !== routeKey) {
       prevRouteKeyRef.current = routeKey;
-      const nextCached = shouldRestore
-        ? (viewStateCache.get(routeKey) as TState | undefined)
-        : undefined;
+      const nextCached = restorationSnapshotRef.current?.cachedState;
       setState(
         typeof nextCached !== "undefined" ? nextCached : resolveFreshInitial(),
       );

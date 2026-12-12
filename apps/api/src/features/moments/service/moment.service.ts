@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, lte, sql, type SQLWrapper } from "drizzle-orm";
-import { db } from "../../../common/db/index.js";
+import { db, sqlite } from "../../../common/db/index.js";
 import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.schema.js";
 import { PhotoService } from "../../photos/service/photo.service.js";
 import { momentDismissals } from "../schema/moment.schema.js";
@@ -26,30 +26,58 @@ import {
   resolveLocalCalendar,
   localDayBoundsUtc,
   localMonthBoundsUtc,
-  buildWindowMmdds,
 } from "../helper/moment.helper.js";
 
-interface CoverCandidate {
-  id: string;
-  aspectRatio: number | null;
-  mediaType: MediaType;
-  isFav: number;
-  rating: number;
-  isPhoto: number;
-  takenAtMs: number;
-}
+const LARGE_MOMENT_COVER_THRESHOLD = 2000;
 
-function isBetterCover(
-  cand: CoverCandidate,
-  best: CoverCandidate | null
-): boolean {
-  if (!best) return true;
-  if (cand.isFav !== best.isFav) return cand.isFav > best.isFav;
-  if (cand.rating !== best.rating) return cand.rating > best.rating;
-  if (cand.isPhoto !== best.isPhoto) return cand.isPhoto > best.isPhoto;
-  if (cand.takenAtMs !== best.takenAtMs) return cand.takenAtMs > best.takenAtMs;
-  return cand.id > best.id;
-}
+const MONTHLY_BUCKETS_SQL = `
+  SELECT
+    strftime('%Y-%m', (taken_at + ?) / 1000, 'unixepoch') AS ym,
+    COUNT(*) AS cnt
+  FROM media_items
+  WHERE space_id = ? AND is_archived = 0 AND trashed_at IS NULL AND taken_at IS NOT NULL
+  GROUP BY ym
+  ORDER BY ym DESC
+`;
+
+const RANGE_COUNT_SQL = `
+  SELECT COUNT(*) AS cnt
+  FROM media_items
+  WHERE space_id = ? AND is_archived = 0 AND trashed_at IS NULL
+    AND taken_at >= ? AND taken_at <= ?
+`;
+
+const SPACE_HAS_PLACES_SQL = `
+  SELECT 1
+  FROM media_items
+  WHERE space_id = ? AND location_country IS NOT NULL AND location_city IS NOT NULL
+  LIMIT 1
+`;
+
+const TRIP_CLUSTERS_SQL = `
+  SELECT
+    strftime('%Y-%m', (taken_at + ?) / 1000, 'unixepoch') AS ym,
+    location_city AS city,
+    MAX(location_state) AS state,
+    location_country AS country,
+    COUNT(*) AS cnt,
+    SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END) AS favCount,
+    MAX(rating) AS maxRating,
+    MAX(taken_at) AS maxTakenAtMs
+  FROM media_items
+  WHERE space_id = ?
+    AND location_country IS NOT NULL
+    AND location_city IS NOT NULL
+    AND +is_archived = 0
+    AND +trashed_at IS NULL
+    AND +taken_at IS NOT NULL
+  GROUP BY ym, location_city, location_country
+  HAVING COUNT(*) >= 5
+  ORDER BY
+    (SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END) * 5 + COUNT(*) + CASE WHEN MAX(rating) = 5 THEN 10 ELSE 0 END) DESC,
+    MAX(taken_at) DESC
+  LIMIT 8
+`;
 
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -119,6 +147,49 @@ export class MomentService {
       .get();
   }
 
+  private static pickBestCoverForBucket(
+    conditions: (SQLWrapper | undefined)[],
+    estimatedCount: number,
+    spaceHasFavorites: boolean
+  ) {
+    if (estimatedCount <= LARGE_MOMENT_COVER_THRESHOLD) {
+      return this.pickBestCover(conditions);
+    }
+
+    // For very large bulk-imported buckets (e.g. 10k+ artworks in one month), avoid
+    // sorting tens of thousands of heap rows: check favorites via idx_media_space_fav_active
+    // first, otherwise grab the newest photo via idx_media_space_active_taken (O(log N)).
+    if (spaceHasFavorites) {
+      const favCover = this.pickBestCover([...conditions, eq(mediaItems.isFavorite, true)]);
+      if (favCover) return favCover;
+    }
+
+    const latestPhoto = db
+      .select({
+        id: mediaItems.id,
+        aspectRatio: mediaItems.aspectRatio,
+        mediaType: mediaItems.mediaType,
+      })
+      .from(mediaItems)
+      .where(and(...conditions, eq(mediaItems.mediaType, MediaType.PHOTO)))
+      .orderBy(desc(mediaItems.takenAt), desc(mediaItems.id))
+      .limit(1)
+      .get();
+    if (latestPhoto) return latestPhoto;
+
+    return db
+      .select({
+        id: mediaItems.id,
+        aspectRatio: mediaItems.aspectRatio,
+        mediaType: mediaItems.mediaType,
+      })
+      .from(mediaItems)
+      .where(and(...conditions))
+      .orderBy(desc(mediaItems.takenAt), desc(mediaItems.id))
+      .limit(1)
+      .get();
+  }
+
   public static list(
     spaceId: string,
     userId: string,
@@ -135,154 +206,105 @@ export class MomentService {
       return cached.data;
     }
 
+    const activeFilter = and(eq(mediaItems.spaceId, spaceId), activeMediaCondition())!;
     const generated: MomentCoverSummary[] = [];
     const seenKeys = new Set<string>();
 
     const mm = pad2(month);
     const dd = pad2(day);
     const exactMmdd = `${mm}-${dd}`;
-    const windowMmddSet = new Set(buildWindowMmdds(year, month, day, 3));
-    const currentYearStartMs = localDayBoundsUtc(year, 1, 1, localShiftMs).start.getTime();
     const currentYm = `${year}-${mm}`;
 
-    // Single lightweight projection pass instead of 20-30 sequential queries & pickBestCover sorts
-    const rows = db
-      .select({
-        id: mediaItems.id,
-        takenAt: mediaItems.takenAt,
-        isFavorite: mediaItems.isFavorite,
-        rating: mediaItems.rating,
-        mediaType: mediaItems.mediaType,
-        aspectRatio: mediaItems.aspectRatio,
-        locationCity: mediaItems.locationCity,
-        locationState: mediaItems.locationState,
-        locationCountry: mediaItems.locationCountry,
-      })
-      .from(mediaItems)
-      .where(and(eq(mediaItems.spaceId, spaceId), activeMediaCondition()))
-      .all();
+    // Fast O(log N) probe for large-bucket cover selection
+    const spaceHasFavorites =
+      db
+        .select({ id: mediaItems.id })
+        .from(mediaItems)
+        .where(and(activeFilter, eq(mediaItems.isFavorite, true)))
+        .limit(1)
+        .get() !== undefined;
 
-    const exactYears = new Map<number, { count: number; cover: CoverCandidate }>();
-    const windowYears = new Map<number, { count: number; cover: CoverCandidate }>();
-    const trips = new Map<
-      string,
-      {
-        ym: string;
-        city: string;
-        state: string | null;
-        country: string | null;
-        count: number;
-        favCount: number;
-        maxRating: number;
-        maxTakenAtMs: number;
-        cover: CoverCandidate;
-      }
-    >();
-    const monthly = new Map<string, { count: number; cover: CoverCandidate }>();
+    // Single covering-index scan on idx_media_space_active_taken (0 heap table reads)
+    const monthlyBuckets = sqlite
+      .prepare(MONTHLY_BUCKETS_SQL)
+      .all(localShiftMs, spaceId) as Array<{ ym: string | null; cnt: number }>;
 
-    let totalActiveCount = 0;
-    let recentCover: CoverCandidate | null = null;
-    const tmpDate = new Date(0);
+    const exactCandidateYears = new Set<number>();
+    const windowCandidateYears = new Set<number>();
+    for (const bucket of monthlyBuckets) {
+      if (!bucket.ym || bucket.cnt <= 0) continue;
+      const bYear = Number(bucket.ym.slice(0, 4));
+      const bMonth = Number(bucket.ym.slice(5, 7));
+      if (!Number.isFinite(bYear) || !Number.isFinite(bMonth)) continue;
 
-    for (const r of rows) {
-      totalActiveCount++;
-      const takenAtMs = r.takenAt ? r.takenAt.getTime() : 0;
-      const cand: CoverCandidate = {
-        id: r.id,
-        aspectRatio: r.aspectRatio,
-        mediaType: r.mediaType as MediaType,
-        isFav: r.isFavorite ? 1 : 0,
-        rating: r.rating || 0,
-        isPhoto: r.mediaType === MediaType.PHOTO ? 1 : 0,
-        takenAtMs,
-      };
-
-      if (isBetterCover(cand, recentCover)) {
-        recentCover = cand;
-      }
-
-      if (!r.takenAt) continue;
-
-      tmpDate.setTime(takenAtMs + localShiftMs);
-      const y = tmpDate.getUTCFullYear();
-      const mStr = pad2(tmpDate.getUTCMonth() + 1);
-      const dStr = pad2(tmpDate.getUTCDate());
-      const mmdd = `${mStr}-${dStr}`;
-      const ym = `${y}-${mStr}`;
-
-      if (takenAtMs < currentYearStartMs) {
-        if (mmdd === exactMmdd) {
-          const entry = exactYears.get(y);
-          if (entry) {
-            entry.count++;
-            if (isBetterCover(cand, entry.cover)) entry.cover = cand;
-          } else {
-            exactYears.set(y, { count: 1, cover: cand });
-          }
-        } else if (windowMmddSet.has(mmdd)) {
-          const entry = windowYears.get(y);
-          if (entry) {
-            entry.count++;
-            if (isBetterCover(cand, entry.cover)) entry.cover = cand;
-          } else {
-            windowYears.set(y, { count: 1, cover: cand });
-          }
-        }
-      }
-
-      if (r.locationCity) {
-        const tripKey = `${ym}\0${r.locationCity}\0${r.locationCountry || ""}`;
-        const existingTrip = trips.get(tripKey);
-        if (existingTrip) {
-          existingTrip.count++;
-          if (cand.isFav) existingTrip.favCount++;
-          if (cand.rating > existingTrip.maxRating) existingTrip.maxRating = cand.rating;
-          if (takenAtMs > existingTrip.maxTakenAtMs) existingTrip.maxTakenAtMs = takenAtMs;
-          if (!existingTrip.state && r.locationState) existingTrip.state = r.locationState;
-          if (isBetterCover(cand, existingTrip.cover)) existingTrip.cover = cand;
-        } else {
-          trips.set(tripKey, {
-            ym,
-            city: r.locationCity,
-            state: r.locationState,
-            country: r.locationCountry,
-            count: 1,
-            favCount: cand.isFav,
-            maxRating: cand.rating,
-            maxTakenAtMs: takenAtMs,
-            cover: cand,
-          });
-        }
-      }
-
-      const mEntry = monthly.get(ym);
-      if (mEntry) {
-        mEntry.count++;
-        if (isBetterCover(cand, mEntry.cover)) mEntry.cover = cand;
+      if (bYear < year && bMonth === month) {
+        exactCandidateYears.add(bYear);
+        windowCandidateYears.add(bYear);
       } else {
-        monthly.set(ym, { count: 1, cover: cand });
+        // Handle ±3 day window across month/year boundaries
+        if (month === 1 && day <= 3 && bMonth === 12 && bYear + 1 < year) {
+          windowCandidateYears.add(bYear + 1);
+        } else if (month === 12 && day >= 29 && bMonth === 1 && bYear - 1 < year) {
+          windowCandidateYears.add(bYear - 1);
+        } else if (bYear < year && (bMonth === month - 1 || bMonth === month + 1)) {
+          windowCandidateYears.add(bYear);
+        }
       }
     }
 
+    const rangeCountStmt = sqlite.prepare(RANGE_COUNT_SQL);
+
     // 1. Tier 1: On This Day (exact calendar day in past years; fallback ±3 days if empty)
-    const isWindowFallback = exactYears.size === 0;
-    const onThisDayEntries = Array.from(
-      (isWindowFallback ? windowYears : exactYears).entries()
-    )
-      .filter(([targetYear, v]) => targetYear < year && v.count > 0)
-      .sort((a, b) => b[0] - a[0])
-      .slice(0, isWindowFallback ? 6 : 8);
+    const exactMatches: Array<{ targetYear: number; count: number; bounds: { start: Date; end: Date } }> = [];
+    for (const targetYear of Array.from(exactCandidateYears).sort((a, b) => b - a)) {
+      if (exactMatches.length >= 8) break;
+      const bounds = localDayBoundsUtc(targetYear, month, day, localShiftMs, 0, 0);
+      const count =
+        (
+          rangeCountStmt.get(spaceId, bounds.start.getTime(), bounds.end.getTime()) as
+            | { cnt: number }
+            | undefined
+        )?.cnt ?? 0;
+      if (count > 0) {
+        exactMatches.push({ targetYear, count, bounds });
+      }
+    }
 
-    for (const [targetYear, entry] of onThisDayEntries) {
+    const isWindowFallback = exactMatches.length === 0;
+    const onThisDayMatches = isWindowFallback
+      ? (() => {
+          const matches: Array<{ targetYear: number; count: number; bounds: { start: Date; end: Date } }> = [];
+          for (const targetYear of Array.from(windowCandidateYears).sort((a, b) => b - a)) {
+            if (matches.length >= 6) break;
+            const bounds = localDayBoundsUtc(targetYear, month, day, localShiftMs, -3, 3);
+            const count =
+              (
+                rangeCountStmt.get(spaceId, bounds.start.getTime(), bounds.end.getTime()) as
+                  | { cnt: number }
+                  | undefined
+              )?.cnt ?? 0;
+            if (count > 0) {
+              matches.push({ targetYear, count, bounds });
+            }
+          }
+          return matches;
+        })()
+      : exactMatches;
+
+    for (const entry of onThisDayMatches) {
+      const { targetYear, count, bounds } = entry;
       const yearsAgo = year - targetYear;
-      const bounds = isWindowFallback
-        ? localDayBoundsUtc(targetYear, month, day, localShiftMs, -3, 3)
-        : localDayBoundsUtc(targetYear, month, day, localShiftMs, 0, 0);
-
       const key = isWindowFallback
         ? `on-this-day-w3:${targetYear}-${exactMmdd}`
         : `on-this-day:${targetYear}-${exactMmdd}`;
       if (seenKeys.has(key)) continue;
+
+      const cover = this.pickBestCoverForBucket(
+        [activeFilter, gte(mediaItems.takenAt, bounds.start), lte(mediaItems.takenAt, bounds.end)],
+        count,
+        spaceHasFavorites
+      );
+      if (!cover) continue;
       seenKeys.add(key);
 
       generated.push({
@@ -292,10 +314,10 @@ export class MomentService {
         subtitle: isWindowFallback
           ? `Around ${formatShortDate(targetYear, month, day)}`
           : formatShortDate(targetYear, month, day),
-        coverMediaId: entry.cover.id,
-        coverAspectRatio: entry.cover.aspectRatio,
-        coverMediaType: entry.cover.mediaType,
-        itemCount: entry.count,
+        coverMediaId: cover.id,
+        coverAspectRatio: cover.aspectRatio,
+        coverMediaType: cover.mediaType as MediaType,
+        itemCount: count,
         dateFrom: bounds.start.toISOString(),
         dateTo: bounds.end.toISOString(),
         yearsAgo,
@@ -303,16 +325,22 @@ export class MomentService {
       });
     }
 
-    // 2. Tier 2: Trip & Place Moments (locationCity + month clusters with >= 5 items)
-    const tripCandidates = Array.from(trips.values())
-      .filter((t) => t.count >= 5)
-      .sort((a, b) => {
-        const scoreA = a.favCount * 5 + a.count + (a.maxRating === 5 ? 10 : 0);
-        const scoreB = b.favCount * 5 + b.count + (b.maxRating === 5 ? 10 : 0);
-        if (scoreB !== scoreA) return scoreB - scoreA;
-        return b.maxTakenAtMs - a.maxTakenAtMs;
-      })
-      .slice(0, 8);
+    // 2. Tier 2: Trip & Place Moments (O(log N) probe skips non-geotagged Spaces completely)
+    const spaceHasPlaces = sqlite.prepare(SPACE_HAS_PLACES_SQL).get(spaceId) !== undefined;
+    const tripCandidates = spaceHasPlaces
+      ? (sqlite
+          .prepare(TRIP_CLUSTERS_SQL)
+          .all(localShiftMs, spaceId) as Array<{
+          ym: string;
+          city: string;
+          state: string | null;
+          country: string;
+          cnt: number;
+          favCount: number;
+          maxRating: number;
+          maxTakenAtMs: number;
+        }>)
+      : [];
 
     for (const trip of tripCandidates) {
       const [tYear, tMonth] = trip.ym.split("-").map(Number);
@@ -321,6 +349,18 @@ export class MomentService {
       const bounds = localMonthBoundsUtc(tYear, tMonth, localShiftMs);
       const key = `trip:${trip.ym}:${b64uEncode(trip.country || "")}:${b64uEncode(trip.city)}`;
       if (seenKeys.has(key)) continue;
+
+      const coverConditions: (SQLWrapper | undefined)[] = [
+        activeFilter,
+        eq(mediaItems.locationCity, trip.city),
+        gte(mediaItems.takenAt, bounds.start),
+        lte(mediaItems.takenAt, bounds.end),
+      ];
+      if (trip.country) {
+        coverConditions.push(eq(mediaItems.locationCountry, trip.country));
+      }
+      const cover = this.pickBestCoverForBucket(coverConditions, trip.cnt, spaceHasFavorites);
+      if (!cover) continue;
       seenKeys.add(key);
 
       const placeSuffix = trip.state || trip.country;
@@ -331,10 +371,10 @@ export class MomentService {
         subtitle: placeSuffix
           ? `${formatMonthLabel(tYear, tMonth)} · ${placeSuffix}`
           : formatMonthLabel(tYear, tMonth),
-        coverMediaId: trip.cover.id,
-        coverAspectRatio: trip.cover.aspectRatio,
-        coverMediaType: trip.cover.mediaType,
-        itemCount: trip.count,
+        coverMediaId: cover.id,
+        coverAspectRatio: cover.aspectRatio,
+        coverMediaType: cover.mediaType as MediaType,
+        itemCount: trip.cnt,
         dateFrom: bounds.start.toISOString(),
         dateTo: bounds.end.toISOString(),
         yearsAgo: null,
@@ -342,22 +382,28 @@ export class MomentService {
       });
     }
 
-    // 3. Tier 3: Monthly Highlights
-    const monthlyCandidates = Array.from(monthly.entries())
-      .filter(([, v]) => v.count >= 4)
-      .sort((a, b) => (b[0] > a[0] ? 1 : b[0] < a[0] ? -1 : 0))
-      .slice(0, 12);
+    // 3. Tier 3: Monthly Highlights (reuses covering-index monthlyBuckets)
+    const monthlyCandidates = monthlyBuckets
+      .filter((b): b is { ym: string; cnt: number } => Boolean(b.ym) && b.cnt >= 4)
+      .slice(0, 16);
 
-    for (const [ym, mc] of monthlyCandidates) {
+    for (const mc of monthlyCandidates) {
       if (generated.length >= 16) break;
-      if (ym === currentYm && generated.length >= 3) continue;
+      if (mc.ym === currentYm && generated.length >= 3) continue;
 
-      const [mYear, mMonth] = ym.split("-").map(Number);
+      const [mYear, mMonth] = mc.ym.split("-").map(Number);
       if (!mYear || !mMonth) continue;
 
       const bounds = localMonthBoundsUtc(mYear, mMonth, localShiftMs);
-      const key = `monthly:${ym}`;
+      const key = `monthly:${mc.ym}`;
       if (seenKeys.has(key)) continue;
+
+      const cover = this.pickBestCoverForBucket(
+        [activeFilter, gte(mediaItems.takenAt, bounds.start), lte(mediaItems.takenAt, bounds.end)],
+        mc.cnt,
+        spaceHasFavorites
+      );
+      if (!cover) continue;
       seenKeys.add(key);
 
       generated.push({
@@ -365,10 +411,10 @@ export class MomentService {
         kind: MomentKind.MONTHLY_HIGHLIGHT,
         title: formatMonthLabel(mYear, mMonth),
         subtitle: "Monthly Highlights",
-        coverMediaId: mc.cover.id,
-        coverAspectRatio: mc.cover.aspectRatio,
-        coverMediaType: mc.cover.mediaType,
-        itemCount: mc.count,
+        coverMediaId: cover.id,
+        coverAspectRatio: cover.aspectRatio,
+        coverMediaType: cover.mediaType as MediaType,
+        itemCount: mc.cnt,
         dateFrom: bounds.start.toISOString(),
         dateTo: bounds.end.toISOString(),
         yearsAgo: null,
@@ -376,23 +422,39 @@ export class MomentService {
       });
     }
 
-    // 4. Tier 4: Gentle fallback for tiny/brand-new libraries (<4 items)
-    if (generated.length === 0 && totalActiveCount > 0 && recentCover) {
-      const nowIso = new Date().toISOString();
-      generated.push({
-        id: "recent:highlights",
-        kind: MomentKind.RECENT_HIGHLIGHT,
-        title: "Recent Captures",
-        subtitle: "Latest highlights in your Space",
-        coverMediaId: recentCover.id,
-        coverAspectRatio: recentCover.aspectRatio,
-        coverMediaType: recentCover.mediaType,
-        itemCount: totalActiveCount,
-        dateFrom: nowIso,
-        dateTo: nowIso,
-        yearsAgo: null,
-        locationLabel: null,
-      });
+    // 4. Tier 4: Gentle fallback for tiny/brand-new libraries (<4 items or no takenAt)
+    if (generated.length === 0) {
+      const totalActiveCount =
+        db
+          .select({ count: sql<number>`count(*)` })
+          .from(mediaItems)
+          .where(activeFilter)
+          .get()?.count ?? 0;
+
+      if (totalActiveCount > 0) {
+        const recentCover = this.pickBestCoverForBucket(
+          [activeFilter],
+          totalActiveCount,
+          spaceHasFavorites
+        );
+        if (recentCover) {
+          const nowIso = new Date().toISOString();
+          generated.push({
+            id: "recent:highlights",
+            kind: MomentKind.RECENT_HIGHLIGHT,
+            title: "Recent Captures",
+            subtitle: "Latest highlights in your Space",
+            coverMediaId: recentCover.id,
+            coverAspectRatio: recentCover.aspectRatio,
+            coverMediaType: recentCover.mediaType as MediaType,
+            itemCount: totalActiveCount,
+            dateFrom: nowIso,
+            dateTo: nowIso,
+            yearsAgo: null,
+            locationLabel: null,
+          });
+        }
+      }
     }
 
     const dismissedRows = db

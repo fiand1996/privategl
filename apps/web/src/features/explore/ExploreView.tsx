@@ -75,19 +75,14 @@ export const ExploreView: React.FC = () => {
   const sseRefreshTimerRef = useRef<number | null>(null);
   const pendingIncludeMomentsRef = useRef(false);
 
-  const loadSummary = useCallback(
-    async (silent = false, includeMoments = true) => {
+  const loadSummaryOnly = useCallback(
+    async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const [data, momentsRes] = await Promise.all([
-          api.explore.getSummary(),
-          includeMoments
-            ? api.moments.list().catch(() => ({ moments: [], dismissedCount: 0 }))
-            : Promise.resolve(null),
-        ]);
+        const data = await api.explore.getSummary();
         setViewState((prev) => ({
+          ...prev,
           summary: data,
-          moments: momentsRes ? momentsRes.moments : prev.moments,
         }));
       } catch {
         if (!silent) toastError("Failed to load explore stats");
@@ -96,6 +91,30 @@ export const ExploreView: React.FC = () => {
       }
     },
     [setViewState, toastError]
+  );
+
+  const loadMomentsOnly = useCallback(async () => {
+    try {
+      const momentsRes = await api.moments.list();
+      setViewState((prev) => ({
+        ...prev,
+        moments: momentsRes.moments,
+      }));
+    } catch {
+      // Moments carousel is optional; keep existing state on transient failure
+    }
+  }, [setViewState]);
+
+  const loadSummary = useCallback(
+    async (silent = false, includeMoments = true) => {
+      // Fire summary and moments independently so neither blocks the other from rendering
+      const tasks: Promise<void>[] = [loadSummaryOnly(silent)];
+      if (includeMoments) {
+        tasks.push(loadMomentsOnly());
+      }
+      await Promise.all(tasks);
+    },
+    [loadMomentsOnly, loadSummaryOnly]
   );
 
   const handleDismissMoment = useCallback(
@@ -204,13 +223,18 @@ export const ExploreView: React.FC = () => {
     };
   }, []);
 
-  // Debounce rapid background SSE updates (e.g. per-batch ML tagging) and skip /moments when only tags/people change
+  // Throttle rapid background ML SSE batches (15s) while keeping manual edits responsive (1.5s)
   const scheduleSseRefresh = useCallback(
     (data: unknown, includeMoments: boolean) => {
-      const evt = data as { spaceId?: string };
+      const evt = data as { spaceId?: string; source?: string };
       if (evt?.spaceId && activeSpaceId && evt.spaceId !== activeSpaceId) return;
       if (includeMoments) {
         pendingIncludeMomentsRef.current = true;
+      }
+      const isMlBatch = evt?.source === "ml";
+      // For background ML bursts, keep an existing scheduled refresh rather than hammering every 1.5s
+      if (isMlBatch && sseRefreshTimerRef.current !== null) {
+        return;
       }
       if (sseRefreshTimerRef.current !== null) {
         window.clearTimeout(sseRefreshTimerRef.current);
@@ -220,7 +244,7 @@ export const ExploreView: React.FC = () => {
         pendingIncludeMomentsRef.current = false;
         sseRefreshTimerRef.current = null;
         void loadSummary(true, shouldRefreshMoments);
-      }, 1500);
+      }, isMlBatch ? 15_000 : 1_500);
     },
     [activeSpaceId, loadSummary]
   );

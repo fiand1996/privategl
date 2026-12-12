@@ -1,0 +1,1 @@
+CREATE INDEX `idx_tags_space_id_cover` ON `tags` (`space_id`,`id`,`name`,`color`,`created_at`);
