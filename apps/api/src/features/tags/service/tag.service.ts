@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db } from "../../../common/db/index.js";
 import { buildPaginationMeta } from "../../../common/utils/index.js";
@@ -30,24 +30,70 @@ export class TagService {
       conditions.push(sql`LOWER(${tags.name}) LIKE ${searchPattern}`);
     }
 
-    const rows = db
-      .select({
-        id: tags.id,
-        name: tags.name,
-        color: tags.color,
-        count: sql<number>`count(${mediaItems.id})`,
-        totalCount: sql<number>`count(*) OVER()`,
-        createdAt: tags.createdAt,
-      })
-      .from(tags)
-      .leftJoin(mediaTags, eq(tags.id, mediaTags.tagId))
-      .leftJoin(mediaItems, and(eq(mediaTags.mediaId, mediaItems.id), activeMediaCondition()))
-      .where(and(...conditions))
-      .groupBy(tags.id)
-      .orderBy(desc(sql`count(${mediaItems.id})`), asc(tags.name))
-      .limit(limit)
-      .offset(offset)
-      .all();
+    // Fast O(log N) index probes: if this Space has no archived or trashed media,
+    // every media_tags row for its tags belongs to an active item so we can skip
+    // joining media_items completely. When hidden items exist, include mediaItems.spaceId
+    // in the LEFT JOIN so SQLite uses covering index idx_media_id_space_active (0 heap reads).
+    const hasArchived =
+      db
+        .select({ id: mediaItems.id })
+        .from(mediaItems)
+        .where(and(eq(mediaItems.spaceId, spaceId), eq(mediaItems.isArchived, true)))
+        .limit(1)
+        .get() !== undefined;
+    const hasTrashed =
+      !hasArchived &&
+      db
+        .select({ id: mediaItems.id })
+        .from(mediaItems)
+        .where(and(eq(mediaItems.spaceId, spaceId), isNotNull(mediaItems.trashedAt)))
+        .limit(1)
+        .get() !== undefined;
+    const hasHiddenMedia = hasArchived || hasTrashed;
+
+    const rows = hasHiddenMedia
+      ? db
+          .select({
+            id: tags.id,
+            name: tags.name,
+            color: tags.color,
+            count: sql<number>`count(${mediaItems.id})`,
+            totalCount: sql<number>`count(*) OVER()`,
+            createdAt: tags.createdAt,
+          })
+          .from(tags)
+          .leftJoin(mediaTags, eq(tags.id, mediaTags.tagId))
+          .leftJoin(
+            mediaItems,
+            and(
+              eq(mediaTags.mediaId, mediaItems.id),
+              eq(mediaItems.spaceId, spaceId),
+              activeMediaCondition()
+            )
+          )
+          .where(and(...conditions))
+          .groupBy(tags.id)
+          .orderBy(desc(sql`count(${mediaItems.id})`), asc(tags.name))
+          .limit(limit)
+          .offset(offset)
+          .all()
+      : db
+          .select({
+            id: tags.id,
+            name: tags.name,
+            color: tags.color,
+            count: sql<number>`count(${mediaTags.mediaId})`,
+            totalCount: sql<number>`count(*) OVER()`,
+            createdAt: tags.createdAt,
+          })
+          .from(tags)
+          .leftJoin(mediaTags, eq(tags.id, mediaTags.tagId))
+          .where(and(...conditions))
+          .groupBy(tags.id)
+          .orderBy(desc(sql`count(${mediaTags.mediaId})`), asc(tags.name))
+          .limit(limit)
+          .offset(offset)
+          .all();
 
     let total = 0;
     if (rows.length > 0) {

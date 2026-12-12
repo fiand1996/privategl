@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { db } from "../../../common/db/index.js";
+import { db, sqlite } from "../../../common/db/index.js";
 import { buildPaginationMeta } from "../../../common/utils/index.js";
 import { yieldToEventLoop } from "../../../common/utils/async.utils.js";
 import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.schema.js";
@@ -8,7 +8,6 @@ import { PhotoService } from "../../photos/service/photo.service.js";
 import { GeocodingService } from "../../photos/service/geocoding.service.js";
 import { computeFileHash } from "../../libraries/service/scanner.service.js";
 import { albums } from "../../albums/schema/album.schema.js";
-import { mediaFaces } from "../../people/schema/people.schema.js";
 import { mediaEmbeddings } from "../../ml/schema/ml.schema.js";
 import { PeopleService } from "../../people/service/people.service.js";
 import { TagService } from "../../tags/service/tag.service.js";
@@ -40,7 +39,7 @@ import type { ExploreListQueryInput } from "../dto/explore.dto.js";
 import { canonicalPairKey } from "../helper/perceptual-hash.helper.js";
 import { PixelDuplicatesService } from "./pixel-duplicates.service.js";
 
-const RAW_MIME_SET = new Set([
+const RAW_MIME_LIST = [
   "image/x-adobe-dng",
   "image/x-canon-cr2",
   "image/x-canon-cr3",
@@ -50,7 +49,94 @@ const RAW_MIME_SET = new Set([
   "image/x-olympus-orf",
   "image/x-pentax-pef",
   "image/x-fuji-raf",
-]);
+] as const;
+
+const RAW_MIME_SQL_LIST = RAW_MIME_LIST.map((m) => `'${m}'`).join(", ");
+
+const EXPLORE_AGGREGATE_SQL = `
+  SELECT
+    COALESCE(SUM(CASE WHEN media_type = 'photo' THEN 1 ELSE 0 END), 0) AS totalPhotos,
+    COALESCE(SUM(CASE WHEN media_type = 'video' THEN 1 ELSE 0 END), 0) AS totalVideos,
+    COALESCE(SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END), 0) AS totalFavorites,
+    COALESCE(SUM(CASE WHEN ocr_text IS NOT NULL AND ocr_text != '' THEN 1 ELSE 0 END), 0) AS totalWithOcr,
+    COALESCE(SUM(CASE WHEN mime_type IN (${RAW_MIME_SQL_LIST}) THEN 1 ELSE 0 END), 0) AS rawCount,
+    COALESCE(SUM(CASE WHEN aspect_ratio IS NOT NULL AND aspect_ratio >= 2.0 THEN 1 ELSE 0 END), 0) AS panoramasCount,
+    COALESCE(SUM(CASE WHEN is_sphere_360 = 1 THEN 1 ELSE 0 END), 0) AS sphere360Count,
+    COALESCE(SUM(CASE WHEN media_type = 'photo' AND aspect_ratio IS NOT NULL AND aspect_ratio <= 0.85 THEN 1 ELSE 0 END), 0) AS verticalCount,
+    COALESCE(SUM(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN 1 ELSE 0 END), 0) AS geotaggedCount,
+    COALESCE(SUM(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL AND (location_name IS NULL OR location_name = '' OR location_city IS NULL OR location_city = '') THEN 1 ELSE 0 END), 0) AS geotaggedPendingPlacesCount,
+    COALESCE(SUM(CASE WHEN shutter_speed IS NOT NULL AND shutter_speed != '' AND instr(shutter_speed, '/') = 0 AND CAST(shutter_speed AS REAL) >= 1.0 THEN 1 ELSE 0 END), 0) AS longExposureCount,
+    COALESCE(SUM(CASE WHEN iso IS NOT NULL AND iso >= 3200 THEN 1 ELSE 0 END), 0) AS nightCount,
+    COALESCE(SUM(CASE WHEN rating = 1 THEN 1 ELSE 0 END), 0) AS rating1,
+    COALESCE(SUM(CASE WHEN rating = 2 THEN 1 ELSE 0 END), 0) AS rating2,
+    COALESCE(SUM(CASE WHEN rating = 3 THEN 1 ELSE 0 END), 0) AS rating3,
+    COALESCE(SUM(CASE WHEN rating = 4 THEN 1 ELSE 0 END), 0) AS rating4,
+    COALESCE(SUM(CASE WHEN rating = 5 THEN 1 ELSE 0 END), 0) AS rating5,
+    MAX(CASE WHEN is_favorite = 1 THEN printf('%016d', COALESCE(taken_at, created_at) + 10000000000000) || ':' || id END) AS favoriteCoverComposite,
+    MAX(CASE WHEN rating = 5 THEN printf('%016d', COALESCE(taken_at, created_at) + 10000000000000) || ':' || id END) AS topRatedCoverComposite,
+    MAX(CASE WHEN media_type = 'video' THEN printf('%016d', COALESCE(taken_at, created_at) + 10000000000000) || ':' || id END) AS videoCoverComposite,
+    COALESCE(MAX(CASE WHEN camera_model IS NOT NULL OR lens_model IS NOT NULL OR focal_length IS NOT NULL OR aperture IS NOT NULL OR iso IS NOT NULL THEN 1 ELSE 0 END), 0) AS hasExifGear,
+    COALESCE(MAX(CASE WHEN location_city IS NOT NULL AND location_country IS NOT NULL THEN 1 ELSE 0 END), 0) AS hasPlace
+  FROM media_items
+  WHERE space_id = ? AND is_archived = 0 AND trashed_at IS NULL
+`;
+
+const EXPLORE_EXIF_GEAR_SQL = `
+  SELECT camera_model, lens_model, focal_length, aperture, iso
+  FROM media_items
+  WHERE space_id = ?
+    AND is_archived = 0
+    AND trashed_at IS NULL
+    AND (
+      camera_model IS NOT NULL
+      OR lens_model IS NOT NULL
+      OR focal_length IS NOT NULL
+      OR aperture IS NOT NULL
+      OR iso IS NOT NULL
+    )
+`;
+
+const UNASSIGNED_FACES_COUNT_SQL = `
+  SELECT count(*) AS count
+  FROM media_faces
+  CROSS JOIN media_items
+    ON media_faces.media_id = media_items.id
+    AND media_items.space_id = ?
+    AND media_items.is_archived = 0
+    AND media_items.trashed_at IS NULL
+  WHERE media_faces.person_id IS NULL
+`;
+
+interface ExploreAggregateRow {
+  totalPhotos: number;
+  totalVideos: number;
+  totalFavorites: number;
+  totalWithOcr: number;
+  rawCount: number;
+  panoramasCount: number;
+  sphere360Count: number;
+  verticalCount: number;
+  geotaggedCount: number;
+  geotaggedPendingPlacesCount: number;
+  longExposureCount: number;
+  nightCount: number;
+  rating1: number;
+  rating2: number;
+  rating3: number;
+  rating4: number;
+  rating5: number;
+  favoriteCoverComposite: string | null;
+  topRatedCoverComposite: string | null;
+  videoCoverComposite: string | null;
+  hasExifGear: number;
+  hasPlace: number;
+}
+
+function extractCompositeId(composite: string | null | undefined): string | null {
+  if (!composite) return null;
+  const idx = composite.indexOf(":");
+  return idx >= 0 ? composite.slice(idx + 1) : null;
+}
 
 function incrementMapCount<K>(map: Map<K, number>, key: K): void {
   map.set(key, (map.get(key) ?? 0) + 1);
@@ -88,14 +174,20 @@ function mapPlaceRows(rows: RawPlaceRow[]): PlaceSummary[] {
 }
 
 const EXPLORE_SUMMARY_CACHE_TTL_MS = 5 * 60_000;
+const EXPLORE_ML_REVALIDATE_COOLDOWN_MS = 30_000;
+
+interface ExploreSummaryCacheEntry {
+  data: ExploreSummaryResponse;
+  computedAt: number;
+  expiresAt: number;
+  dirty: boolean;
+}
 
 export class ExploreService {
   private static pendingSummaries = new Map<string, Promise<ExploreSummaryResponse>>();
   private static summaryEpochs = new Map<string, number>();
-  private static summaryCache = new Map<
-    string,
-    { data: ExploreSummaryResponse; expiresAt: number }
-  >();
+  private static summaryDirtyEpochs = new Map<string, number>();
+  private static summaryCache = new Map<string, ExploreSummaryCacheEntry>();
   private static pendingNearDuplicates = new Map<string, Promise<NearDuplicatesResponse>>();
   private static nearDuplicatesCache = new Map<
     string,
@@ -107,16 +199,47 @@ export class ExploreService {
     if (this.cacheListenerRegistered) return;
     this.cacheListenerRegistered = true;
     sseManager.onBroadcast((event, data) => {
-      if (event === SseEventType.PING || event === SseEventType.SYSTEM_NOTICE) return;
+      if (
+        event === SseEventType.PING ||
+        event === SseEventType.SYSTEM_NOTICE ||
+        event === SseEventType.ML_UPDATED
+      ) {
+        return;
+      }
       if (event === SseEventType.SCAN_PROGRESS) {
         const status = (data as { status?: string })?.status;
         if (status && status !== "completed" && status !== "failed") return;
       }
-      const spaceId = (data as { spaceId?: string })?.spaceId;
-      const skipNearInvalidation =
-        event === SseEventType.TAG_UPDATED || event === SseEventType.PEOPLE_UPDATED;
-      this.invalidateSummaryCache(spaceId, !skipNearInvalidation);
+      const payload = data as { spaceId?: string; source?: string } | undefined;
+      const spaceId = payload?.spaceId;
+      if (event === SseEventType.TAG_UPDATED || event === SseEventType.PEOPLE_UPDATED) {
+        // Background ML batches fire every few seconds: mark cache stale-while-revalidate
+        // instead of wiping it repeatedly, while manual user edits still invalidate immediately.
+        if (payload?.source === "ml") {
+          this.markSummaryDirty(spaceId);
+        } else {
+          this.invalidateSummaryCache(spaceId, false);
+        }
+        return;
+      }
+      this.invalidateSummaryCache(spaceId, true);
     });
+  }
+
+  private static markSummaryDirty(spaceId?: string): void {
+    if (spaceId) {
+      this.summaryDirtyEpochs.set(spaceId, (this.summaryDirtyEpochs.get(spaceId) ?? 0) + 1);
+      const cached = this.summaryCache.get(spaceId);
+      if (cached) cached.dirty = true;
+    } else {
+      for (const [key, entry] of this.summaryCache.entries()) {
+        this.summaryDirtyEpochs.set(key, (this.summaryDirtyEpochs.get(key) ?? 0) + 1);
+        entry.dirty = true;
+      }
+      for (const key of this.pendingSummaries.keys()) {
+        this.summaryDirtyEpochs.set(key, (this.summaryDirtyEpochs.get(key) ?? 0) + 1);
+      }
+    }
   }
 
   public static invalidateSummaryCache(spaceId?: string, includeNear = true): void {
@@ -140,23 +263,21 @@ export class ExploreService {
     }
   }
 
-  public static async getSummary(spaceId: string): Promise<ExploreSummaryResponse> {
-    this.ensureCacheListener();
-    const cached = this.summaryCache.get(spaceId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.data;
-    }
-
+  private static refreshSummary(spaceId: string): Promise<ExploreSummaryResponse> {
     const existing = this.pendingSummaries.get(spaceId);
     if (existing) return existing;
 
     const startEpoch = this.summaryEpochs.get(spaceId) ?? 0;
+    const startDirtyEpoch = this.summaryDirtyEpochs.get(spaceId) ?? 0;
     const task = this.computeSummary(spaceId)
       .then((data) => {
         if ((this.summaryEpochs.get(spaceId) ?? 0) === startEpoch) {
+          const now = Date.now();
           this.summaryCache.set(spaceId, {
             data,
-            expiresAt: Date.now() + EXPLORE_SUMMARY_CACHE_TTL_MS,
+            computedAt: now,
+            expiresAt: now + EXPLORE_SUMMARY_CACHE_TTL_MS,
+            dirty: (this.summaryDirtyEpochs.get(spaceId) ?? 0) !== startDirtyEpoch,
           });
         }
         return data;
@@ -168,162 +289,107 @@ export class ExploreService {
     return task;
   }
 
+  public static async getSummary(spaceId: string): Promise<ExploreSummaryResponse> {
+    this.ensureCacheListener();
+    const now = Date.now();
+    const cached = this.summaryCache.get(spaceId);
+    if (cached && cached.expiresAt > now) {
+      if (
+        cached.dirty &&
+        now - cached.computedAt >= EXPLORE_ML_REVALIDATE_COOLDOWN_MS &&
+        !this.pendingSummaries.has(spaceId)
+      ) {
+        void this.refreshSummary(spaceId).catch(() => {});
+      }
+      return cached.data;
+    }
+
+    return this.refreshSummary(spaceId);
+  }
+
   private static async computeSummary(spaceId: string): Promise<ExploreSummaryResponse> {
     const activeFilter = and(eq(mediaItems.spaceId, spaceId), activeMediaCondition())!;
 
-    // Single projection pass over active media_items replaces 12+ separate full-space scans
-    const rows = db
-      .select({
-        id: mediaItems.id,
-        mediaType: mediaItems.mediaType,
-        mimeType: mediaItems.mimeType,
-        aspectRatio: mediaItems.aspectRatio,
-        isFavorite: mediaItems.isFavorite,
-        isSphere360: mediaItems.isSphere360,
-        rating: mediaItems.rating,
-        hasOcr: sql<number>`CASE WHEN ${mediaItems.ocrText} IS NOT NULL AND ${mediaItems.ocrText} != '' THEN 1 ELSE 0 END`,
-        latitude: mediaItems.latitude,
-        longitude: mediaItems.longitude,
-        shutterSpeed: mediaItems.shutterSpeed,
-        iso: mediaItems.iso,
-        cameraModel: mediaItems.cameraModel,
-        lensModel: mediaItems.lensModel,
-        focalLength: mediaItems.focalLength,
-        aperture: mediaItems.aperture,
-        locationCity: mediaItems.locationCity,
-        locationState: mediaItems.locationState,
-        locationCountry: mediaItems.locationCountry,
-        locationCountryCode: mediaItems.locationCountryCode,
-        locationName: mediaItems.locationName,
-        takenAt: mediaItems.takenAt,
-        createdAt: mediaItems.createdAt,
-      })
-      .from(mediaItems)
-      .where(activeFilter)
-      .all();
+    // Single pure-SQLite aggregate pass over active media_items (zero JS row materialization)
+    const agg = sqlite.prepare(EXPLORE_AGGREGATE_SQL).get(spaceId) as ExploreAggregateRow;
 
-    let totalPhotos = 0;
-    let totalVideos = 0;
-    let totalFavorites = 0;
-    let totalWithOcr = 0;
-    let rawCount = 0;
-    let panoramasCount = 0;
-    let sphere360Count = 0;
-    let verticalCount = 0;
-    let geotaggedCount = 0;
-    let longExposureCount = 0;
-    let nightCount = 0;
-    let geotaggedPendingPlacesCount = 0;
+    const totalPhotos = agg.totalPhotos;
+    const totalVideos = agg.totalVideos;
+    const totalFavorites = agg.totalFavorites;
+    const totalWithOcr = agg.totalWithOcr;
+    const rawCount = agg.rawCount;
+    const panoramasCount = agg.panoramasCount;
+    const sphere360Count = agg.sphere360Count;
+    const verticalCount = agg.verticalCount;
+    const geotaggedCount = agg.geotaggedCount;
+    const geotaggedPendingPlacesCount = agg.geotaggedPendingPlacesCount;
+    const longExposureCount = agg.longExposureCount;
+    const nightCount = agg.nightCount;
 
-    const ratingCounts = [0, 0, 0, 0, 0, 0];
-    let favoriteCoverId: string | null = null;
-    let favoriteCoverTs = -1;
-    let topRatedCoverId: string | null = null;
-    let topRatedCoverTs = -1;
-    let videoCoverId: string | null = null;
-    let videoCoverTs = -1;
+    const favoriteCoverId = extractCompositeId(agg.favoriteCoverComposite);
+    const topRatedCoverId = extractCompositeId(agg.topRatedCoverComposite);
+    const videoCoverId = extractCompositeId(agg.videoCoverComposite);
+
+    const ratingCounts = [
+      0,
+      agg.rating1,
+      agg.rating2,
+      agg.rating3,
+      agg.rating4,
+      agg.rating5,
+    ];
 
     const cameraMap = new Map<string, number>();
     const lensMap = new Map<string, number>();
     const focalMap = new Map<number, number>();
     const apertureMap = new Map<number, number>();
     const isoMap = new Map<number, number>();
-    const placeMap = new Map<
-      string,
-      {
-        city: string;
-        state: string | null;
-        country: string;
-        countryCode: string | null;
-        count: number;
-        coverTs: number;
-        coverMediaId: string | null;
+
+    // Skip EXIF gear pass completely for Spaces without camera EXIF (e.g. Artwork libraries)
+    if (agg.hasExifGear > 0) {
+      const exifIter = sqlite
+        .prepare(EXPLORE_EXIF_GEAR_SQL)
+        .raw(true)
+        .iterate(spaceId) as IterableIterator<
+        [string | null, string | null, number | null, number | null, number | null]
+      >;
+      for (const [cameraModel, lensModel, focalLength, aperture, iso] of exifIter) {
+        if (cameraModel) incrementMapCount(cameraMap, cameraModel);
+        if (lensModel) incrementMapCount(lensMap, lensModel);
+        if (focalLength !== null) incrementMapCount(focalMap, focalLength);
+        if (aperture !== null) incrementMapCount(apertureMap, aperture);
+        if (iso !== null) incrementMapCount(isoMap, iso);
       }
-    >();
+    }
 
-    for (const r of rows) {
-      const ts = r.takenAt ? r.takenAt.getTime() : r.createdAt.getTime();
-      const isPhoto = r.mediaType === MediaType.PHOTO;
+    let totalPlacesCount = 0;
+    let topPlaces: PlaceSummary[] = [];
+    if (agg.hasPlace > 0) {
+      const placeRows = db
+        .select({
+          city: mediaItems.locationCity,
+          state: sql<string | null>`max(${mediaItems.locationState})`,
+          country: mediaItems.locationCountry,
+          countryCode: sql<string | null>`max(${mediaItems.locationCountryCode})`,
+          count: sql<number>`count(*)`,
+          totalCount: sql<number>`count(*) OVER()`,
+          latestComposite: sql<string | null>`max(printf('%016d', COALESCE(${mediaItems.takenAt}, ${mediaItems.createdAt}) + 10000000000000) || ':' || ${mediaItems.id})`,
+        })
+        .from(mediaItems)
+        .where(
+          and(
+            activeFilter,
+            isNotNull(mediaItems.locationCity),
+            isNotNull(mediaItems.locationCountry)
+          )
+        )
+        .groupBy(mediaItems.locationCountry, mediaItems.locationState, mediaItems.locationCity)
+        .orderBy(desc(sql`count(*)`), asc(mediaItems.locationCity))
+        .limit(12)
+        .all();
 
-      if (isPhoto) {
-        totalPhotos++;
-      } else if (r.mediaType === MediaType.VIDEO) {
-        totalVideos++;
-        if (ts > videoCoverTs) {
-          videoCoverTs = ts;
-          videoCoverId = r.id;
-        }
-      }
-
-      if (r.isFavorite) {
-        totalFavorites++;
-        if (ts > favoriteCoverTs) {
-          favoriteCoverTs = ts;
-          favoriteCoverId = r.id;
-        }
-      }
-
-      if (r.hasOcr) totalWithOcr++;
-      if (RAW_MIME_SET.has(r.mimeType)) rawCount++;
-      if (r.aspectRatio !== null) {
-        if (r.aspectRatio >= 2.0) panoramasCount++;
-        if (isPhoto && r.aspectRatio <= 0.85) verticalCount++;
-      }
-      if (r.isSphere360) sphere360Count++;
-
-      if (r.latitude !== null && r.longitude !== null) {
-        geotaggedCount++;
-        if (!r.locationName || !r.locationCity) {
-          geotaggedPendingPlacesCount++;
-        }
-      }
-
-      if (r.shutterSpeed && !r.shutterSpeed.includes("/")) {
-        const parsedShutter = Number(r.shutterSpeed);
-        if (Number.isFinite(parsedShutter) && parsedShutter >= 1.0) {
-          longExposureCount++;
-        }
-      }
-
-      if (r.iso !== null) {
-        if (r.iso >= 3200) nightCount++;
-        incrementMapCount(isoMap, r.iso);
-      }
-
-      if (r.rating >= 1 && r.rating <= 5) {
-        ratingCounts[r.rating]++;
-        if (r.rating === 5 && ts > topRatedCoverTs) {
-          topRatedCoverTs = ts;
-          topRatedCoverId = r.id;
-        }
-      }
-
-      if (r.cameraModel) incrementMapCount(cameraMap, r.cameraModel);
-      if (r.lensModel) incrementMapCount(lensMap, r.lensModel);
-      if (r.focalLength !== null) incrementMapCount(focalMap, r.focalLength);
-      if (r.aperture !== null) incrementMapCount(apertureMap, r.aperture);
-
-      if (r.locationCity && r.locationCountry) {
-        const placeKey = `${r.locationCountry}\0${r.locationState ?? ""}\0${r.locationCity}`;
-        const existingPlace = placeMap.get(placeKey);
-        if (existingPlace) {
-          existingPlace.count++;
-          if (ts > existingPlace.coverTs || (ts === existingPlace.coverTs && r.id > (existingPlace.coverMediaId || ""))) {
-            existingPlace.coverTs = ts;
-            existingPlace.coverMediaId = r.id;
-          }
-        } else {
-          placeMap.set(placeKey, {
-            city: r.locationCity,
-            state: r.locationState,
-            country: r.locationCountry,
-            countryCode: r.locationCountryCode,
-            count: 1,
-            coverTs: ts,
-            coverMediaId: r.id,
-          });
-        }
-      }
+      totalPlacesCount = placeRows[0]?.totalCount ?? 0;
+      topPlaces = mapPlaceRows(placeRows);
     }
 
     const totalAlbums =
@@ -414,20 +480,6 @@ export class ExploreService {
       .slice(0, 5)
       .map(([iso, count]) => ({ range: `ISO ${iso}`, count }));
 
-    const sortedPlaces = Array.from(placeMap.values()).sort((a, b) =>
-      b.count !== a.count ? b.count - a.count : a.city.localeCompare(b.city)
-    );
-    const totalPlacesCount = sortedPlaces.length;
-    const topPlaces: PlaceSummary[] = sortedPlaces.slice(0, 12).map((p) => ({
-      city: p.city,
-      state: p.state,
-      country: p.country,
-      countryCode: p.countryCode,
-      label: p.state && p.state !== p.city ? `${p.city}, ${p.state}` : `${p.city}, ${p.country}`,
-      count: p.count,
-      coverMediaId: p.coverMediaId,
-    }));
-
     const [tagsRes, peopleRes] = await Promise.all([
       TagService.list(spaceId, { page: 1, limit: 20 }),
       PeopleService.list(spaceId, {
@@ -463,12 +515,8 @@ export class ExploreService {
     }
 
     const unassignedFacesCount =
-      db
-        .select({ count: sql<number>`count(*)` })
-        .from(mediaFaces)
-        .innerJoin(mediaItems, and(eq(mediaFaces.mediaId, mediaItems.id), activeFilter))
-        .where(isNull(mediaFaces.personId))
-        .get()?.count ?? 0;
+      (sqlite.prepare(UNASSIGNED_FACES_COUNT_SQL).get(spaceId) as { count: number } | undefined)
+        ?.count ?? 0;
 
     return {
       totalPhotos,

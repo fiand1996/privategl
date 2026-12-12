@@ -260,6 +260,13 @@
       "when": 1797075578787,
       "tag": "0036_add_media_tag_source",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797084751861,
+      "tag": "0037_explore_tag_covering_index",
+      "breakpoints": true
     }
   ]
 }

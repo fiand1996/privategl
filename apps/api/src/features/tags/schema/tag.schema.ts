@@ -27,6 +27,13 @@ export const tags = sqliteTable(
   (table) => [
     index("idx_tags_space").on(table.spaceId),
     uniqueIndex("uq_tags_space_name").on(table.spaceId, table.name),
+    index("idx_tags_space_id_cover").on(
+      table.spaceId,
+      table.id,
+      table.name,
+      table.color,
+      table.createdAt
+    ),
   ]
 );
 
