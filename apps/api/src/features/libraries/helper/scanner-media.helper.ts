@@ -26,6 +26,7 @@ export function buildConflictUpdateSet(record: NewMediaItemDbRecord) {
     sizeBytes: record.sizeBytes,
     fileModifiedAt: record.fileModifiedAt,
     hash: record.hash,
+    perceptualHash: null,
     width: record.width,
     height: record.height,
     aspectRatio: record.aspectRatio,

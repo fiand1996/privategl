@@ -92,6 +92,7 @@ export const PHOTO_LIST_COLUMNS = {
 export type MediaItemListRow = Omit<
   MediaItemDbRecord,
   | "metadataJson"
+  | "perceptualHash"
   | "mlFacesScannedAt"
   | "mlOcrScannedAt"
   | "mlIllustrationTaggedAt"

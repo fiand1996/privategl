@@ -19,7 +19,9 @@ import {
 } from "../../../common/utils/vector.utils.js";
 import {
   BackfillHashesResult,
+  BackfillPerceptualHashesResult,
   BackfillPlacesResult,
+  DismissDuplicateGroupResponse,
   DuplicateGroupRecord,
   DuplicatesResponse,
   ExploreSummaryResponse,
@@ -29,11 +31,14 @@ import {
   NearDuplicateKind,
   NearDuplicatesResponse,
   PaginatedItemsResponse,
+  PixelDuplicatesResponse,
   PlaceSummary,
   SmartTopicSummary,
   SseEventType,
 } from "@repo/contracts";
 import type { ExploreListQueryInput } from "../dto/explore.dto.js";
+import { canonicalPairKey } from "../helper/perceptual-hash.helper.js";
+import { PixelDuplicatesService } from "./pixel-duplicates.service.js";
 
 const RAW_MIME_SET = new Set([
   "image/x-adobe-dng",
@@ -691,6 +696,7 @@ export class ExploreService {
       .all();
 
     const hasEmbeddings = embeddedRows.length > 0;
+    const dismissedPairs = PixelDuplicatesService.getDismissedPairSet(spaceId);
     const groupedMediaIds = new Set<string>();
     const rawGroups: {
       id: string;
@@ -738,6 +744,7 @@ export class ExploreService {
           const rowB = embeddedRows[j]!;
           if (!vecB) continue;
           if (rowA.hash && rowB.hash && rowA.hash === rowB.hash) continue;
+          if (dismissedPairs.has(canonicalPairKey(rowA.mediaId, rowB.mediaId))) continue;
           if (
             rowA.aspectRatio &&
             rowB.aspectRatio &&
@@ -851,8 +858,11 @@ export class ExploreService {
       const sameCamera =
         !row.cameraModel || !prev.cameraModel || row.cameraModel === prev.cameraModel;
       const sameExactHash = Boolean(row.hash && prev.hash && row.hash === prev.hash);
+      const isDismissed = currentBurst.some((member) =>
+        dismissedPairs.has(canonicalPairKey(member.id, row.id))
+      );
 
-      if (diffMs <= 2500 && sameCamera && !sameExactHash) {
+      if (diffMs <= 2500 && sameCamera && !sameExactHash && !isDismissed) {
         currentBurst.push(row);
       } else {
         flushBurst();
@@ -914,6 +924,27 @@ export class ExploreService {
       totalReclaimableBytes,
       hasEmbeddings,
     };
+  }
+
+  public static async getPixelDuplicates(
+    spaceId: string
+  ): Promise<PixelDuplicatesResponse> {
+    return PixelDuplicatesService.getPixelDuplicates(spaceId);
+  }
+
+  public static async backfillMissingPerceptualHashes(
+    spaceId: string
+  ): Promise<BackfillPerceptualHashesResult> {
+    return PixelDuplicatesService.backfillMissingPerceptualHashes(spaceId);
+  }
+
+  public static async dismissDuplicateGroup(
+    spaceId: string,
+    mediaIds: string[]
+  ): Promise<DismissDuplicateGroupResponse> {
+    const res = await PixelDuplicatesService.dismissDuplicateGroup(spaceId, mediaIds);
+    this.nearDuplicatesCache.delete(spaceId);
+    return res;
   }
 
   public static async backfillMissingHashes(spaceId: string): Promise<BackfillHashesResult> {

@@ -15,3 +15,8 @@ export const ExploreListQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
 });
 export type ExploreListQueryInput = z.infer<typeof ExploreListQuerySchema>;
+
+export const DismissDuplicateGroupSchema = z.object({
+  mediaIds: z.array(z.string().min(1)).min(2).max(50),
+});
+export type DismissDuplicateGroupInput = z.infer<typeof DismissDuplicateGroupSchema>;

@@ -11,11 +11,22 @@ exploreRouter.use(requireAuthOrApiKey);
 exploreRouter.get("/summary", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getSummary);
 exploreRouter.get("/places", requireSpaceRole(SpaceRole.VIEWER), ExploreController.listPlaces);
 exploreRouter.get("/duplicates", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getDuplicates);
+exploreRouter.get("/pixel-duplicates", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getPixelDuplicates);
 exploreRouter.get("/near-duplicates", requireSpaceRole(SpaceRole.VIEWER), ExploreController.getNearDuplicates);
 exploreRouter.post(
   "/duplicates/backfill-hashes",
   requireSpaceRole(SpaceRole.EDITOR),
   ExploreController.backfillHashes
+);
+exploreRouter.post(
+  "/duplicates/backfill-perceptual-hashes",
+  requireSpaceRole(SpaceRole.EDITOR),
+  ExploreController.backfillPerceptualHashes
+);
+exploreRouter.post(
+  "/duplicates/dismiss",
+  requireSpaceRole(SpaceRole.EDITOR),
+  ExploreController.dismissDuplicateGroup
 );
 exploreRouter.post(
   "/places/backfill",
