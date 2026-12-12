@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/enums.dart';
 import '../../core/models/explore_models.dart';
+import '../../core/models/media_models.dart';
 import '../../core/models/sse_models.dart';
 import '../../core/network/sse_service.dart';
 import '../../core/providers.dart';
@@ -29,16 +30,24 @@ class ExploreScreen extends ConsumerStatefulWidget {
 }
 
 class _ExploreScreenState extends ConsumerState<ExploreScreen> {
-  ExploreSummaryResponse? _summary;
+  ExploreHighlightsResponse? _highlights;
   List<MomentCoverSummary> _moments = const [];
+  ExploreDuplicatesSummaryResponse? _duplicates;
+  ExplorePeopleSummaryResponse? _people;
+  List<PlaceSummary> _places = const [];
+  int? _totalPlacesCount;
+  GearStatsSummary _gear = const GearStatsSummary();
+  List<TagRecord> _topTags = const [];
+  int? _totalTagsCount;
   bool _loading = true;
   String? _error;
   String? _lastSpaceId;
   bool _initialLoadDispatched = false;
   int _loadSeq = 0;
   StreamSubscription<SseEvent>? _sseSub;
-  Timer? _sseReloadTimer;
-  bool _pendingIncludeMoments = false;
+  Timer? _fullReloadTimer;
+  Timer? _peopleReloadTimer;
+  Timer? _tagsReloadTimer;
 
   @override
   void initState() {
@@ -51,20 +60,30 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           evt.spaceId != activeSpaceId) {
         return;
       }
-      final includeMoments = evt.event == SseEventType.mediaUpdated ||
+      if (evt.event == SseEventType.peopleUpdated) {
+        _peopleReloadTimer?.cancel();
+        _peopleReloadTimer = Timer(const Duration(milliseconds: 1200), () {
+          if (!mounted) return;
+          unawaited(_loadPeopleOnly());
+        });
+        return;
+      }
+      if (evt.event == SseEventType.tagUpdated) {
+        _tagsReloadTimer?.cancel();
+        _tagsReloadTimer = Timer(const Duration(milliseconds: 1200), () {
+          if (!mounted) return;
+          unawaited(_loadTagsOnly());
+        });
+        return;
+      }
+      final fullReload = evt.event == SseEventType.mediaUpdated ||
           evt.event == SseEventType.mediaDeleted ||
           evt.event == SseEventType.scanCompleted;
-      final tagOrPeopleOnly = evt.event == SseEventType.tagUpdated ||
-          evt.event == SseEventType.peopleUpdated ||
-          evt.event == SseEventType.mlUpdated;
-      if (!includeMoments && !tagOrPeopleOnly) return;
-      if (includeMoments) _pendingIncludeMoments = true;
-      _sseReloadTimer?.cancel();
-      _sseReloadTimer = Timer(const Duration(milliseconds: 500), () {
+      if (!fullReload) return;
+      _fullReloadTimer?.cancel();
+      _fullReloadTimer = Timer(const Duration(milliseconds: 500), () {
         if (!mounted) return;
-        final withMoments = _pendingIncludeMoments;
-        _pendingIncludeMoments = false;
-        _load(silent: true, includeMoments: withMoments);
+        _load(silent: true);
       });
     });
     final spaceState = ref.read(spaceProvider);
@@ -82,13 +101,44 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   @override
   void dispose() {
     _sseSub?.cancel();
-    _sseReloadTimer?.cancel();
+    _fullReloadTimer?.cancel();
+    _peopleReloadTimer?.cancel();
+    _tagsReloadTimer?.cancel();
     super.dispose();
   }
 
-  Future<void> _load({bool silent = false, bool includeMoments = true}) async {
+  Future<void> _loadPeopleOnly() async {
+    try {
+      final api = ref.read(apiClientProvider);
+      await api.ensureFreshSession();
+      final res = await api.getExplorePeopleSummary();
+      if (!mounted) return;
+      setState(() {
+        _people = res;
+      });
+    } catch (_) {
+      // silent background refresh
+    }
+  }
+
+  Future<void> _loadTagsOnly() async {
+    try {
+      final api = ref.read(apiClientProvider);
+      await api.ensureFreshSession();
+      final res = await api.listTags(page: 1, limit: 20);
+      if (!mounted) return;
+      setState(() {
+        _topTags = res.items;
+        _totalTagsCount = res.total;
+      });
+    } catch (_) {
+      // silent background refresh
+    }
+  }
+
+  Future<void> _load({bool silent = false}) async {
     final seq = ++_loadSeq;
-    if (!silent || _summary == null) {
+    if (!silent || _highlights == null) {
       setState(() {
         _loading = true;
         _error = null;
@@ -97,27 +147,100 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     try {
       final api = ref.read(apiClientProvider);
       await api.ensureFreshSession();
-      final summaryFuture = api.getExploreSummary();
-      final momentsFuture = includeMoments
-          ? api.listMoments().then<MomentsListResponse?>(
-              (v) => v,
-              onError: (_) => null,
-            )
-          : Future<MomentsListResponse?>.value(null);
-      final summary = await summaryFuture;
-      final momentsRes = await momentsFuture;
+      if (!mounted || seq != _loadSeq) return;
+
+      // Fire every Explore section independently so fast sections render progressively
+      // without being blocked by slower domains (such as large tag collections or gear).
+      final momentsTask = api.listMoments().then(
+        (res) {
+          if (!mounted || seq != _loadSeq) return;
+          setState(() {
+            _moments = res.moments;
+          });
+        },
+        onError: (_) {},
+      );
+
+      final duplicatesTask = api.getExploreDuplicatesSummary().then(
+        (res) {
+          if (!mounted || seq != _loadSeq) return;
+          setState(() {
+            _duplicates = res;
+          });
+        },
+        onError: (_) {},
+      );
+
+      final peopleTask = api.getExplorePeopleSummary().then(
+        (res) {
+          if (!mounted || seq != _loadSeq) return;
+          setState(() {
+            _people = res;
+          });
+        },
+        onError: (_) {},
+      );
+
+      final placesTask = api.listPlaces(page: 1, limit: 12).then(
+        (res) {
+          if (!mounted || seq != _loadSeq) return;
+          setState(() {
+            _places = res.items;
+            _totalPlacesCount = res.total;
+          });
+        },
+        onError: (_) {},
+      );
+
+      final gearTask = api.getExploreGear().then(
+        (res) {
+          if (!mounted || seq != _loadSeq) return;
+          setState(() {
+            _gear = res;
+          });
+        },
+        onError: (_) {},
+      );
+
+      final tagsTask = api.listTags(page: 1, limit: 20).then(
+        (res) {
+          if (!mounted || seq != _loadSeq) return;
+          setState(() {
+            _topTags = res.items;
+            _totalTagsCount = res.total;
+          });
+        },
+        onError: (_) {},
+      );
+
+      final highlights = await api.getExploreHighlights();
       if (!mounted || seq != _loadSeq) return;
       setState(() {
-        _summary = summary;
-        if (momentsRes != null) {
-          _moments = momentsRes.moments;
-        }
+        _highlights = highlights;
         _loading = false;
         _error = null;
       });
+
+      if (silent) {
+        await Future.wait([
+          momentsTask,
+          duplicatesTask,
+          peopleTask,
+          placesTask,
+          gearTask,
+          tagsTask,
+        ]);
+      } else {
+        unawaited(momentsTask);
+        unawaited(duplicatesTask);
+        unawaited(peopleTask);
+        unawaited(placesTask);
+        unawaited(gearTask);
+        unawaited(tagsTask);
+      }
     } catch (e) {
       if (!mounted || seq != _loadSeq) return;
-      if (_summary != null && silent) {
+      if (_highlights != null && silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(e.toString())),
         );
@@ -196,8 +319,15 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     if (activeSpaceId != null && activeSpaceId != _lastSpaceId) {
       _lastSpaceId = activeSpaceId;
       _initialLoadDispatched = true;
-      _summary = null;
+      _highlights = null;
       _moments = const [];
+      _duplicates = null;
+      _people = null;
+      _places = const [];
+      _totalPlacesCount = null;
+      _gear = const GearStatsSummary();
+      _topTags = const [];
+      _totalTagsCount = null;
       _error = null;
       _loading = true;
       Future.microtask(_load);
@@ -206,10 +336,10 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       Future.microtask(_load);
     }
 
-    if (_loading && _summary == null) {
+    if (_loading && _highlights == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    if ((_error != null && _summary == null) || _summary == null) {
+    if ((_error != null && _highlights == null) || _highlights == null) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -225,8 +355,12 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       );
     }
 
-    final summary = _summary!;
-    final visibleTopics = summary.topics
+    final highlights = _highlights!;
+    final duplicates = _duplicates;
+    final topPeople = _people?.topPeople ?? const <PersonSummaryRecord>[];
+    final totalPeopleCount = _people?.totalPeopleCount ?? topPeople.length;
+    final unassignedFacesCount = _people?.unassignedFacesCount ?? 0;
+    final visibleTopics = highlights.topics
         .where((t) => t.id != MediaTopic.videos && t.count > 0)
         .toList();
 
@@ -238,15 +372,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           // Zone 1: Quick Access Highlights (matching Web Favorites / 5-Star / Videos cards)
           _HighlightCoverCard(
             title: 'Favorites',
-            subtitle: '${summary.totalFavorites} starred memories',
+            subtitle: '${highlights.totalFavorites} starred memories',
             icon: Icons.favorite,
             accentColor: p.danger,
-            coverUrl: summary.favoriteCoverId != null
-                ? api.buildThumbnailUrl(summary.favoriteCoverId!, size: 'medium')
+            coverUrl: highlights.favoriteCoverId != null
+                ? api.buildThumbnailUrl(
+                    highlights.favoriteCoverId!,
+                    size: 'medium',
+                  )
                 : null,
-            coverCacheKey: summary.favoriteCoverId != null
+            coverCacheKey: highlights.favoriteCoverId != null
                 ? api.buildThumbnailCacheKey(
-                    summary.favoriteCoverId!,
+                    highlights.favoriteCoverId!,
                     size: 'medium',
                   )
                 : null,
@@ -267,15 +404,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           const SizedBox(height: 10),
           _HighlightCoverCard(
             title: 'Top Rated (5 Stars)',
-            subtitle: '${summary.fiveStarCount} master shots',
+            subtitle: '${highlights.fiveStarCount} master shots',
             icon: Icons.star,
             accentColor: p.warning,
-            coverUrl: summary.topRatedCoverId != null
-                ? api.buildThumbnailUrl(summary.topRatedCoverId!, size: 'medium')
+            coverUrl: highlights.topRatedCoverId != null
+                ? api.buildThumbnailUrl(
+                    highlights.topRatedCoverId!,
+                    size: 'medium',
+                  )
                 : null,
-            coverCacheKey: summary.topRatedCoverId != null
+            coverCacheKey: highlights.topRatedCoverId != null
                 ? api.buildThumbnailCacheKey(
-                    summary.topRatedCoverId!,
+                    highlights.topRatedCoverId!,
                     size: 'medium',
                   )
                 : null,
@@ -296,15 +436,15 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           const SizedBox(height: 10),
           _HighlightCoverCard(
             title: 'Motion & Videos',
-            subtitle: '${summary.totalVideos} video recordings',
+            subtitle: '${highlights.totalVideos} video recordings',
             icon: Icons.play_arrow_rounded,
             accentColor: p.accent,
-            coverUrl: summary.videoCoverId != null
-                ? api.buildThumbnailUrl(summary.videoCoverId!, size: 'medium')
+            coverUrl: highlights.videoCoverId != null
+                ? api.buildThumbnailUrl(highlights.videoCoverId!, size: 'medium')
                 : null,
-            coverCacheKey: summary.videoCoverId != null
+            coverCacheKey: highlights.videoCoverId != null
                 ? api.buildThumbnailCacheKey(
-                    summary.videoCoverId!,
+                    highlights.videoCoverId!,
                     size: 'medium',
                   )
                 : null,
@@ -504,8 +644,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            summary.duplicateGroupsCount > 0
-                                ? '${summary.duplicateGroupsCount} group(s) · reclaim ${formatDuplicateBytes(summary.duplicateReclaimableBytes)}'
+                            (duplicates?.duplicateGroupsCount ?? 0) > 0
+                                ? '${duplicates!.duplicateGroupsCount} group(s) · reclaim ${formatDuplicateBytes(duplicates.duplicateReclaimableBytes)}'
                                 : 'Review exact duplicates and burst shots',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -525,13 +665,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           ),
 
           // Zone 3: People & Faces
-          if (summary.topPeople.isNotEmpty ||
-              summary.unassignedFacesCount > 0) ...[
+          if (topPeople.isNotEmpty || unassignedFacesCount > 0) ...[
             const SizedBox(height: 24),
             _SectionHeader(
               icon: Icons.person_outline,
-              title:
-                  'People & Faces (${summary.totalPeopleCount ?? summary.topPeople.length})',
+              title: 'People & Faces ($totalPeopleCount)',
               trailing: TextButton(
                 onPressed: () async {
                   await Navigator.of(context).push(
@@ -539,12 +677,12 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                       builder: (_) => const ExplorePeopleScreen(),
                     ),
                   );
-                  if (mounted) _load(silent: true);
+                  if (mounted) unawaited(_loadPeopleOnly());
                 },
                 child: const Text('View all'),
               ),
             ),
-            if (summary.unassignedFacesCount > 0) ...[
+            if (unassignedFacesCount > 0) ...[
               const SizedBox(height: 6),
               Align(
                 alignment: Alignment.centerLeft,
@@ -555,7 +693,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                     color: p.accent,
                   ),
                   label: Text(
-                    'Review ${summary.unassignedFacesCount} unassigned face(s)',
+                    'Review $unassignedFacesCount unassigned face(s)',
                   ),
                   onPressed: () async {
                     await Navigator.of(context).push(
@@ -563,21 +701,21 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                         builder: (_) => const UnassignedFacesScreen(),
                       ),
                     );
-                    if (mounted) _load(silent: true);
+                    if (mounted) unawaited(_loadPeopleOnly());
                   },
                 ),
               ),
             ],
-            if (summary.topPeople.isNotEmpty) ...[
+            if (topPeople.isNotEmpty) ...[
               const SizedBox(height: 10),
               SizedBox(
                 height: 106,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  itemCount: summary.topPeople.length,
+                  itemCount: topPeople.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 12),
                   itemBuilder: (ctx, idx) {
-                    final person = summary.topPeople[idx];
+                    final person = topPeople[idx];
                     final label = person.name ?? 'Unnamed';
                     return SizedBox(
                       width: 76,
@@ -590,7 +728,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                                   PersonDetailScreen(person: person),
                             ),
                           );
-                          if (mounted) _load(silent: true);
+                          if (mounted) unawaited(_loadPeopleOnly());
                         },
                         child: Column(
                           children: [
@@ -750,7 +888,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           _SectionHeader(
             icon: Icons.place_outlined,
             title:
-                'Places${summary.places.isNotEmpty ? ' (${summary.totalPlacesCount ?? summary.places.length})' : ''}',
+                'Places${_places.isNotEmpty ? ' (${_totalPlacesCount ?? _places.length})' : ''}',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -765,7 +903,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                   icon: const Icon(Icons.map_outlined, size: 16),
                   label: const Text('Map'),
                 ),
-                if (summary.places.isNotEmpty)
+                if (_places.isNotEmpty)
                   TextButton(
                     onPressed: () {
                       Navigator.of(context).push(
@@ -780,7 +918,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          if (summary.places.isEmpty)
+          if (_places.isEmpty)
             Card(
               child: ListTile(
                 leading: CircleAvatar(
@@ -802,10 +940,10 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               height: 132,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: summary.places.length,
+                itemCount: _places.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (ctx, idx) {
-                  final place = summary.places[idx];
+                  final place = _places[idx];
                   return SizedBox(
                     width: 130,
                     child: InkWell(
@@ -922,18 +1060,18 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             ),
 
           // Zone 6: Equipment & Gear Lab
-          if (summary.gear.cameras.isNotEmpty ||
-              summary.gear.lenses.isNotEmpty ||
-              summary.gear.focalLengths.isNotEmpty ||
-              summary.gear.apertures.isNotEmpty ||
-              summary.gear.isos.isNotEmpty) ...[
+          if (_gear.cameras.isNotEmpty ||
+              _gear.lenses.isNotEmpty ||
+              _gear.focalLengths.isNotEmpty ||
+              _gear.apertures.isNotEmpty ||
+              _gear.isos.isNotEmpty) ...[
             const SizedBox(height: 24),
             const _SectionHeader(
               icon: Icons.camera_alt_outlined,
               title: 'Equipment & Gear Lab',
             ),
             const SizedBox(height: 10),
-            if (summary.gear.cameras.isNotEmpty) ...[
+            if (_gear.cameras.isNotEmpty) ...[
               Text(
                 'Cameras',
                 style: TextStyle(
@@ -946,7 +1084,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: summary.gear.cameras.map((c) {
+                children: _gear.cameras.map((c) {
                   return _WebGearPill(
                     icon: Icons.photo_camera_outlined,
                     label: c.label,
@@ -966,7 +1104,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               ),
               const SizedBox(height: 14),
             ],
-            if (summary.gear.lenses.isNotEmpty) ...[
+            if (_gear.lenses.isNotEmpty) ...[
               Text(
                 'Lenses',
                 style: TextStyle(
@@ -979,7 +1117,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: summary.gear.lenses.map((l) {
+                children: _gear.lenses.map((l) {
                   return _WebGearPill(
                     icon: Icons.camera_outlined,
                     label: l.label,
@@ -999,9 +1137,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               ),
               const SizedBox(height: 14),
             ],
-            if (summary.gear.focalLengths.isNotEmpty ||
-                summary.gear.apertures.isNotEmpty ||
-                summary.gear.isos.isNotEmpty)
+            if (_gear.focalLengths.isNotEmpty ||
+                _gear.apertures.isNotEmpty ||
+                _gear.isos.isNotEmpty)
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -1013,7 +1151,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final f in summary.gear.focalLengths)
+                    for (final f in _gear.focalLengths)
                       _WebSpecChip(
                         label: f.label,
                         count: f.count,
@@ -1031,7 +1169,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                           );
                         },
                       ),
-                    for (final a in summary.gear.apertures)
+                    for (final a in _gear.apertures)
                       _WebSpecChip(
                         label: a.label,
                         count: a.count,
@@ -1049,7 +1187,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                           );
                         },
                       ),
-                    for (final iso in summary.gear.isos)
+                    for (final iso in _gear.isos)
                       _WebSpecChip(
                         label: iso.label,
                         count: iso.count,
@@ -1073,12 +1211,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           ],
 
           // Zone 7: Top Tags
-          if (summary.topTags.isNotEmpty) ...[
+          if (_topTags.isNotEmpty) ...[
             const SizedBox(height: 24),
             _SectionHeader(
               icon: Icons.label_outline,
-              title:
-                  'Tags (${summary.totalTagsCount ?? summary.topTags.length})',
+              title: 'Tags (${_totalTagsCount ?? _topTags.length})',
               trailing: TextButton(
                 onPressed: () {
                   Navigator.of(context).push(
@@ -1094,7 +1231,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: summary.topTags.map((tag) {
+              children: _topTags.map((tag) {
                 return _WebTagPill(
                   name: tag.name,
                   count: tag.mediaCount,
@@ -1114,7 +1251,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           ],
 
           // Zone 8: Rating Explorer
-          if (summary.ratingDistribution.isNotEmpty) ...[
+          if (highlights.ratingDistribution.isNotEmpty) ...[
             const SizedBox(height: 24),
             const _SectionHeader(
               icon: Icons.star_outline,
@@ -1124,7 +1261,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             Row(
               children: [5, 4, 3, 2, 1].map((stars) {
                 var count = 0;
-                for (final entry in summary.ratingDistribution) {
+                for (final entry in highlights.ratingDistribution) {
                   if (entry.rating == stars) {
                     count = entry.count;
                     break;

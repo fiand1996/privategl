@@ -1,5 +1,5 @@
 import {
-  ExploreSummaryResponse,
+  ExploreHighlightsResponse,
   MediaGearFilterOptionsResponse,
   MediaItemRecord,
   MediaLocationFilterOptionsResponse,
@@ -8,6 +8,7 @@ import {
   MediaType,
   MlReindexModule,
   PersonRecord,
+  PlaceSummary,
   SmartAlbumRule,
 } from "@repo/contracts";
 import {
@@ -91,7 +92,8 @@ interface SearchResultsCache {
 interface SearchMetadataCache {
   peopleList: PersonRecord[];
   peopleHasMore: boolean;
-  exploreSummary: ExploreSummaryResponse | null;
+  exploreHighlights: ExploreHighlightsResponse | null;
+  topPlaces: PlaceSummary[];
   gearOptions: MediaGearFilterOptionsResponse;
   locationOptions: MediaLocationFilterOptionsResponse;
 }
@@ -142,8 +144,12 @@ export const SearchView: React.FC = () => {
   const [peopleHasMore, setPeopleHasMore] = useState(
     () => initialMeta?.peopleHasMore ?? false,
   );
-  const [exploreSummary, setExploreSummary] = useState<ExploreSummaryResponse | null>(
-    () => initialMeta?.exploreSummary ?? null,
+  const [exploreHighlights, setExploreHighlights] =
+    useState<ExploreHighlightsResponse | null>(
+      () => initialMeta?.exploreHighlights ?? null,
+    );
+  const [topPlaces, setTopPlaces] = useState<PlaceSummary[]>(
+    () => initialMeta?.topPlaces ?? [],
   );
   const [gearOptions, setGearOptions] = useState<MediaGearFilterOptionsResponse>(
     () =>
@@ -254,23 +260,26 @@ export const SearchView: React.FC = () => {
     }
   }, [filters, searchParams, setSearchParams]);
 
-  // Load People avatars & Explore quick-discovery summary once per space
+  // Load People avatars, Explore highlights & top Places once per space
   useEffect(() => {
     let cancelled = false;
     Promise.all([
       api.people.list({ includeHidden: false, page: 1, limit: 60 }),
-      api.explore.getSummary(),
+      api.explore.getHighlights(),
+      api.explore.listPlaces({ page: 1, limit: 6 }),
     ])
-      .then(([peopleRes, summaryRes]) => {
+      .then(([peopleRes, highlightsRes, placesRes]) => {
         if (!cancelled) {
           setPeopleList(peopleRes.items);
           setPeopleHasMore(peopleRes.pagination.hasNext);
-          setExploreSummary(summaryRes);
+          setExploreHighlights(highlightsRes);
+          setTopPlaces(placesRes.items);
           const prevMeta = searchMetadataCache.peek(spaceScope);
           searchMetadataCache.set(spaceScope, {
             peopleList: peopleRes.items,
             peopleHasMore: peopleRes.pagination.hasNext,
-            exploreSummary: summaryRes,
+            exploreHighlights: highlightsRes,
+            topPlaces: placesRes.items,
             gearOptions: prevMeta?.gearOptions ?? {
               makes: [],
               models: [],
@@ -313,7 +322,8 @@ export const SearchView: React.FC = () => {
           searchMetadataCache.set(spaceScope, {
             peopleList: prevMeta?.peopleList ?? [],
             peopleHasMore: prevMeta?.peopleHasMore ?? false,
-            exploreSummary: prevMeta?.exploreSummary ?? null,
+            exploreHighlights: prevMeta?.exploreHighlights ?? null,
+            topPlaces: prevMeta?.topPlaces ?? [],
             gearOptions: gearRes,
             locationOptions: locationRes,
           });
@@ -951,9 +961,9 @@ export const SearchView: React.FC = () => {
                 >
                   <Heart className="h-3.5 w-3.5 text-danger fill-current" />
                   <span>Favorites</span>
-                  {exploreSummary && (
+                  {exploreHighlights && (
                     <span className="text-[11px] font-mono text-content-muted">
-                      ({exploreSummary.totalFavorites})
+                      ({exploreHighlights.totalFavorites})
                     </span>
                   )}
                 </button>
@@ -967,9 +977,9 @@ export const SearchView: React.FC = () => {
                 >
                   <Video className="h-3.5 w-3.5 text-accent" />
                   <span>Videos</span>
-                  {exploreSummary && (
+                  {exploreHighlights && (
                     <span className="text-[11px] font-mono text-content-muted">
-                      ({exploreSummary.totalVideos})
+                      ({exploreHighlights.totalVideos})
                     </span>
                   )}
                 </button>
@@ -983,9 +993,9 @@ export const SearchView: React.FC = () => {
                 >
                   <ImageIcon className="h-3.5 w-3.5 text-accent" />
                   <span>Photos</span>
-                  {exploreSummary && (
+                  {exploreHighlights && (
                     <span className="text-[11px] font-mono text-content-muted">
-                      ({exploreSummary.totalPhotos})
+                      ({exploreHighlights.totalPhotos})
                     </span>
                   )}
                 </button>
@@ -1026,7 +1036,7 @@ export const SearchView: React.FC = () => {
                   <span>Archive</span>
                 </button>
 
-                {exploreSummary && exploreSummary.totalWithOcr > 0 && (
+                {exploreHighlights && exploreHighlights.totalWithOcr > 0 && (
                   <button
                     type="button"
                     onClick={() => setFilters((prev) => ({ ...prev, hasOcr: true }))}
@@ -1035,7 +1045,7 @@ export const SearchView: React.FC = () => {
                     <FileText className="h-3.5 w-3.5 text-accent" />
                     <span>Documents &amp; Text</span>
                     <span className="text-[11px] font-mono text-content-muted">
-                      ({exploreSummary.totalWithOcr})
+                      ({exploreHighlights.totalWithOcr})
                     </span>
                   </button>
                 )}
@@ -1043,14 +1053,14 @@ export const SearchView: React.FC = () => {
             </section>
 
             {/* Places Discovery */}
-            {exploreSummary?.places && exploreSummary.places.length > 0 && (
+            {topPlaces.length > 0 && (
               <section className="space-y-3">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-content-subtle flex items-center gap-2">
                   <MapPin className="h-3.5 w-3.5 text-accent" />
                   Places
                 </h2>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                  {exploreSummary.places.slice(0, 6).map((place) => {
+                  {topPlaces.slice(0, 6).map((place) => {
                     const thumb = place.coverMediaId
                       ? api.photos.getThumbnailUrl(place.coverMediaId, "small")
                       : null;

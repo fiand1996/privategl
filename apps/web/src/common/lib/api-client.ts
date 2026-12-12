@@ -57,11 +57,14 @@ import type {
   DuplicatesResponse,
   EditPhotoInput,
   EditPhotoResult,
-  ExploreSummaryResponse,
+  ExploreDuplicatesSummaryResponse,
+  ExploreHighlightsResponse,
+  ExplorePeopleSummaryResponse,
   FolderBrowseResponse,
   FolderSortOption,
   FolderSubdirectory,
   FolderUploadResult,
+  GearStatsSummary,
   HealthCheckResult,
   ImageEditProviderConfig,
   LibraryRecord,
@@ -856,7 +859,12 @@ export const api = {
   },
 
   explore: {
-    getSummary: () => api.get<ExploreSummaryResponse>("/explore/summary"),
+    getHighlights: () => api.get<ExploreHighlightsResponse>("/explore/highlights"),
+    getDuplicatesSummary: () =>
+      api.get<ExploreDuplicatesSummaryResponse>("/explore/duplicates/summary"),
+    getPeopleSummary: () =>
+      api.get<ExplorePeopleSummaryResponse>("/explore/people-summary"),
+    getGear: () => api.get<GearStatsSummary>("/explore/gear"),
     listPlaces: (query?: { page?: number; limit?: number; search?: string }) =>
       api.get<PaginatedItemsResponse<PlaceSummary>>(
         "/explore/places",

@@ -20,7 +20,8 @@ class SearchSessionState {
     this.hasMore = false,
     this.scrollOffset = 0,
     this.dirty = false,
-    this.summary,
+    this.highlights,
+    this.places = const [],
     this.people = const [],
     this.gearOptions = const MediaGearFilterOptionsResponse(),
     this.locationOptions = const MediaLocationFilterOptionsResponse(),
@@ -37,7 +38,8 @@ class SearchSessionState {
   final double scrollOffset;
   final bool dirty;
 
-  final ExploreSummaryResponse? summary;
+  final ExploreHighlightsResponse? highlights;
+  final List<PlaceSummary> places;
   final List<PersonSummaryRecord> people;
   final MediaGearFilterOptionsResponse gearOptions;
   final MediaLocationFilterOptionsResponse locationOptions;
@@ -54,7 +56,8 @@ class SearchSessionState {
     bool? hasMore,
     double? scrollOffset,
     bool? dirty,
-    ExploreSummaryResponse? summary,
+    ExploreHighlightsResponse? highlights,
+    List<PlaceSummary>? places,
     List<PersonSummaryRecord>? people,
     MediaGearFilterOptionsResponse? gearOptions,
     MediaLocationFilterOptionsResponse? locationOptions,
@@ -70,7 +73,8 @@ class SearchSessionState {
       hasMore: hasMore ?? this.hasMore,
       scrollOffset: scrollOffset ?? this.scrollOffset,
       dirty: dirty ?? this.dirty,
-      summary: summary ?? this.summary,
+      highlights: highlights ?? this.highlights,
+      places: places ?? this.places,
       people: people ?? this.people,
       gearOptions: gearOptions ?? this.gearOptions,
       locationOptions: locationOptions ?? this.locationOptions,
@@ -146,7 +150,8 @@ class SearchSessionNotifier extends Notifier<SearchSessionState> {
 
   void saveMetadata({
     required String? spaceId,
-    required ExploreSummaryResponse summary,
+    required ExploreHighlightsResponse highlights,
+    required List<PlaceSummary> places,
     required List<PersonSummaryRecord> people,
     required MediaGearFilterOptionsResponse gearOptions,
     required MediaLocationFilterOptionsResponse locationOptions,
@@ -154,7 +159,8 @@ class SearchSessionNotifier extends Notifier<SearchSessionState> {
   }) {
     state = state.copyWith(
       spaceId: spaceId,
-      summary: summary,
+      highlights: highlights,
+      places: places,
       people: people,
       gearOptions: gearOptions,
       locationOptions: locationOptions,

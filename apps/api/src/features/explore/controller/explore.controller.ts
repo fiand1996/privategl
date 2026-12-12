@@ -7,14 +7,56 @@ import {
 } from "../dto/explore.dto.js";
 
 export class ExploreController {
-  public static async getSummary(
+  public static async getHighlights(
     req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;
-      const data = await ExploreService.getSummary(spaceId);
+      const data = await ExploreService.getHighlights(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async getDuplicatesSummary(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.getDuplicatesSummary(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async getPeopleSummary(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.getPeopleSummary(spaceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async getGear(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const data = await ExploreService.getGear(spaceId);
       res.json({ success: true, data });
     } catch (err) {
       next(err);

@@ -5,25 +5,158 @@ import { buildPaginationMeta } from "../../../common/utils/index.js";
 import { tags, mediaTags } from "../schema/tag.schema.js";
 import { activeMediaCondition, mediaItems } from "../../photos/schema/photo.schema.js";
 import { SearchIndexService } from "../../photos/service/search-index.service.js";
+import { sseManager } from "../../../common/sse/sse-manager.js";
 import {
   TagRecord,
   CreateTagInput,
   PaginatedItemsResponse,
+  SseEventType,
   UpdateTagInput,
 } from "@repo/contracts";
 import type { ListTagsQueryInput } from "../dto/tag.dto.js";
 import { NotFoundError, BadRequestError } from "../../../common/errors/index.js";
 
+const TAG_LIST_CACHE_TTL_MS = 5 * 60_000;
+const TAG_ML_REVALIDATE_COOLDOWN_MS = 30_000;
+
+interface TagListCacheEntry {
+  data: PaginatedItemsResponse<TagRecord>;
+  computedAt: number;
+  expiresAt: number;
+  dirty: boolean;
+}
+
 export class TagService {
+  private static listCache = new Map<string, TagListCacheEntry>();
+  private static listEpochs = new Map<string, number>();
+  private static listDirtyEpochs = new Map<string, number>();
+  private static cacheListenerRegistered = false;
+
+  private static ensureCacheListener(): void {
+    if (this.cacheListenerRegistered) return;
+    this.cacheListenerRegistered = true;
+    sseManager.onBroadcast((event, data) => {
+      if (
+        event === SseEventType.PING ||
+        event === SseEventType.SYSTEM_NOTICE ||
+        event === SseEventType.ML_UPDATED ||
+        event === SseEventType.PEOPLE_UPDATED ||
+        event === SseEventType.ALBUM_UPDATED
+      ) {
+        return;
+      }
+      if (event === SseEventType.SCAN_PROGRESS) {
+        const status = (data as { status?: string })?.status;
+        if (status && status !== "completed" && status !== "failed") return;
+      }
+      const payload = data as { spaceId?: string; source?: string } | undefined;
+      const spaceId = payload?.spaceId;
+      if (event === SseEventType.TAG_UPDATED && payload?.source === "ml") {
+        this.markCacheDirty(spaceId);
+        return;
+      }
+      this.invalidateCache(spaceId);
+    });
+  }
+
+  private static markCacheDirty(spaceId?: string): void {
+    if (spaceId) {
+      this.listDirtyEpochs.set(spaceId, (this.listDirtyEpochs.get(spaceId) ?? 0) + 1);
+      const prefix = `${spaceId}:`;
+      for (const [key, entry] of this.listCache.entries()) {
+        if (key.startsWith(prefix)) entry.dirty = true;
+      }
+      return;
+    }
+    for (const [key, entry] of this.listCache.entries()) {
+      const sid = key.slice(0, key.indexOf(":"));
+      this.listDirtyEpochs.set(sid, (this.listDirtyEpochs.get(sid) ?? 0) + 1);
+      entry.dirty = true;
+    }
+  }
+
+  public static invalidateCache(spaceId?: string): void {
+    if (spaceId) {
+      this.listEpochs.set(spaceId, (this.listEpochs.get(spaceId) ?? 0) + 1);
+      const prefix = `${spaceId}:`;
+      for (const key of this.listCache.keys()) {
+        if (key.startsWith(prefix)) this.listCache.delete(key);
+      }
+      return;
+    }
+    for (const key of this.listCache.keys()) {
+      const sid = key.slice(0, key.indexOf(":"));
+      this.listEpochs.set(sid, (this.listEpochs.get(sid) ?? 0) + 1);
+    }
+    this.listCache.clear();
+  }
+
   public static async list(
     spaceId: string,
     query: Partial<ListTagsQueryInput> = {}
   ): Promise<PaginatedItemsResponse<TagRecord>> {
+    this.ensureCacheListener();
     const page = query.page ?? 1;
     const limit = query.limit ?? 100;
-    const offset = (page - 1) * limit;
     const searchTerm = query.search?.trim();
     const searchPattern = searchTerm ? `%${searchTerm.toLowerCase()}%` : null;
+
+    const isCacheable = !searchPattern && page === 1 && limit <= 100;
+    const cacheKey = isCacheable ? `${spaceId}:${limit}` : null;
+
+    if (cacheKey) {
+      const now = Date.now();
+      const cached = this.listCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) {
+        if (cached.dirty && now - cached.computedAt >= TAG_ML_REVALIDATE_COOLDOWN_MS) {
+          // Stale-while-revalidate on next tick so ML bursts never block the response
+          setImmediate(() => {
+            try {
+              const startHard = this.listEpochs.get(spaceId) ?? 0;
+              const startDirty = this.listDirtyEpochs.get(spaceId) ?? 0;
+              const fresh = this.computeList(spaceId, page, limit, null);
+              if ((this.listEpochs.get(spaceId) ?? 0) === startHard) {
+                const ts = Date.now();
+                this.listCache.set(cacheKey, {
+                  data: fresh,
+                  computedAt: ts,
+                  expiresAt: ts + TAG_LIST_CACHE_TTL_MS,
+                  dirty: (this.listDirtyEpochs.get(spaceId) ?? 0) !== startDirty,
+                });
+              }
+            } catch {
+              // ignore background refresh failure
+            }
+          });
+        }
+        return cached.data;
+      }
+    }
+
+    const startHard = this.listEpochs.get(spaceId) ?? 0;
+    const startDirty = this.listDirtyEpochs.get(spaceId) ?? 0;
+    const result = this.computeList(spaceId, page, limit, searchPattern);
+
+    if (cacheKey && (this.listEpochs.get(spaceId) ?? 0) === startHard) {
+      const now = Date.now();
+      this.listCache.set(cacheKey, {
+        data: result,
+        computedAt: now,
+        expiresAt: now + TAG_LIST_CACHE_TTL_MS,
+        dirty: (this.listDirtyEpochs.get(spaceId) ?? 0) !== startDirty,
+      });
+    }
+
+    return result;
+  }
+
+  private static computeList(
+    spaceId: string,
+    page: number,
+    limit: number,
+    searchPattern: string | null
+  ): PaginatedItemsResponse<TagRecord> {
+    const offset = (page - 1) * limit;
 
     const conditions = [eq(tags.spaceId, spaceId)];
     if (searchPattern) {
@@ -167,6 +300,7 @@ export class TagService {
       })
       .run();
 
+    this.invalidateCache(spaceId);
     return this.getById(id, spaceId);
   }
 
@@ -188,6 +322,7 @@ export class TagService {
     if (updates.name) {
       SearchIndexService.syncByTagId(id);
     }
+    this.invalidateCache(spaceId);
     return this.getById(id, spaceId);
   }
 
@@ -203,5 +338,6 @@ export class TagService {
     if (affectedIds.length > 0) {
       SearchIndexService.syncMediaIds(affectedIds);
     }
+    this.invalidateCache(spaceId);
   }
 }

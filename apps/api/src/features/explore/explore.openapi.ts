@@ -1,5 +1,10 @@
 import type { RouteDoc } from "../../common/openapi/helpers.js";
-import { ExploreSummaryResponseSchema } from "../../common/openapi/response-schemas.js";
+import {
+  ExploreDuplicatesSummaryResponseSchema,
+  ExploreGearResponseSchema,
+  ExploreHighlightsResponseSchema,
+  ExplorePeopleSummaryResponseSchema,
+} from "../../common/openapi/response-schemas.js";
 import {
   DismissDuplicateGroupSchema,
   ExploreListQuerySchema,
@@ -8,12 +13,39 @@ import {
 export const exploreOpenApiRoutes: RouteDoc[] = [
   {
     method: "get",
-    path: "/explore/summary",
+    path: "/explore/highlights",
     tag: "Explore",
-    summary: "Get Explore summary (topics, gear, places, people, tags, duplicate stats)",
+    summary: "Get Explore quick highlights, cover IDs, rating distribution, smart topics, and pending places count",
     spaceScoped: true,
     role: "viewer",
-    responseSchema: ExploreSummaryResponseSchema,
+    responseSchema: ExploreHighlightsResponseSchema,
+  },
+  {
+    method: "get",
+    path: "/explore/duplicates/summary",
+    tag: "Explore",
+    summary: "Get exact SHA-256 duplicate group count and reclaimable bytes summary",
+    spaceScoped: true,
+    role: "viewer",
+    responseSchema: ExploreDuplicatesSummaryResponseSchema,
+  },
+  {
+    method: "get",
+    path: "/explore/people-summary",
+    tag: "Explore",
+    summary: "Get top people preview, total people count, and unassigned faces count",
+    spaceScoped: true,
+    role: "viewer",
+    responseSchema: ExplorePeopleSummaryResponseSchema,
+  },
+  {
+    method: "get",
+    path: "/explore/gear",
+    tag: "Explore",
+    summary: "Get camera, lens, focal length, aperture, and ISO EXIF gear stats",
+    spaceScoped: true,
+    role: "viewer",
+    responseSchema: ExploreGearResponseSchema,
   },
   {
     method: "get",
@@ -31,7 +63,6 @@ export const exploreOpenApiRoutes: RouteDoc[] = [
     summary: "List exact SHA-256 duplicate media groups",
     spaceScoped: true,
     role: "viewer",
-    responseSchema: ExploreSummaryResponseSchema,
   },
   {
     method: "get",
@@ -48,7 +79,6 @@ export const exploreOpenApiRoutes: RouteDoc[] = [
     summary: "List visual near-duplicates (ML) and rapid camera burst groups",
     spaceScoped: true,
     role: "viewer",
-    responseSchema: ExploreSummaryResponseSchema,
   },
   {
     method: "post",

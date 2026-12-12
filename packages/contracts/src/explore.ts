@@ -6,7 +6,6 @@ import type {
 } from "./enums.js";
 import type { PersonRecord } from "./people.js";
 import type { MediaItemRecord, MediaTimelineGroup } from "./photos.js";
-import type { TagRecord } from "./tags.js";
 
 // ==========================================
 // Explore Discovery DTOs
@@ -37,7 +36,7 @@ export interface PlaceSummary {
   coverMediaId: string | null;
 }
 
-export interface ExploreSummaryResponse {
+export interface ExploreHighlightsResponse {
   totalPhotos: number;
   totalVideos: number;
   totalFavorites: number;
@@ -46,18 +45,19 @@ export interface ExploreSummaryResponse {
   topRatedCoverId: string | null;
   videoCoverId: string | null;
   totalAlbums: number;
-  duplicateGroupsCount: number;
-  duplicateReclaimableBytes: number;
   ratingDistribution: { rating: number; count: number }[];
   topics: SmartTopicSummary[];
-  places: PlaceSummary[];
   geotaggedPendingPlacesCount: number;
-  gear: GearStatsSummary;
-  topTags: TagRecord[];
+}
+
+export interface ExploreDuplicatesSummaryResponse {
+  duplicateGroupsCount: number;
+  duplicateReclaimableBytes: number;
+}
+
+export interface ExplorePeopleSummaryResponse {
   topPeople: PersonRecord[];
-  totalTagsCount?: number;
-  totalPeopleCount?: number;
-  totalPlacesCount?: number;
+  totalPeopleCount: number;
   unassignedFacesCount: number;
 }
 

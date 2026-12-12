@@ -125,30 +125,41 @@ export async function executeReadTool(
     }
 
     case "get_gallery_summary": {
-      const summary = await ExploreService.getSummary(ctx.spaceId);
+      const [highlights, placesRes, gear, tagsRes, peopleRes] = await Promise.all([
+        ExploreService.getHighlights(ctx.spaceId),
+        ExploreService.listPlaces(ctx.spaceId, { page: 1, limit: 15 }),
+        ExploreService.getGear(ctx.spaceId),
+        TagService.list(ctx.spaceId, { page: 1, limit: 15 }),
+        PeopleService.list(ctx.spaceId, {
+          page: 1,
+          limit: 15,
+          includeHidden: false,
+          nonEmpty: true,
+        }),
+      ]);
       return {
         llmResultJson: JSON.stringify({
-          totalPhotos: summary.totalPhotos,
-          totalVideos: summary.totalVideos,
-          totalFavorites: summary.totalFavorites,
-          totalWithOcr: summary.totalWithOcr,
-          totalAlbums: summary.totalAlbums,
-          topPlaces: summary.places.slice(0, 15).map((p) => ({
+          totalPhotos: highlights.totalPhotos,
+          totalVideos: highlights.totalVideos,
+          totalFavorites: highlights.totalFavorites,
+          totalWithOcr: highlights.totalWithOcr,
+          totalAlbums: highlights.totalAlbums,
+          topPlaces: placesRes.items.map((p) => ({
             label: p.label,
             city: p.city,
             country: p.country,
             count: p.count,
           })),
           gear: {
-            cameras: summary.gear.cameras.slice(0, 10),
-            lenses: summary.gear.lenses.slice(0, 10),
+            cameras: gear.cameras.slice(0, 10),
+            lenses: gear.lenses.slice(0, 10),
           },
-          topTags: summary.topTags.slice(0, 15).map((t) => ({
+          topTags: tagsRes.items.map((t) => ({
             id: t.id,
             name: t.name,
             mediaCount: t.mediaCount,
           })),
-          topPeople: summary.topPeople.slice(0, 15).map((p) => ({
+          topPeople: peopleRes.items.map((p) => ({
             id: p.id,
             name: p.name,
             mediaCount: p.mediaCount,
