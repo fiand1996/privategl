@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   AlbumType,
   DetectionSource,
@@ -10,8 +9,9 @@ import {
   UserRole,
   UserStatus,
 } from "@repo/contracts";
-import { AppearanceSettingsSchema } from "../../features/auth/dto/auth.dto.js";
+import { z } from "zod";
 import { SmartAlbumRuleSchema } from "../../features/albums/dto/album.dto.js";
+import { AppearanceSettingsSchema } from "../../features/auth/dto/auth.dto.js";
 
 export const PaginationMetaSchema = z.object({
   page: z.number(),
@@ -58,8 +58,8 @@ export const AuthUserSchema = z.object({
   id: z.string(),
   username: z.string(),
   email: z.string().nullable().optional(),
-  role: z.nativeEnum(UserRole),
-  status: z.nativeEnum(UserStatus),
+  role: z.enum(UserRole),
+  status: z.enum(UserStatus),
   twoFactorEnabled: z.boolean().optional(),
   appearance: AppearanceSettingsSchema.nullable().optional(),
   lastLoginAt: z.string().nullable().optional(),
@@ -82,7 +82,7 @@ export const LoginResultSchema = z.union([
 ]);
 
 export const SpaceMlConfigSchema = z.object({
-  preset: z.nativeEnum(SpaceMlPreset),
+  preset: z.enum(SpaceMlPreset),
   enableSemanticSearch: z.boolean(),
   enableOcr: z.boolean(),
   enableFaceDetection: z.boolean(),
@@ -95,7 +95,7 @@ export const SpaceRecordSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   isDefault: z.boolean(),
-  role: z.nativeEnum(SpaceRole),
+  role: z.enum(SpaceRole),
   libraryCount: z.number(),
   memberCount: z.number(),
   mlConfig: SpaceMlConfigSchema,
@@ -125,7 +125,7 @@ export const MediaFaceRecordSchema = z.object({
   personName: z.string().nullable(),
   boundingBox: BoundingBoxSchema.nullable(),
   confidence: z.number().nullable(),
-  detectionSource: z.nativeEnum(DetectionSource),
+  detectionSource: z.enum(DetectionSource),
   modelName: z.string().nullable(),
   createdAt: z.string(),
 });
@@ -137,7 +137,7 @@ export const MediaItemRecordSchema = z.object({
   filename: z.string(),
   relativePath: z.string(),
   absolutePath: z.string(),
-  mediaType: z.nativeEnum(MediaType),
+  mediaType: z.enum(MediaType),
   mimeType: z.string(),
   sizeBytes: z.number(),
   width: z.number().nullable(),
@@ -197,7 +197,7 @@ export const AlbumRecordSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().nullable(),
-  albumType: z.nativeEnum(AlbumType),
+  albumType: z.enum(AlbumType),
   directoryPath: z.string().nullable(),
   libraryId: z.string().nullable(),
   coverMediaId: z.string().nullable(),
@@ -235,14 +235,16 @@ export const ExploreSummaryResponseSchema = z.object({
   totalAlbums: z.number(),
   duplicateGroupsCount: z.number(),
   duplicateReclaimableBytes: z.number(),
-  ratingDistribution: z.array(z.object({ rating: z.number(), count: z.number() })),
+  ratingDistribution: z.array(
+    z.object({ rating: z.number(), count: z.number() }),
+  ),
   topics: z.array(
     z.object({
-      id: z.nativeEnum(MediaTopic),
+      id: z.enum(MediaTopic),
       title: z.string(),
       description: z.string(),
       count: z.number(),
-    })
+    }),
   ),
   places: z.array(
     z.object({
@@ -253,7 +255,7 @@ export const ExploreSummaryResponseSchema = z.object({
       label: z.string(),
       count: z.number(),
       coverMediaId: z.string().nullable(),
-    })
+    }),
   ),
   geotaggedPendingPlacesCount: z.number(),
   gear: z.object({
@@ -282,7 +284,7 @@ export const FolderBrowseResponseSchema = z.object({
       path: z.string(),
       itemCount: z.number(),
       coverMediaId: z.string().nullable(),
-    })
+    }),
   ),
   media: z.array(MediaItemRecordSchema),
   totalFolders: z.number(),
@@ -305,7 +307,7 @@ export const LibraryRecordSchema = z.object({
   isEnabled: z.boolean(),
   autoScan: z.boolean(),
   lastScannedAt: z.string().nullable(),
-  scanStatus: z.nativeEnum(ScanStatus),
+  scanStatus: z.enum(ScanStatus),
   itemCount: z.number(),
   thumbnailCount: z.number().optional(),
   coverMediaId: z.string().nullable().optional(),

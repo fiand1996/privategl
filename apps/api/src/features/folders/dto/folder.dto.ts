@@ -1,5 +1,5 @@
-import { z } from "zod";
 import { FolderSortOption, MoveConflictStrategy } from "@repo/contracts";
+import { z } from "zod";
 
 function parseStringArrayField(val: unknown): string[] {
   if (Array.isArray(val)) return val.map(String).filter(Boolean);
@@ -27,10 +27,7 @@ export const BrowseFolderSchema = z.object({
   path: z.string().optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(120),
-  sort: z
-    .nativeEnum(FolderSortOption)
-    .optional()
-    .default(FolderSortOption.NAME_ASC),
+  sort: z.enum(FolderSortOption).optional().default(FolderSortOption.NAME_ASC),
   q: z.string().trim().max(120).optional(),
 });
 
@@ -76,7 +73,7 @@ export const MoveEntriesSchema = z.object({
   targetLibraryId: z.string().min(1, "Target library ID is required"),
   targetPath: z.string().optional(),
   conflictStrategy: z
-    .nativeEnum(MoveConflictStrategy)
+    .enum(MoveConflictStrategy)
     .default(MoveConflictStrategy.RENAME),
 });
 
@@ -87,7 +84,7 @@ export const CopyEntriesSchema = z.object({
   targetLibraryId: z.string().min(1, "Target library ID is required"),
   targetPath: z.string().optional(),
   conflictStrategy: z
-    .nativeEnum(MoveConflictStrategy)
+    .enum(MoveConflictStrategy)
     .default(MoveConflictStrategy.RENAME),
 });
 
@@ -100,8 +97,14 @@ export const DeleteEntriesSchema = z.object({
 
 export const DownloadEntriesZipSchema = z.object({
   libraryId: z.string().min(1, "Library ID is required"),
-  folderPaths: z.preprocess(parseStringArrayField, z.array(z.string().min(1))).optional().default([]),
-  mediaIds: z.preprocess(parseStringArrayField, z.array(z.string().min(1))).optional().default([]),
+  folderPaths: z
+    .preprocess(parseStringArrayField, z.array(z.string().min(1)))
+    .optional()
+    .default([]),
+  mediaIds: z
+    .preprocess(parseStringArrayField, z.array(z.string().min(1)))
+    .optional()
+    .default([]),
   archiveName: z.string().trim().max(120).optional(),
 });
 

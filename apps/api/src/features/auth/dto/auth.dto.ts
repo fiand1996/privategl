@@ -1,13 +1,13 @@
-import { z } from "zod";
 import { AccentPreset, ThemeMode, UiDensity, UserRole } from "@repo/contracts";
+import { z } from "zod";
 
 export { UserRole };
 
 export const AppearanceSettingsSchema = z.object({
-  theme: z.nativeEnum(ThemeMode),
-  accent: z.nativeEnum(AccentPreset),
+  theme: z.enum(ThemeMode),
+  accent: z.enum(AccentPreset),
   customAccent: z.string().regex(/^#[\da-fA-F]{6}$/),
-  density: z.nativeEnum(UiDensity),
+  density: z.enum(UiDensity),
 });
 
 export const LoginSchema = z.object({
