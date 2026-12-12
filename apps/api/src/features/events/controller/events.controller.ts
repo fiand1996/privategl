@@ -1,13 +1,13 @@
-import type { Request, Response, NextFunction } from "express";
+import { SseEventType } from "@repo/contracts";
+import type { NextFunction, Request, Response } from "express";
 import crypto from "node:crypto";
+import { z } from "zod";
 import { sseManager } from "../../../common/sse/sse-manager.js";
 import { AuthService } from "../../auth/service/auth.service.js";
 import { ScannerService } from "../../libraries/service/scanner.service.js";
-import { SseEventType } from "@repo/contracts";
-import { z } from "zod";
 
 const BroadcastSchema = z.object({
-  event: z.nativeEnum(SseEventType).default(SseEventType.SYSTEM_NOTICE),
+  event: z.enum(SseEventType).default(SseEventType.SYSTEM_NOTICE),
   message: z.string().min(1).max(500),
   data: z.record(z.string(), z.unknown()).optional(),
 });

@@ -1,8 +1,8 @@
-import { z } from "zod";
 import { MediaTimelineView, MlReindexModule } from "@repo/contracts";
+import { z } from "zod";
 
 export const ReindexMlSchema = z.object({
-  modules: z.array(z.nativeEnum(MlReindexModule)).optional(),
+  modules: z.array(z.enum(MlReindexModule)).optional(),
   mediaIds: z.array(z.string().min(1)).max(5000).optional(),
 });
 
@@ -16,7 +16,7 @@ export const SearchByRegionSchema = z.object({
     width: z.number().gt(0).max(1),
     height: z.number().gt(0).max(1),
   }),
-  view: z.nativeEnum(MediaTimelineView).optional(),
+  view: z.enum(MediaTimelineView).optional(),
   limit: z.number().int().min(1).max(300).optional(),
 });
 

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   ASSISTANT_ACTION_DECISIONS,
   ASSISTANT_DEPLOYMENT_MODES,
@@ -13,26 +12,33 @@ import {
   AssistantProviderProtocol,
   AssistantVisionImageSize,
 } from "@repo/contracts";
+import { z } from "zod";
 
 const CapabilitiesPatchSchema = z.object({
   supportsStreaming: z.boolean().optional(),
   supportsTools: z.boolean().optional(),
   supportsVision: z.boolean().optional(),
-  maxContextTokens: z.number().int().positive().max(2_000_000).nullable().optional(),
+  maxContextTokens: z
+    .number()
+    .int()
+    .positive()
+    .max(2_000_000)
+    .nullable()
+    .optional(),
 });
 
 const PrivacyPatchSchema = z.object({
   allowMetadataContext: z.boolean().optional(),
   allowOcrContext: z.boolean().optional(),
   allowVisionImages: z.boolean().optional(),
-  maxVisionImageSize: z.nativeEnum(AssistantVisionImageSize).optional(),
+  maxVisionImageSize: z.enum(AssistantVisionImageSize).optional(),
 });
 
 export const CreateAssistantProviderSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  preset: z.nativeEnum(AssistantProviderPreset),
-  protocol: z.nativeEnum(AssistantProviderProtocol),
-  deploymentMode: z.nativeEnum(AssistantDeploymentMode),
+  preset: z.enum(AssistantProviderPreset),
+  protocol: z.enum(AssistantProviderProtocol),
+  deploymentMode: z.enum(AssistantDeploymentMode),
   baseUrl: z.string().trim().url().max(500),
   model: z.string().trim().min(1).max(160),
   apiKey: z.string().trim().max(500).nullable().optional(),
@@ -44,9 +50,9 @@ export const CreateAssistantProviderSchema = z.object({
 
 export const UpdateAssistantProviderSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
-  preset: z.nativeEnum(AssistantProviderPreset).optional(),
-  protocol: z.nativeEnum(AssistantProviderProtocol).optional(),
-  deploymentMode: z.nativeEnum(AssistantDeploymentMode).optional(),
+  preset: z.enum(AssistantProviderPreset).optional(),
+  protocol: z.enum(AssistantProviderProtocol).optional(),
+  deploymentMode: z.enum(AssistantDeploymentMode).optional(),
   baseUrl: z.string().trim().url().max(500).optional(),
   model: z.string().trim().min(1).max(160).optional(),
   apiKey: z.string().trim().max(500).nullable().optional(),
@@ -59,7 +65,7 @@ export const UpdateAssistantProviderSchema = z.object({
 
 export const TestAssistantProviderSchema = z.object({
   providerId: z.string().trim().min(1).optional(),
-  protocol: z.nativeEnum(AssistantProviderProtocol).optional(),
+  protocol: z.enum(AssistantProviderProtocol).optional(),
   baseUrl: z.string().trim().url().max(500).optional(),
   model: z.string().trim().min(1).max(160).optional(),
   apiKey: z.string().trim().max(500).nullable().optional(),
@@ -74,7 +80,7 @@ export const UpdateSpaceAssistantPolicySchema = z.object({
 });
 
 export const AssistantPageContextSchema = z.object({
-  type: z.nativeEnum(AssistantPageContextType),
+  type: z.enum(AssistantPageContextType),
   path: z.string().trim().min(1).max(500),
   albumId: z.string().trim().min(1).max(120).optional(),
   albumName: z.string().trim().max(200).optional(),
@@ -99,7 +105,7 @@ export const AssistantConfirmActionSchema = z.object({
   conversationId: z.string().trim().min(1),
   messageId: z.string().trim().min(1),
   actionId: z.string().trim().min(1),
-  decision: z.nativeEnum(AssistantActionDecision),
+  decision: z.enum(AssistantActionDecision),
 });
 
 export {

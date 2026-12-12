@@ -38,7 +38,7 @@ Every backend feature in `apps/api/src/features/<feature>/` follows:
 ### 3. Contracts & Enum Discipline
 
 - Finite states (roles, statuses, `MediaType`, `AlbumType`, `ScanStatus`, `ScanType`, `MomentKind`, `SseEventType`, etc.) MUST be defined as explicit `enum` + `as const` tuple arrays in `@repo/contracts`.
-- Drizzle columns bind `{ enum: MY_TUPLE }` and Zod schemas enforce `z.nativeEnum(MyEnum)`. Avoid ad-hoc string unions.
+- Drizzle columns bind `{ enum: MY_TUPLE }` and Zod schemas enforce `z.enum(MyEnum)`. Avoid ad-hoc string unions.
 
 ### 4. Database Performance, Transactions & Migrations
 

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   DateGrouping,
   ImageEditProviderPreset,
@@ -10,19 +9,26 @@ import {
   PhotoAiEditAction,
   PhotoEditSaveMode,
 } from "@repo/contracts";
+import { z } from "zod";
 
 export const QueryPhotosSchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  dateGrouping: z.nativeEnum(DateGrouping).default(DateGrouping.DAY),
-  view: z.nativeEnum(MediaTimelineView).default(MediaTimelineView.LIBRARY),
-  favoriteOnly: z.preprocess((v) => v === "true" || v === true, z.boolean().optional()),
-  hasOcr: z.preprocess((v) => v === "true" || v === true, z.boolean().optional()),
+  dateGrouping: z.enum(DateGrouping).default(DateGrouping.DAY),
+  view: z.enum(MediaTimelineView).default(MediaTimelineView.LIBRARY),
+  favoriteOnly: z.preprocess(
+    (v) => v === "true" || v === true,
+    z.boolean().optional(),
+  ),
+  hasOcr: z.preprocess(
+    (v) => v === "true" || v === true,
+    z.boolean().optional(),
+  ),
   rating: z.coerce.number().int().min(0).max(5).optional(),
   minRating: z.coerce.number().int().min(1).max(5).optional(),
   mediaType: z.enum(MEDIA_TYPES).optional(),
   search: z.string().optional(),
-  searchType: z.nativeEnum(MediaSearchType).optional(),
+  searchType: z.enum(MediaSearchType).optional(),
   similarToId: z.string().optional(),
   cameraMake: z.string().optional(),
   cameraModel: z.string().optional(),
@@ -32,17 +38,16 @@ export const QueryPhotosSchema = z.object({
   iso: z.coerce.number().int().optional(),
   tagId: z.string().optional(),
   personId: z.string().optional(),
-  personIds: z
-    .preprocess((val) => {
-      if (Array.isArray(val)) return val.map(String).filter(Boolean);
-      if (typeof val === "string") {
-        return val
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-      }
-      return undefined;
-    }, z.array(z.string()).optional()),
+  personIds: z.preprocess((val) => {
+    if (Array.isArray(val)) return val.map(String).filter(Boolean);
+    if (typeof val === "string") {
+      return val
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return undefined;
+  }, z.array(z.string()).optional()),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
   north: z.coerce.number().min(-90).max(90).optional(),
@@ -54,15 +59,20 @@ export const QueryPhotosSchema = z.object({
   locationCountry: z.string().optional(),
   albumId: z.string().optional(),
   folderPath: z.string().optional(),
-  topic: z.nativeEnum(MediaTopic).optional(),
+  topic: z.enum(MediaTopic).optional(),
 });
 export type QueryPhotosInput = z.infer<typeof QueryPhotosSchema>;
 
 export const QueryGearFilterOptionsSchema = z.object({
-  view: z.nativeEnum(MediaTimelineView).default(MediaTimelineView.LIBRARY),
-  favoriteOnly: z.preprocess((v) => v === "true" || v === true, z.boolean().optional()),
+  view: z.enum(MediaTimelineView).default(MediaTimelineView.LIBRARY),
+  favoriteOnly: z.preprocess(
+    (v) => v === "true" || v === true,
+    z.boolean().optional(),
+  ),
 });
-export type QueryGearFilterOptionsInput = z.infer<typeof QueryGearFilterOptionsSchema>;
+export type QueryGearFilterOptionsInput = z.infer<
+  typeof QueryGearFilterOptionsSchema
+>;
 
 export const QueryMapClustersSchema = z.object({
   zoom: z.coerce.number().int().min(1).max(18).default(3),
@@ -148,7 +158,7 @@ const CropRectSchema = z.object({
 
 export const AiEditPreviewSchema = z
   .object({
-    action: z.nativeEnum(PhotoAiEditAction),
+    action: z.enum(PhotoAiEditAction),
     rotate: RotateSchema.optional(),
     crop: CropRectSchema.optional(),
     prompt: z.string().trim().min(1).max(1000).optional(),
@@ -159,14 +169,14 @@ export const AiEditPreviewSchema = z
       data.action !== PhotoAiEditAction.PROMPT_EDIT || Boolean(data.prompt),
     {
       message: "A prompt is required for prompt-based image editing",
-    }
+    },
   );
 export type AiEditPreviewDtoInput = z.infer<typeof AiEditPreviewSchema>;
 
 export const CreateImageEditProviderSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  preset: z.nativeEnum(ImageEditProviderPreset),
-  protocol: z.nativeEnum(ImageEditProviderProtocol),
+  preset: z.enum(ImageEditProviderPreset),
+  protocol: z.enum(ImageEditProviderProtocol),
   baseUrl: z.string().trim().url().max(500),
   model: z.string().trim().min(1).max(200),
   apiKey: z.string().trim().max(500).nullable().optional(),
@@ -176,8 +186,8 @@ export const CreateImageEditProviderSchema = z.object({
 
 export const UpdateImageEditProviderSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
-  preset: z.nativeEnum(ImageEditProviderPreset).optional(),
-  protocol: z.nativeEnum(ImageEditProviderProtocol).optional(),
+  preset: z.enum(ImageEditProviderPreset).optional(),
+  protocol: z.enum(ImageEditProviderProtocol).optional(),
   baseUrl: z.string().trim().url().max(500).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   apiKey: z.string().trim().max(500).nullable().optional(),
@@ -188,7 +198,7 @@ export const UpdateImageEditProviderSchema = z.object({
 
 export const TestImageEditProviderSchema = z.object({
   providerId: z.string().trim().min(1).max(120).optional(),
-  protocol: z.nativeEnum(ImageEditProviderProtocol).optional(),
+  protocol: z.enum(ImageEditProviderProtocol).optional(),
   baseUrl: z.string().trim().url().max(500).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   apiKey: z.string().trim().max(500).nullable().optional(),
@@ -196,15 +206,13 @@ export const TestImageEditProviderSchema = z.object({
 
 export const EditPhotoSchema = z
   .object({
-    mode: z.nativeEnum(PhotoEditSaveMode),
+    mode: z.enum(PhotoEditSaveMode),
     rotate: RotateSchema.optional(),
     crop: CropRectSchema.optional(),
     aiPreviewToken: z.string().uuid().optional(),
   })
-  .refine(
-    (data) => Boolean(data.rotate || data.crop || data.aiPreviewToken),
-    {
-      message: "At least one transformation (rotate, crop, or AI edit) must be provided",
-    }
-  );
+  .refine((data) => Boolean(data.rotate || data.crop || data.aiPreviewToken), {
+    message:
+      "At least one transformation (rotate, crop, or AI edit) must be provided",
+  });
 export type EditPhotoDtoInput = z.infer<typeof EditPhotoSchema>;

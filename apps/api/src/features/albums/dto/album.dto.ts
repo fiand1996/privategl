@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   ALBUM_TYPES,
   AlbumSortBy,
@@ -6,14 +5,15 @@ import {
   MediaType,
   SortOrder,
 } from "@repo/contracts";
+import { z } from "zod";
 
 const FlatSmartAlbumRuleSchema = z.object({
   search: z.string().max(500).optional(),
-  searchType: z.nativeEnum(MediaSearchType).optional(),
+  searchType: z.enum(MediaSearchType).optional(),
   favoriteOnly: z.boolean().optional(),
   hasOcr: z.boolean().optional(),
   minRating: z.number().int().min(1).max(5).optional(),
-  mediaType: z.nativeEnum(MediaType).optional(),
+  mediaType: z.enum(MediaType).optional(),
   personIds: z.array(z.string()).max(50).optional(),
   tagIds: z.array(z.string()).max(50).optional(),
   cameraMake: z.string().max(200).optional(),
@@ -36,8 +36,8 @@ export const QueryAlbumsSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(120).default(48),
   search: z.string().trim().max(200).optional(),
-  sortBy: z.nativeEnum(AlbumSortBy).default(AlbumSortBy.CREATED_AT),
-  sortOrder: z.nativeEnum(SortOrder).default(SortOrder.DESC),
+  sortBy: z.enum(AlbumSortBy).default(AlbumSortBy.CREATED_AT),
+  sortOrder: z.enum(SortOrder).default(SortOrder.DESC),
 });
 export type QueryAlbumsInput = z.infer<typeof QueryAlbumsSchema>;
 
