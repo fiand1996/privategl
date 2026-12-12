@@ -2,7 +2,8 @@
 
 Local, completely optional GPU/CPU microservice (`FastAPI`) providing Machine Learning capabilities for PrivateGL over HTTP (binary image uploads via `multipart/form-data`, so API and ML can run on the same host, in separate containers, or on different machines over LAN):
 
-- **Multilingual Semantic Search & Zero-Shot Calibration**: `google/siglip-base-patch16-256-multilingual` (`/embed/images`, `/embed/text`, `/embed/text-batch` returning calibrated `logitScale` / `logitBias`).
+- **Multilingual Semantic Search**: `google/siglip-base-patch16-256-multilingual` (`/embed/images`, `/embed/text`, `/embed/text-batch`).
+- **General Photo Auto-Tagging (RAM++)**: `RAM++` ONNX multi-label photo tagger via `/photo/tag` (4,585 tags with official per-tag thresholds; auto-selects FP16 `Web-World-Wide/ram-plus-onnx` on CUDA or INT8 `anakhiu/ram-plus-onnx-int8` on CPU).
 - **Face Detection & Embeddings**: InsightFace `buffalo_l` ONNX (`det_10g` + `w600k_r50`) via `/faces/detect`.
 - **OCR Text Extraction**: `RapidOCR` PP-OCRv4 ONNX via `/ocr/extract` (indexed into SQLite `media_fts`).
 - **Illustration & Art Tagging**: `SmilingWolf/wd-vit-tagger-v3` ONNX via `/illustration/tag` (separates general tags, `rating:*` labels, and character detections for **People**).
@@ -45,7 +46,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-> **Note**: InsightFace (`buffalo_l`, ~280 MB), WD-Tagger v3 (`model.onnx` + `selected_tags.csv`), and SigLIP weights are lazy-downloaded into `./models/` or Hugging Face cache on first use.
+> **Note**: InsightFace (`buffalo_l`, ~280 MB), RAM++ ONNX (~925 MB FP16 / ~873 MB INT8), WD-Tagger v3 (`model.onnx` + `selected_tags.csv`), and SigLIP weights are lazy-downloaded into `./models/` or Hugging Face cache on first use.
 
 ---
 
@@ -78,7 +79,10 @@ Point `ML_SERVICE_URL=http://<host-ip>:8000` (and matching `ML_SHARED_SECRET`) i
 | :---------------------------- | :-------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
 | `ML_HOST`                     | `127.0.0.1`                                                                       | Bind host (`0.0.0.0` for LAN or container access)                                 |
 | `ML_PORT`                     | `8000`                                                                            | HTTP server port                                                                  |
-| `ML_CLIP_MODEL`               | `google/siglip-base-patch16-256-multilingual`                                     | Semantic & zero-shot embedding model (for `SigLIP 2`, use `transformers>=4.49.0`) |
+| `ML_CLIP_MODEL`               | `google/siglip-base-patch16-256-multilingual`                                     | Semantic search embedding model (for `SigLIP 2`, use `transformers>=4.49.0`)      |
+| `ML_PHOTO_TAGGER_REPO`        | _(auto: `Web-World-Wide/ram-plus-onnx` on CUDA, `anakhiu/ram-plus-onnx-int8` on CPU)_ | Hugging Face repo for RAM++ ONNX photo tagger                                 |
+| `ML_PHOTO_TAGGER_MAX_TAGS`    | `12`                                                                              | Maximum RAM++ auto-tags returned per photo                                        |
+| `ML_PHOTO_TAGGER_THRESHOLD_OFFSET` | `0.0`                                                                        | Offset applied to official per-tag thresholds (e.g. `0.05` stricter, `-0.05` more recall) |
 | `ML_FACE_PACK_URL`            | `https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip` | Download URL for the InsightFace ONNX model pack                                  |
 | `ML_ILLUSTRATION_TAGGER_REPO` | `SmilingWolf/wd-vit-tagger-v3`                                                    | Hugging Face repo for illustration ONNX tagger                                    |
 | `ML_MODEL_DIR`                | `./models`                                                                        | Cache directory for downloaded ONNX models                                        |

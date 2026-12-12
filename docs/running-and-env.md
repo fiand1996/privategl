@@ -41,7 +41,8 @@ This guide covers environment variables, local development setup, Docker deploym
 | `ML_PORT`                     | `8000`                                        | HTTP server port for the FastAPI ML service.                                        |
 | `ML_DEVICE`                   | `auto`                                        | Compute device: `auto`, `cuda`, or `cpu`.                                           |
 | `ML_GPU_MEMORY_FRACTION`      | `0`                                           | Optional CUDA VRAM cap (`0.1`–`0.95`; `0` disables cap).                            |
-| `ML_CLIP_MODEL`               | `google/siglip-base-patch16-256-multilingual` | Semantic & zero-shot embedding model.                                               |
+| `ML_CLIP_MODEL`               | `google/siglip-base-patch16-256-multilingual` | Semantic search embedding model.                                                    |
+| `ML_PHOTO_TAGGER_REPO`        | _(auto: RAM++ FP16 CUDA / INT8 CPU)_          | Hugging Face repo for RAM++ ONNX photo auto-tagging (`ML_PHOTO_TAGGER_MAX_TAGS`, `ML_PHOTO_TAGGER_THRESHOLD_OFFSET`). |
 | `ML_ILLUSTRATION_TAGGER_REPO` | `SmilingWolf/wd-vit-tagger-v3`                | Hugging Face repo for illustration/art ONNX tagging.                                |
 | `ML_FACE_PACK_URL`            | `buffalo_l.zip` _(InsightFace v0.7)_          | Download URL for the InsightFace ONNX model pack.                                   |
 | `ML_RMBG_REPO`                | `briaai/RMBG-1.4`                             | Hugging Face repo for background removal (`ML_RMBG_FILE` overrides ONNX path).      |
