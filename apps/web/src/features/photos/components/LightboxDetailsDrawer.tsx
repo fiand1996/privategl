@@ -1,4 +1,9 @@
-import { MediaItemRecord, PersonRecord, TagRecord } from "@repo/contracts";
+import {
+  DetectionSource,
+  MediaItemRecord,
+  PersonRecord,
+  TagRecord,
+} from "@repo/contracts";
 import {
   Calendar,
   Camera,
@@ -16,6 +21,7 @@ import {
   Tag,
   User,
   UserPlus,
+  UserX,
   Video,
   X,
 } from "lucide-react";
@@ -61,6 +67,7 @@ interface LightboxDetailsDrawerProps {
   onToggleAddingPerson: () => void;
   onPersonNameInputChange: (value: string) => void;
   onAssignPerson: (payload: { personId?: string; newPersonName?: string }) => void;
+  onUnassignFace: (faceId: string) => void;
   onRemoveFace: (faceId: string) => void;
   onToggleAddingTag: () => void;
   onTagNameInputChange: (value: string) => void;
@@ -104,6 +111,7 @@ export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
   onToggleAddingPerson,
   onPersonNameInputChange,
   onAssignPerson,
+  onUnassignFace,
   onRemoveFace,
   onToggleAddingTag,
   onTagNameInputChange,
@@ -554,12 +562,27 @@ export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
                   >
                     {f.personName || "Unnamed Person"}
                   </button>
+                  {f.personId && f.detectionSource === DetectionSource.ML && (
+                    <button
+                      type="button"
+                      disabled={personBusy}
+                      onClick={() => onUnassignFace(f.id)}
+                      className="rounded-full p-0.5 hover:bg-warning-subtle text-accent/80 hover:text-warning transition-colors cursor-pointer"
+                      title="Not this person (unassign & remember)"
+                    >
+                      <UserX className="h-3 w-3" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={personBusy}
                     onClick={() => onRemoveFace(f.id)}
-                    className="rounded-full p-0.5 hover:bg-accent/20 text-accent/80 hover:text-accent transition-colors cursor-pointer"
-                    title="Remove tag"
+                    className="rounded-full p-0.5 hover:bg-danger-subtle text-accent/80 hover:text-danger transition-colors cursor-pointer"
+                    title={
+                      f.detectionSource === DetectionSource.ML
+                        ? "Delete face detection"
+                        : "Remove tag"
+                    }
                   >
                     <X className="h-3 w-3" />
                   </button>

@@ -109,6 +109,15 @@ export const peopleOpenApiRoutes: RouteDoc[] = [
     bodySchema: AssignExistingFaceSchema,
   },
   {
+    method: "post",
+    path: "/people/faces/{id}/unassign",
+    tag: "People",
+    summary: "Unassign a face from its person and record negative feedback so clustering avoids reassigning it",
+    spaceScoped: true,
+    role: "editor",
+    params: [pathParam("id", "Face detection ID")],
+  },
+  {
     method: "delete",
     path: "/people/faces/{id}",
     tag: "People",

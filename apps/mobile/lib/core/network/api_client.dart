@@ -1176,6 +1176,10 @@ class PrivateGlApiClient {
     );
   }
 
+  Future<void> unassignPersonFace(String faceId) async {
+    await _post<dynamic>('/people/faces/$faceId/unassign');
+  }
+
   Future<void> removePersonFace(String faceId) async {
     await _delete<dynamic>('/people/faces/$faceId');
   }

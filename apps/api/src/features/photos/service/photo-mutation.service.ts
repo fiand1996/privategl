@@ -250,6 +250,8 @@ export class PhotoMutationService {
       updates.isSphere360 = input.isSphere360;
     }
 
+    const removedMlFacesForLearning: { id: string; personId: string; embedding: unknown }[] = [];
+
     db.transaction((tx) => {
       for (let i = 0; i < ownedIds.length; i += 400) {
         tx.update(mediaItems)
@@ -357,18 +359,74 @@ export class PhotoMutationService {
       }
 
       if (input.peopleToRemove && input.peopleToRemove.length > 0) {
+        const mlFaceIdsToUnassign: string[] = [];
+        const manualFaceIdsToDelete: string[] = [];
+        const mlFacesRemoved: { id: string; personId: string; embedding: unknown }[] = [];
+
         for (let i = 0; i < ownedIds.length; i += 400) {
-          tx.delete(mediaFaces)
+          const matchingFaces = tx
+            .select({
+              id: mediaFaces.id,
+              personId: mediaFaces.personId,
+              detectionSource: mediaFaces.detectionSource,
+              embedding: mediaFaces.embedding,
+            })
+            .from(mediaFaces)
             .where(
               and(
                 inArray(mediaFaces.mediaId, ownedIds.slice(i, i + 400)),
                 inArray(mediaFaces.personId, input.peopleToRemove)
               )
             )
+            .all();
+
+          for (const face of matchingFaces) {
+            if (
+              face.personId &&
+              (face.detectionSource === DetectionSource.ML || Boolean(face.embedding))
+            ) {
+              mlFaceIdsToUnassign.push(face.id);
+              mlFacesRemoved.push({
+                id: face.id,
+                personId: face.personId,
+                embedding: face.embedding,
+              });
+            } else {
+              manualFaceIdsToDelete.push(face.id);
+            }
+          }
+        }
+
+        const now = new Date();
+        for (let i = 0; i < mlFaceIdsToUnassign.length; i += 400) {
+          tx.update(mediaFaces)
+            .set({ personId: null, updatedAt: now })
+            .where(inArray(mediaFaces.id, mlFaceIdsToUnassign.slice(i, i + 400)))
             .run();
+        }
+        for (let i = 0; i < manualFaceIdsToDelete.length; i += 400) {
+          tx.delete(mediaFaces)
+            .where(inArray(mediaFaces.id, manualFaceIdsToDelete.slice(i, i + 400)))
+            .run();
+        }
+
+        if (mlFacesRemoved.length > 0) {
+          removedMlFacesForLearning.push(...mlFacesRemoved);
         }
       }
     });
+
+    if (removedMlFacesForLearning.length > 0) {
+      const { FaceClusteringService } = await import("../../ml/service/face-clustering.service.js");
+      const affectedPeople = new Set<string>();
+      for (const face of removedMlFacesForLearning) {
+        FaceClusteringService.recordRejection(spaceId, face.personId, face.id, face.embedding);
+        affectedPeople.add(face.personId);
+      }
+      for (const personId of affectedPeople) {
+        await FaceClusteringService.recomputePersonCentroid(spaceId, personId);
+      }
+    }
 
     const hasTagChange = Boolean(
       (input.tagsToAdd && input.tagsToAdd.length > 0) ||

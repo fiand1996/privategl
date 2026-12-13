@@ -582,6 +582,20 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
     }
   };
 
+  const handleUnassignFace = async (faceId: string) => {
+    if (!photo || personBusy) return;
+    setPersonBusy(true);
+    try {
+      await api.people.unassignFace(faceId);
+      await refreshDetailedPhoto(photo.id);
+      toastSuccess("Marked as not this person — clustering will remember");
+    } catch {
+      toastError("Failed to unassign face");
+    } finally {
+      setPersonBusy(false);
+    }
+  };
+
   const handleRemoveFace = async (faceId: string) => {
     if (!photo || personBusy) return;
     setPersonBusy(true);
@@ -1136,6 +1150,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               onToggleAddingPerson={() => setAddingPerson((o) => !o)}
               onPersonNameInputChange={setPersonNameInput}
               onAssignPerson={(payload) => void handleAssignPerson(payload)}
+              onUnassignFace={(faceId) => void handleUnassignFace(faceId)}
               onRemoveFace={(faceId) => void handleRemoveFace(faceId)}
               onToggleAddingTag={() => setAddingTag((o) => !o)}
               onTagNameInputChange={setTagNameInput}

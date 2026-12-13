@@ -127,6 +127,89 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
     }
   }
 
+  Future<void> _unassignFace(String faceId) async {
+    if (_personBusy) return;
+    setState(() => _personBusy = true);
+    try {
+      final api = ref.read(apiClientProvider);
+      await api.unassignPersonFace(faceId);
+      final refreshed = await api.getMediaById(_item.id);
+      if (!mounted) return;
+      setState(() => _item = refreshed);
+      widget.onItemUpdated(refreshed);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Marked as not this person — clustering will remember',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _personBusy = false);
+    }
+  }
+
+  Future<void> _promptFaceRemoval(MediaFaceRecord face) async {
+    final label = face.personName ?? 'Unnamed';
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetCtx) {
+        final p = sheetCtx.palette;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: Icon(Icons.person_off_outlined, color: p.warning),
+                  title: Text(
+                    'Not $label',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: p.contentPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Move to Unassigned Faces and remember not to match this person again',
+                    style: TextStyle(fontSize: 12, color: p.contentMuted),
+                  ),
+                  onTap: () => Navigator.of(sheetCtx).pop('unassign'),
+                ),
+                ListTile(
+                  leading: Icon(Icons.delete_outline, color: p.danger),
+                  title: Text(
+                    'Delete face detection',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: p.danger,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Permanently remove a false detection (e.g. poster or statue)',
+                    style: TextStyle(fontSize: 12, color: p.contentMuted),
+                  ),
+                  onTap: () => Navigator.of(sheetCtx).pop('delete'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || action == null) return;
+    if (action == 'unassign') {
+      await _unassignFace(face.id);
+    } else if (action == 'delete') {
+      await _removeFace(face.id);
+    }
+  }
+
   Future<void> _removeFace(String faceId) async {
     if (_personBusy) return;
     setState(() => _personBusy = true);
@@ -744,7 +827,13 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
                             );
                           },
                           onRemove: widget.canEdit && !_personBusy
-                              ? () => _removeFace(face.id)
+                              ? () {
+                                  if (face.detectionSource == 'ml') {
+                                    _promptFaceRemoval(face);
+                                  } else {
+                                    _removeFace(face.id);
+                                  }
+                                }
                               : null,
                         );
                       }).toList(),

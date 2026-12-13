@@ -19,6 +19,7 @@ export const people = sqliteTable(
     }),
     representativeFaceId: text("representative_face_id"),
     representativeEmbedding: blob("representative_embedding"),
+    prototypeEmbeddings: blob("prototype_embeddings"),
     isHidden: integer("is_hidden", { mode: "boolean" }).notNull().default(false),
     activeMediaCount: integer("active_media_count").notNull().default(0),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -71,7 +72,33 @@ export const mediaFaces = sqliteTable(
   ]
 );
 
+export const personFaceRejections = sqliteTable(
+  "person_face_rejections",
+  {
+    id: text("id").primaryKey(),
+    spaceId: text("space_id")
+      .notNull()
+      .references(() => spaces.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    faceId: text("face_id").references(() => mediaFaces.id, {
+      onDelete: "set null",
+    }),
+    embedding: blob("embedding"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    index("idx_pfr_space_person").on(table.spaceId, table.personId),
+    index("idx_pfr_face").on(table.faceId),
+  ]
+);
+
 export type PersonDbRecord = typeof people.$inferSelect;
 export type NewPersonDbRecord = typeof people.$inferInsert;
 export type MediaFaceDbRecord = typeof mediaFaces.$inferSelect;
 export type NewMediaFaceDbRecord = typeof mediaFaces.$inferInsert;
+export type PersonFaceRejectionDbRecord = typeof personFaceRejections.$inferSelect;
+export type NewPersonFaceRejectionDbRecord = typeof personFaceRejections.$inferInsert;

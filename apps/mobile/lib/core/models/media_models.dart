@@ -28,17 +28,20 @@ class MediaFaceRecord {
     required this.id,
     this.personId,
     this.personName,
+    this.detectionSource,
   });
 
   final String id;
   final String? personId;
   final String? personName;
+  final String? detectionSource;
 
   factory MediaFaceRecord.fromJson(Map<String, dynamic> json) {
     return MediaFaceRecord(
       id: json['id'] as String,
       personId: json['personId'] as String?,
       personName: json['personName'] as String?,
+      detectionSource: json['detectionSource'] as String?,
     );
   }
 }

@@ -940,6 +940,10 @@ export const api = {
       api.post<MediaFaceRecord>(`/people/media/${mediaId}/faces`, input),
     assignExistingFace: (faceId: string, input: AssignExistingFaceInput) =>
       api.post<MediaFaceRecord>(`/people/faces/${faceId}/assign`, input),
+    unassignFace: (faceId: string) =>
+      api.post<{ unassigned: boolean; deleted: boolean; previousPersonId: string | null }>(
+        `/people/faces/${faceId}/unassign`,
+      ),
     removeFace: (faceId: string) =>
       api.delete<{ deleted: boolean }>(`/people/faces/${faceId}`),
     getFaceCropUrl: (faceId: string, cacheKey?: string | number | null) =>

@@ -274,6 +274,13 @@
       "when": 1797108974417,
       "tag": "0038_explore_materialized_rollups",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1797137107403,
+      "tag": "0039_people_face_learning",
+      "breakpoints": true
     }
   ]
 }
