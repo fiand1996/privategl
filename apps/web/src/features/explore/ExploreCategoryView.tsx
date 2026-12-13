@@ -18,6 +18,7 @@ import {
   Timer,
   Moon,
   Maximize2,
+  Sparkles,
   Video,
 } from "lucide-react";
 import { api } from "../../common/lib/api-client";
@@ -28,6 +29,9 @@ import { EmptyState } from "../../common/components/ui/EmptyState";
 import { LightboxModal } from "../photos/LightboxModal";
 import { AddToVirtualAlbumModal } from "../albums/components/AddToVirtualAlbumModal";
 import { TagPersonModal } from "./components/TagPersonModal";
+import { TagSuggestionsModal } from "./components/TagSuggestionsModal";
+import { useSpace } from "../../context/SpaceContext";
+import { SpaceRole } from "@repo/contracts";
 import {
   BulkMetadataMode,
   BulkTagsAndDateModal,
@@ -56,6 +60,11 @@ export const ExploreCategoryView: React.FC = () => {
   const location = useLocation();
   const backNav = resolveBackNavigation(location.state);
   const { error: toastError, success: toastSuccess } = useToast();
+  const { activeSpace } = useSpace();
+  const canEdit =
+    activeSpace?.role === SpaceRole.OWNER ||
+    activeSpace?.role === SpaceRole.EDITOR;
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
 
   const type = searchParams.get("type"); // "favorite" | "rating" | "camera" | "lens" | "tag" | "place"
   const value = searchParams.get("value") || "";
@@ -463,6 +472,17 @@ export const ExploreCategoryView: React.FC = () => {
                 <span>View on Map</span>
               </button>
             )}
+
+            {type === "tag" && tagId && (
+              <button
+                type="button"
+                onClick={() => setSuggestionsOpen(true)}
+                className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full border border-accent-border bg-accent-subtle hover:bg-accent/20 px-4 py-2 text-xs font-semibold text-accent transition-colors cursor-pointer shrink-0"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Find More</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -570,6 +590,18 @@ export const ExploreCategoryView: React.FC = () => {
         onClose={() => setBulkMetaModal(null)}
         onUpdated={() => setSelectedIds(new Set())}
       />
+
+      {type === "tag" && tagId && (
+        <TagSuggestionsModal
+          isOpen={suggestionsOpen}
+          tagId={tagId}
+          tagName={tagName || value || "tag"}
+          canEdit={canEdit}
+          onClose={() => setSuggestionsOpen(false)}
+          onAcceptedAny={() => void loadPhotos()}
+          onPreviewMedia={(media) => setLightboxPhoto(media)}
+        />
+      )}
 
       {/* Lightbox Modal */}
       {lightboxPhoto && (

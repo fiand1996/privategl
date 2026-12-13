@@ -64,5 +64,25 @@ export const mediaTags = sqliteTable(
   ]
 );
 
+export const tagSuggestionRejections = sqliteTable(
+  "tag_suggestion_rejections",
+  {
+    tagId: text("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+    mediaId: text("media_id")
+      .notNull()
+      .references(() => mediaItems.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.tagId, table.mediaId] }),
+    index("idx_tag_suggestion_rejections_tag").on(table.tagId),
+  ]
+);
+
 export type TagDbRecord = typeof tags.$inferSelect;
 export type NewTagDbRecord = typeof tags.$inferInsert;
+export type TagSuggestionRejectionDbRecord = typeof tagSuggestionRejections.$inferSelect;

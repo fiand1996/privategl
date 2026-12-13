@@ -23,22 +23,79 @@ class TagRecord {
   }
 }
 
+class TagSuggestionItem {
+  const TagSuggestionItem({
+    required this.media,
+    required this.score,
+  });
+
+  final MediaItemRecord media;
+  final double score;
+
+  factory TagSuggestionItem.fromJson(Map<String, dynamic> json) {
+    return TagSuggestionItem(
+      media: MediaItemRecord.fromJson(
+        json['media'] as Map<String, dynamic>? ?? const {},
+      ),
+      score: (json['score'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+class TagSuggestionsResponse {
+  const TagSuggestionsResponse({
+    required this.tagId,
+    required this.tagName,
+    required this.positiveExampleCount,
+    required this.rejectedExampleCount,
+    required this.minExamplesRequired,
+    required this.items,
+  });
+
+  final String tagId;
+  final String tagName;
+  final int positiveExampleCount;
+  final int rejectedExampleCount;
+  final int minExamplesRequired;
+  final List<TagSuggestionItem> items;
+
+  factory TagSuggestionsResponse.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'] as List<dynamic>? ?? const [];
+    return TagSuggestionsResponse(
+      tagId: json['tagId'] as String? ?? '',
+      tagName: json['tagName'] as String? ?? '',
+      positiveExampleCount:
+          (json['positiveExampleCount'] as num?)?.toInt() ?? 0,
+      rejectedExampleCount:
+          (json['rejectedExampleCount'] as num?)?.toInt() ?? 0,
+      minExamplesRequired: (json['minExamplesRequired'] as num?)?.toInt() ?? 3,
+      items: rawItems
+          .whereType<Map<String, dynamic>>()
+          .map(TagSuggestionItem.fromJson)
+          .toList(),
+    );
+  }
+}
+
 class MediaFaceRecord {
   const MediaFaceRecord({
     required this.id,
     this.personId,
     this.personName,
+    this.detectionSource,
   });
 
   final String id;
   final String? personId;
   final String? personName;
+  final String? detectionSource;
 
   factory MediaFaceRecord.fromJson(Map<String, dynamic> json) {
     return MediaFaceRecord(
       id: json['id'] as String,
       personId: json['personId'] as String?,
       personName: json['personName'] as String?,
+      detectionSource: json['detectionSource'] as String?,
     );
   }
 }

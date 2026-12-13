@@ -34,4 +34,9 @@ peopleRouter.post(
   requireSpaceRole(SpaceRole.EDITOR),
   PeopleController.assignExistingFace
 );
+peopleRouter.post(
+  "/faces/:id/unassign",
+  requireSpaceRole(SpaceRole.EDITOR),
+  PeopleController.unassignFace
+);
 peopleRouter.delete("/faces/:id", requireSpaceRole(SpaceRole.EDITOR), PeopleController.removeFace);

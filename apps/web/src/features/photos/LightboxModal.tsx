@@ -103,6 +103,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
 
   const [addingTag, setAddingTag] = useState(false);
   const [tagOptions, setTagOptions] = useState<TagRecord[]>([]);
+  const [suggestedTags, setSuggestedTags] = useState<TagRecord[]>([]);
   const [tagNameInput, setTagNameInput] = useState("");
   const [tagBusy, setTagBusy] = useState(false);
 
@@ -256,6 +257,28 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       window.clearTimeout(timer);
     };
   }, [addingPerson, personNameInput]);
+
+  useEffect(() => {
+    if (!addingTag || !photoId) {
+      setSuggestedTags([]);
+      return;
+    }
+    let cancelled = false;
+    setSuggestedTags([]);
+    api.tags
+      .getSuggestionsForMedia(photoId, 12)
+      .then((res) => {
+        if (!cancelled) {
+          setSuggestedTags(res.items.map((entry) => entry.tag));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSuggestedTags([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [addingTag, photoId]);
 
   useEffect(() => {
     if (!addingTag) return;
@@ -577,6 +600,20 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       toastSuccess("Person tagged to photo");
     } catch {
       toastError("Failed to tag person");
+    } finally {
+      setPersonBusy(false);
+    }
+  };
+
+  const handleUnassignFace = async (faceId: string) => {
+    if (!photo || personBusy) return;
+    setPersonBusy(true);
+    try {
+      await api.people.unassignFace(faceId);
+      await refreshDetailedPhoto(photo.id);
+      toastSuccess("Marked as not this person — clustering will remember");
+    } catch {
+      toastError("Failed to unassign face");
     } finally {
       setPersonBusy(false);
     }
@@ -1117,6 +1154,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               personBusy={personBusy}
               addingTag={addingTag}
               tagOptions={tagOptions}
+              suggestedTags={suggestedTags}
               tagNameInput={tagNameInput}
               tagBusy={tagBusy}
               onCloseInfo={() => setInfoOpen(false)}
@@ -1136,6 +1174,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               onToggleAddingPerson={() => setAddingPerson((o) => !o)}
               onPersonNameInputChange={setPersonNameInput}
               onAssignPerson={(payload) => void handleAssignPerson(payload)}
+              onUnassignFace={(faceId) => void handleUnassignFace(faceId)}
               onRemoveFace={(faceId) => void handleRemoveFace(faceId)}
               onToggleAddingTag={() => setAddingTag((o) => !o)}
               onTagNameInputChange={setTagNameInput}

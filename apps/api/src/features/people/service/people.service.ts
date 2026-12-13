@@ -269,6 +269,18 @@ export class PeopleService {
       await this.getById(srcId, spaceId);
     }
 
+    // Collect source faces before reassigning so contradictory rejections on target can be cleared
+    const sourceFaceRows: { id: string; embedding: unknown }[] = [];
+    for (let i = 0; i < uniqueSources.length; i += 200) {
+      const chunk = uniqueSources.slice(i, i + 200);
+      const rows = db
+        .select({ id: mediaFaces.id, embedding: mediaFaces.embedding })
+        .from(mediaFaces)
+        .where(inArray(mediaFaces.personId, chunk))
+        .all();
+      sourceFaceRows.push(...rows);
+    }
+
     // Reassign all face records and delete source people in atomic transaction
     db.transaction((tx) => {
       for (let i = 0; i < uniqueSources.length; i += 200) {
@@ -286,10 +298,23 @@ export class PeopleService {
 
     SearchIndexService.syncByPersonId(targetPersonId);
     const { FaceClusteringService } = await import("../../ml/service/face-clustering.service.js");
+    const { bufferToFloat32 } = await import("../../../common/utils/vector.utils.js");
+    const sourceEmbeddings: Float32Array[] = [];
+    for (const row of sourceFaceRows) {
+      const vec = bufferToFloat32(row.embedding);
+      if (vec) sourceEmbeddings.push(vec);
+    }
+    FaceClusteringService.clearRejectionsForMergedFaces(
+      spaceId,
+      targetPersonId,
+      sourceFaceRows.map((r) => r.id),
+      sourceEmbeddings
+    );
     await Promise.all(
       uniqueSources.map((srcId) => FaceClusteringService.invalidateAvatar(srcId))
     );
     await FaceClusteringService.recomputePersonCentroid(spaceId, targetPersonId);
+    await FaceClusteringService.matchUnassignedFacesForPerson(spaceId, targetPersonId);
     ExploreRollupService.refreshManualPeopleDelta(spaceId, [targetPersonId]);
 
     sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
@@ -359,9 +384,67 @@ export class PeopleService {
     };
   }
 
+  public static async unassignFace(
+    spaceId: string,
+    faceId: string
+  ): Promise<{ unassigned: boolean; deleted: boolean; previousPersonId: string | null }> {
+    const existing = db
+      .select({
+        id: mediaFaces.id,
+        mediaId: mediaFaces.mediaId,
+        personId: mediaFaces.personId,
+        detectionSource: mediaFaces.detectionSource,
+        embedding: mediaFaces.embedding,
+      })
+      .from(mediaFaces)
+      .innerJoin(mediaItems, eq(mediaFaces.mediaId, mediaItems.id))
+      .where(and(eq(mediaFaces.id, faceId), eq(mediaItems.spaceId, spaceId)))
+      .get();
+    if (!existing) throw new NotFoundError(`Face record with ID ${faceId} not found`);
+
+    if (!existing.personId) {
+      return { unassigned: false, deleted: false, previousPersonId: null };
+    }
+
+    const previousPersonId = existing.personId;
+    const isMlFace =
+      existing.detectionSource === DetectionSource.ML || Boolean(existing.embedding);
+
+    let deleted = false;
+    if (isMlFace) {
+      db.update(mediaFaces)
+        .set({ personId: null, updatedAt: new Date() })
+        .where(eq(mediaFaces.id, faceId))
+        .run();
+
+      const { FaceClusteringService } = await import("../../ml/service/face-clustering.service.js");
+      FaceClusteringService.recordRejection(
+        spaceId,
+        previousPersonId,
+        existing.id,
+        existing.embedding
+      );
+      await FaceClusteringService.recomputePersonCentroid(spaceId, previousPersonId);
+    } else {
+      db.delete(mediaFaces).where(eq(mediaFaces.id, faceId)).run();
+      deleted = true;
+    }
+
+    SearchIndexService.syncMediaIds([existing.mediaId]);
+    ExploreRollupService.refreshManualPeopleDelta(spaceId, [previousPersonId]);
+    sseManager.broadcast(SseEventType.PEOPLE_UPDATED, { spaceId });
+
+    return { unassigned: true, deleted, previousPersonId };
+  }
+
   public static async removeFace(spaceId: string, faceId: string): Promise<void> {
     const existing = db
-      .select({ id: mediaFaces.id, mediaId: mediaFaces.mediaId, personId: mediaFaces.personId })
+      .select({
+        id: mediaFaces.id,
+        mediaId: mediaFaces.mediaId,
+        personId: mediaFaces.personId,
+        embedding: mediaFaces.embedding,
+      })
       .from(mediaFaces)
       .innerJoin(mediaItems, eq(mediaFaces.mediaId, mediaItems.id))
       .where(and(eq(mediaFaces.id, faceId), eq(mediaItems.spaceId, spaceId)))
@@ -369,6 +452,15 @@ export class PeopleService {
     if (!existing) throw new NotFoundError(`Face record with ID ${faceId} not found`);
 
     db.delete(mediaFaces).where(eq(mediaFaces.id, faceId)).run();
+
+    if (existing.personId) {
+      const { FaceClusteringService } = await import("../../ml/service/face-clustering.service.js");
+      if (existing.embedding) {
+        FaceClusteringService.recordRejection(spaceId, existing.personId, null, existing.embedding);
+      }
+      await FaceClusteringService.recomputePersonCentroid(spaceId, existing.personId);
+    }
+
     SearchIndexService.syncMediaIds([existing.mediaId]);
     ExploreRollupService.refreshManualPeopleDelta(
       spaceId,
@@ -461,6 +553,7 @@ export class PeopleService {
         mediaId: mediaFaces.mediaId,
         previousPersonId: mediaFaces.personId,
         boundingBox: mediaFaces.boundingBox,
+        embedding: mediaFaces.embedding,
         confidence: mediaFaces.confidence,
         detectionSource: mediaFaces.detectionSource,
         modelName: mediaFaces.modelName,
@@ -513,7 +606,18 @@ export class PeopleService {
 
     SearchIndexService.syncMediaIds([existing.mediaId]);
     const { FaceClusteringService } = await import("../../ml/service/face-clustering.service.js");
+    FaceClusteringService.clearRejectionsForFace(spaceId, personId, faceId, existing.embedding);
+    if (existing.previousPersonId && existing.previousPersonId !== personId) {
+      FaceClusteringService.recordRejection(
+        spaceId,
+        existing.previousPersonId,
+        faceId,
+        existing.embedding
+      );
+      await FaceClusteringService.recomputePersonCentroid(spaceId, existing.previousPersonId);
+    }
     await FaceClusteringService.recomputePersonCentroid(spaceId, personId);
+    await FaceClusteringService.matchUnassignedFacesForPerson(spaceId, personId);
     ExploreRollupService.refreshManualPeopleDelta(spaceId, [
       personId,
       ...(existing.previousPersonId ? [existing.previousPersonId] : []),

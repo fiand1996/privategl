@@ -5,6 +5,7 @@ import '../../common/widgets/paginated_timeline_view.dart';
 import '../../core/models/enums.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_tokens.dart';
+import '../explore/tag_suggestions_screen.dart';
 import '../spaces/space_provider.dart';
 
 class MediaCollectionScreen extends ConsumerStatefulWidget {
@@ -122,6 +123,24 @@ class _MediaCollectionScreenState extends ConsumerState<MediaCollectionScreen> {
           _totalItems > 0 ? '${widget.title} ($_totalItems)' : widget.title,
         ),
         actions: [
+          if (widget.tagId != null)
+            IconButton(
+              tooltip: 'Find more like this tag',
+              icon: const Icon(Icons.auto_awesome_outlined),
+              onPressed: () async {
+                final acceptedAny = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute<bool>(
+                    builder: (_) => TagSuggestionsScreen(
+                      tagId: widget.tagId!,
+                      tagTitle: widget.title,
+                    ),
+                  ),
+                );
+                if (acceptedAny == true && mounted) {
+                  await _timelineKey.currentState?.reload();
+                }
+              },
+            ),
           if (_totalItems > 0)
             IconButton(
               tooltip: _selecting ? 'Cancel selection' : 'Select items',

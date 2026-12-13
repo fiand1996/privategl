@@ -152,6 +152,17 @@ export class PeopleController {
     }
   }
 
+  public static async unassignFace(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { spaceId } = (req as SpaceScopedRequest).space;
+      const faceId = String(req.params.id);
+      const data = await PeopleService.unassignFace(spaceId, faceId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   public static async removeFace(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { spaceId } = (req as SpaceScopedRequest).space;

@@ -70,6 +70,8 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
   bool _addingTag = false;
   bool _tagBusy = false;
   List<TagRecord> _tagOptions = const [];
+  List<TagRecord> _suggestedTags = const [];
+  bool _loadedSuggestedTags = false;
 
   @override
   void initState() {
@@ -127,6 +129,89 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
     }
   }
 
+  Future<void> _unassignFace(String faceId) async {
+    if (_personBusy) return;
+    setState(() => _personBusy = true);
+    try {
+      final api = ref.read(apiClientProvider);
+      await api.unassignPersonFace(faceId);
+      final refreshed = await api.getMediaById(_item.id);
+      if (!mounted) return;
+      setState(() => _item = refreshed);
+      widget.onItemUpdated(refreshed);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Marked as not this person — clustering will remember',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _personBusy = false);
+    }
+  }
+
+  Future<void> _promptFaceRemoval(MediaFaceRecord face) async {
+    final label = face.personName ?? 'Unnamed';
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetCtx) {
+        final p = sheetCtx.palette;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: Icon(Icons.person_off_outlined, color: p.warning),
+                  title: Text(
+                    'Not $label',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: p.contentPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Move to Unassigned Faces and remember not to match this person again',
+                    style: TextStyle(fontSize: 12, color: p.contentMuted),
+                  ),
+                  onTap: () => Navigator.of(sheetCtx).pop('unassign'),
+                ),
+                ListTile(
+                  leading: Icon(Icons.delete_outline, color: p.danger),
+                  title: Text(
+                    'Delete face detection',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: p.danger,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Permanently remove a false detection (e.g. poster or statue)',
+                    style: TextStyle(fontSize: 12, color: p.contentMuted),
+                  ),
+                  onTap: () => Navigator.of(sheetCtx).pop('delete'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || action == null) return;
+    if (action == 'unassign') {
+      await _unassignFace(face.id);
+    } else if (action == 'delete') {
+      await _removeFace(face.id);
+    }
+  }
+
   Future<void> _removeFace(String faceId) async {
     if (_personBusy) return;
     setState(() => _personBusy = true);
@@ -147,12 +232,29 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
     }
   }
 
+  Future<void> _loadSuggestedTags() async {
+    try {
+      final suggested = await ref
+          .read(apiClientProvider)
+          .getMediaTagSuggestions(_item.id, limit: 12);
+      if (mounted) setState(() => _suggestedTags = suggested);
+    } catch (_) {
+      // Optional visual tag suggestions fail silently
+    }
+  }
+
   Future<void> _toggleAddTag() async {
     final next = !_addingTag;
     setState(() => _addingTag = next);
-    if (next && _tagOptions.isEmpty) {
+    if (!next) return;
+    final api = ref.read(apiClientProvider);
+    if (!_loadedSuggestedTags) {
+      _loadedSuggestedTags = true;
+      _loadSuggestedTags();
+    }
+    if (_tagOptions.isEmpty) {
       try {
-        final res = await ref.read(apiClientProvider).listTags(limit: 60);
+        final res = await api.listTags(limit: 60);
         if (mounted) setState(() => _tagOptions = res.items);
       } catch (_) {}
     }
@@ -744,7 +846,13 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
                             );
                           },
                           onRemove: widget.canEdit && !_personBusy
-                              ? () => _removeFace(face.id)
+                              ? () {
+                                  if (face.detectionSource == 'ml') {
+                                    _promptFaceRemoval(face);
+                                  } else {
+                                    _removeFace(face.id);
+                                  }
+                                }
                               : null,
                         );
                       }).toList(),
@@ -805,31 +913,140 @@ class _LightboxInfoSheetState extends ConsumerState<_LightboxInfoSheet> {
                               ),
                             ],
                           ),
-                          if (_tagOptions.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: _tagOptions
-                                  .where((t) {
-                                    final alreadyTagged = _item.tags.any(
-                                      (existing) => existing.id == t.id,
-                                    );
-                                    if (alreadyTagged) return false;
-                                    final q = _tagCtrl.text.trim().toLowerCase();
-                                    return q.isEmpty ||
-                                        t.name.toLowerCase().contains(q);
-                                  })
-                                  .take(12)
-                                  .map(
-                                    (t) => ActionChip(
-                                      label: Text('#${t.name}'),
-                                      onPressed: _tagBusy
-                                          ? null
-                                          : () => _assignTag(tagId: t.id),
-                                    ),
-                                  )
-                                  .toList(),
+                          if (_suggestedTags.isNotEmpty ||
+                              _tagOptions.isNotEmpty) ...[
+                            Builder(
+                              builder: (ctx) {
+                                final q = _tagCtrl.text.trim().toLowerCase();
+                                final existingIds =
+                                    _item.tags.map((t) => t.id).toSet();
+                                final existingNames = _item.tags
+                                    .map((t) => t.name.trim().toLowerCase())
+                                    .toSet();
+                                final visibleSuggested = _suggestedTags
+                                    .where((t) {
+                                      if (existingIds.contains(t.id)) {
+                                        return false;
+                                      }
+                                      if (existingNames.contains(
+                                        t.name.trim().toLowerCase(),
+                                      )) {
+                                        return false;
+                                      }
+                                      return q.isEmpty ||
+                                          t.name.toLowerCase().contains(q);
+                                    })
+                                    .take(10)
+                                    .toList();
+                                final suggestedIds =
+                                    visibleSuggested.map((t) => t.id).toSet();
+                                final visiblePopular = _tagOptions
+                                    .where((t) {
+                                      if (existingIds.contains(t.id) ||
+                                          suggestedIds.contains(t.id)) {
+                                        return false;
+                                      }
+                                      return q.isEmpty ||
+                                          t.name.toLowerCase().contains(q);
+                                    })
+                                    .take(visibleSuggested.isNotEmpty ? 8 : 12)
+                                    .toList();
+
+                                if (visibleSuggested.isEmpty &&
+                                    visiblePopular.isEmpty) {
+                                  return const SizedBox.shrink();
+                                }
+
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (visibleSuggested.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.auto_awesome_outlined,
+                                            size: 13,
+                                            color: p.accent,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'SUGGESTED FOR THIS PHOTO',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.6,
+                                              color: p.accent,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: visibleSuggested
+                                            .map(
+                                              (t) => ActionChip(
+                                                backgroundColor: p.accent
+                                                    .withValues(alpha: 0.12),
+                                                side: BorderSide(
+                                                  color: p.accent
+                                                      .withValues(alpha: 0.35),
+                                                ),
+                                                label: Text(
+                                                  '#${t.name}',
+                                                  style: TextStyle(
+                                                    color: p.accent,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                onPressed: _tagBusy
+                                                    ? null
+                                                    : () => _assignTag(
+                                                          tagId: t.id,
+                                                        ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                                    ],
+                                    if (visiblePopular.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      if (visibleSuggested.isNotEmpty) ...[
+                                        Text(
+                                          q.isNotEmpty
+                                              ? 'MATCHING IN SPACE'
+                                              : 'POPULAR IN SPACE',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 0.6,
+                                            color: p.contentSubtle,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                      ],
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: visiblePopular
+                                            .map(
+                                              (t) => ActionChip(
+                                                label: Text('#${t.name}'),
+                                                onPressed: _tagBusy
+                                                    ? null
+                                                    : () => _assignTag(
+                                                          tagId: t.id,
+                                                        ),
+                                              ),
+                                            )
+                                            .toList(),
+                                      ),
+                                    ],
+                                  ],
+                                );
+                              },
                             ),
                           ],
                         ],
