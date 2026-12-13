@@ -112,7 +112,11 @@ import type {
   SystemQueueAction,
   SystemQueueActionResult,
   SystemQueueId,
+  MediaTagSuggestionsResponse,
   TagRecord,
+  TagSuggestionFeedbackInput,
+  TagSuggestionFeedbackResult,
+  TagSuggestionsResponse,
   TestAssistantProviderInput,
   TestAssistantProviderResult,
   TestImageEditProviderInput,
@@ -962,6 +966,29 @@ export const api = {
     update: (id: string, input: UpdateTagInput) =>
       api.patch<TagRecord>(`/tags/${id}`, input),
     delete: (id: string) => api.delete<{ deleted: boolean }>(`/tags/${id}`),
+    getSuggestionsForMedia: (mediaId: string, limit = 12) =>
+      api.get<MediaTagSuggestionsResponse>(
+        `/tags/media/${mediaId}/suggestions`,
+        { limit },
+      ),
+    getSuggestions: (
+      id: string,
+      query?: { limit?: number; minScore?: number },
+    ) =>
+      api.get<TagSuggestionsResponse>(
+        `/tags/${id}/suggestions`,
+        query as Record<string, unknown>,
+      ),
+    acceptSuggestions: (id: string, input: TagSuggestionFeedbackInput) =>
+      api.post<TagSuggestionFeedbackResult>(
+        `/tags/${id}/suggestions/accept`,
+        input,
+      ),
+    rejectSuggestions: (id: string, input: TagSuggestionFeedbackInput) =>
+      api.post<TagSuggestionFeedbackResult>(
+        `/tags/${id}/suggestions/reject`,
+        input,
+      ),
   },
 
   ml: {

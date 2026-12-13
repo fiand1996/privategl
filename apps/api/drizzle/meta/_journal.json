@@ -281,6 +281,13 @@
       "when": 1797137107403,
       "tag": "0039_people_face_learning",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1797138320450,
+      "tag": "0040_tag_suggestion_rejections",
+      "breakpoints": true
     }
   ]
 }

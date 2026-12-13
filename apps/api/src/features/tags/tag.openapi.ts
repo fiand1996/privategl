@@ -1,5 +1,12 @@
 import { pathParam, type RouteDoc } from "../../common/openapi/helpers.js";
-import { CreateTagSchema, ListTagsQuerySchema, UpdateTagSchema } from "./dto/tag.dto.js";
+import {
+  CreateTagSchema,
+  ListTagsQuerySchema,
+  MediaTagSuggestionsQuerySchema,
+  TagSuggestionFeedbackSchema,
+  TagSuggestionsQuerySchema,
+  UpdateTagSchema,
+} from "./dto/tag.dto.js";
 
 export const tagOpenApiRoutes: RouteDoc[] = [
   {
@@ -20,6 +27,46 @@ export const tagOpenApiRoutes: RouteDoc[] = [
     role: "editor",
     status: 201,
     bodySchema: CreateTagSchema,
+  },
+  {
+    method: "get",
+    path: "/tags/media/{id}/suggestions",
+    tag: "Tags",
+    summary: "Suggest visually relevant tags for a media item using SigLIP k-NN neighbors",
+    spaceScoped: true,
+    role: "viewer",
+    params: [pathParam("id", "Media item ID")],
+    querySchema: MediaTagSuggestionsQuerySchema,
+  },
+  {
+    method: "get",
+    path: "/tags/{id}/suggestions",
+    tag: "Tags",
+    summary: "Find candidate media matching a tag using SigLIP multi-prototype learning",
+    spaceScoped: true,
+    role: "viewer",
+    params: [pathParam("id", "Tag ID")],
+    querySchema: TagSuggestionsQuerySchema,
+  },
+  {
+    method: "post",
+    path: "/tags/{id}/suggestions/accept",
+    tag: "Tags",
+    summary: "Accept suggested media items and attach the tag manually",
+    spaceScoped: true,
+    role: "editor",
+    params: [pathParam("id", "Tag ID")],
+    bodySchema: TagSuggestionFeedbackSchema,
+  },
+  {
+    method: "post",
+    path: "/tags/{id}/suggestions/reject",
+    tag: "Tags",
+    summary: "Reject suggested media items so future tag suggestions avoid similar negatives",
+    spaceScoped: true,
+    role: "editor",
+    params: [pathParam("id", "Tag ID")],
+    bodySchema: TagSuggestionFeedbackSchema,
   },
   {
     method: "patch",

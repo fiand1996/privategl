@@ -18,6 +18,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Sparkles,
   Tag,
   User,
   UserPlus,
@@ -51,6 +52,7 @@ interface LightboxDetailsDrawerProps {
   personBusy: boolean;
   addingTag: boolean;
   tagOptions: TagRecord[];
+  suggestedTags?: TagRecord[];
   tagNameInput: string;
   tagBusy: boolean;
   onCloseInfo: () => void;
@@ -95,6 +97,7 @@ export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
   personBusy,
   addingTag,
   tagOptions,
+  suggestedTags = [],
   tagNameInput,
   tagBusy,
   onCloseInfo,
@@ -642,31 +645,86 @@ export const LightboxDetailsDrawer: React.FC<LightboxDetailsDrawerProps> = ({
                 </button>
               </form>
 
-              {tagOptions.length > 0 && (
-                <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1 pt-0.5">
-                  {tagOptions
-                    .filter((t) => {
-                      const q = tagNameInput.trim().toLowerCase();
-                      const alreadyTagged = detailedPhoto?.tags?.some(
-                        (existing) => existing.id === t.id,
-                      );
-                      if (alreadyTagged) return false;
-                      return !q || t.name.toLowerCase().includes(q);
-                    })
-                    .slice(0, 14)
-                    .map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        disabled={tagBusy}
-                        onClick={() => onAssignTag({ tagId: t.id })}
-                        className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface hover:border-accent hover:bg-surface-hover px-2.5 py-1 text-[11px] font-medium text-content-secondary hover:text-content-primary transition-colors cursor-pointer"
-                      >
-                        <span>#{t.name}</span>
-                      </button>
-                    ))}
-                </div>
-              )}
+              {(() => {
+                const q = tagNameInput.trim().toLowerCase();
+                const existingIds = new Set(
+                  (detailedPhoto?.tags ?? []).map((existing) => existing.id),
+                );
+                const existingNames = new Set(
+                  (detailedPhoto?.tags ?? []).map((existing) =>
+                    existing.name.trim().toLowerCase(),
+                  ),
+                );
+
+                const visibleSuggested = suggestedTags
+                  .filter((t) => {
+                    if (existingIds.has(t.id)) return false;
+                    if (existingNames.has(t.name.trim().toLowerCase())) return false;
+                    return !q || t.name.toLowerCase().includes(q);
+                  })
+                  .slice(0, 10);
+
+                const suggestedIds = new Set(visibleSuggested.map((t) => t.id));
+                const visiblePopular = tagOptions
+                  .filter((t) => {
+                    if (existingIds.has(t.id) || suggestedIds.has(t.id)) return false;
+                    return !q || t.name.toLowerCase().includes(q);
+                  })
+                  .slice(0, visibleSuggested.length > 0 ? 8 : 14);
+
+                if (visibleSuggested.length === 0 && visiblePopular.length === 0) {
+                  return null;
+                }
+
+                return (
+                  <div className="space-y-2 pt-0.5">
+                    {visibleSuggested.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-accent">
+                          <Sparkles className="h-3 w-3" />
+                          <span>Suggested for this photo</span>
+                        </div>
+                        <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1">
+                          {visibleSuggested.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              disabled={tagBusy}
+                              onClick={() => onAssignTag({ tagId: t.id })}
+                              className="inline-flex items-center gap-1 rounded-full border border-accent-border bg-accent-subtle hover:bg-accent/20 px-2.5 py-1 text-[11px] font-medium text-accent transition-colors cursor-pointer"
+                            >
+                              <span>#{t.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {visiblePopular.length > 0 && (
+                      <div className="space-y-1">
+                        {visibleSuggested.length > 0 && (
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+                            {q ? "Matching in Space" : "Popular in Space"}
+                          </div>
+                        )}
+                        <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1">
+                          {visiblePopular.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              disabled={tagBusy}
+                              onClick={() => onAssignTag({ tagId: t.id })}
+                              className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface hover:border-accent hover:bg-surface-hover px-2.5 py-1 text-[11px] font-medium text-content-secondary hover:text-content-primary transition-colors cursor-pointer"
+                            >
+                              <span>#{t.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 

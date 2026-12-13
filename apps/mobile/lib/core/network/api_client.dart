@@ -1192,6 +1192,64 @@ class PrivateGlApiClient {
     return TagRecord.fromJson(data);
   }
 
+  Future<List<TagRecord>> getMediaTagSuggestions(
+    String mediaId, {
+    int limit = 12,
+  }) async {
+    final data = await _get<Map<String, dynamic>>(
+      '/tags/media/$mediaId/suggestions',
+      query: {'limit': limit},
+    );
+    final rawItems = data['items'] as List<dynamic>? ?? const [];
+    final tags = <TagRecord>[];
+    for (final entry in rawItems) {
+      if (entry is Map<String, dynamic>) {
+        final rawTag = entry['tag'];
+        if (rawTag is Map<String, dynamic>) {
+          tags.add(TagRecord.fromJson(rawTag));
+        }
+      }
+    }
+    return tags;
+  }
+
+  Future<TagSuggestionsResponse> getTagSuggestions(
+    String tagId, {
+    int limit = 48,
+    double minScore = 0.52,
+  }) async {
+    final data = await _get<Map<String, dynamic>>(
+      '/tags/$tagId/suggestions',
+      query: {
+        'limit': limit,
+        'minScore': minScore,
+      },
+    );
+    return TagSuggestionsResponse.fromJson(data);
+  }
+
+  Future<int> acceptTagSuggestions(
+    String tagId,
+    List<String> mediaIds,
+  ) async {
+    final data = await _post<Map<String, dynamic>>(
+      '/tags/$tagId/suggestions/accept',
+      data: {'mediaIds': mediaIds},
+    );
+    return (data['affectedCount'] as num?)?.toInt() ?? mediaIds.length;
+  }
+
+  Future<int> rejectTagSuggestions(
+    String tagId,
+    List<String> mediaIds,
+  ) async {
+    final data = await _post<Map<String, dynamic>>(
+      '/tags/$tagId/suggestions/reject',
+      data: {'mediaIds': mediaIds},
+    );
+    return (data['affectedCount'] as num?)?.toInt() ?? mediaIds.length;
+  }
+
   Future<PersonSummaryRecord> createPerson(String name) async {
     final data = await _post<Map<String, dynamic>>(
       '/people',

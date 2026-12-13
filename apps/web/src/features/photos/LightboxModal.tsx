@@ -103,6 +103,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
 
   const [addingTag, setAddingTag] = useState(false);
   const [tagOptions, setTagOptions] = useState<TagRecord[]>([]);
+  const [suggestedTags, setSuggestedTags] = useState<TagRecord[]>([]);
   const [tagNameInput, setTagNameInput] = useState("");
   const [tagBusy, setTagBusy] = useState(false);
 
@@ -256,6 +257,28 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       window.clearTimeout(timer);
     };
   }, [addingPerson, personNameInput]);
+
+  useEffect(() => {
+    if (!addingTag || !photoId) {
+      setSuggestedTags([]);
+      return;
+    }
+    let cancelled = false;
+    setSuggestedTags([]);
+    api.tags
+      .getSuggestionsForMedia(photoId, 12)
+      .then((res) => {
+        if (!cancelled) {
+          setSuggestedTags(res.items.map((entry) => entry.tag));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSuggestedTags([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [addingTag, photoId]);
 
   useEffect(() => {
     if (!addingTag) return;
@@ -1131,6 +1154,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
               personBusy={personBusy}
               addingTag={addingTag}
               tagOptions={tagOptions}
+              suggestedTags={suggestedTags}
               tagNameInput={tagNameInput}
               tagBusy={tagBusy}
               onCloseInfo={() => setInfoOpen(false)}
