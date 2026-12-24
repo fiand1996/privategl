@@ -61,3 +61,6 @@ jobs:
 
       - name: Run build (types & bundle)
         run: pnpm build
+
+      - name: Run API tests
+        run: pnpm --filter api test
