@@ -6,6 +6,7 @@
     "dev": "turbo run dev",
     "start": "turbo run start",
     "lint": "turbo run lint",
+    "api:test": "pnpm --filter api test",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "ml:install": "node scripts/polyglot-task.mjs ml install",
     "ml:pip": "node scripts/polyglot-task.mjs ml pip",
