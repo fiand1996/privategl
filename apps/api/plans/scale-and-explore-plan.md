@@ -38,7 +38,7 @@ flowchart LR
 3. People & Unassigned Faces
 4. Formats & Metadata Topics
 5. Places & Pending Geocode count
-6. Equipment & Gear Lab (EXIF)
+6. Camera & Lens Gear (EXIF)
 7. Top Tags
 
 Akibatnya: 1 section berat menyandera seluruh halaman di `<Skeleton>`, 1 perubahan kecil (misal rename 1 person / tambah 1 tag) memaksa hitung ulang semua 7 domain, dan section bawah (*below the fold*) ikut memperlambat *initial load*.
@@ -53,7 +53,7 @@ Manfaatkan endpoint yang sudah ada + pecah sisanya menjadi endpoint kecil per do
 | Duplicate Finder Banner | `GET /api/v1/explore/duplicates/summary` | ✅ Selesai |
 | People & Unassigned Faces | `GET /api/v1/explore/people-summary` | ✅ Selesai |
 | Places | `GET /api/v1/explore/places?page=1&limit=12` (+ O(log N) probe) | ✅ Selesai |
-| Equipment & Gear Lab | `GET /api/v1/explore/gear` | ✅ Selesai |
+| Camera & Lens Gear | `GET /api/v1/explore/gear` | ✅ Selesai |
 | Top Tags | `GET /api/v1/tags?page=1&limit=20` (+ SWR cache) | ✅ Selesai |
 
 ### Cache & SSE Invalidation Per-Domain *(Diimplementasi)*
@@ -64,7 +64,7 @@ Manfaatkan endpoint yang sudah ada + pecah sisanya menjadi endpoint kecil per do
 
 ### Frontend & Mobile Compatibility *(Diimplementasi)*
 - **Web (`ExploreView.tsx` & `SearchView.tsx`)**:
-  - Render per-section dengan skeleton lokal masing-masing + lazy-load `IntersectionObserver` (`rootMargin: 300px`) untuk **Gear Lab** dan **Tags Collection**.
+  - Render per-section dengan skeleton lokal masing-masing + lazy-load `IntersectionObserver` (`rootMargin: 300px`) untuk **Camera & Lens Gear** dan **Tags Collection**.
   - Aktifkan `restorePolicy: "always"` pada `useViewRestoration` di `ExploreView.tsx`.
   - `SearchView.tsx` hanya memanggil `/explore/highlights` + `/explore/places?limit=6`.
 - **Mobile (`apps/mobile`)**:

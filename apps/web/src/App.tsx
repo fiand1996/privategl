@@ -78,7 +78,7 @@ export const App: React.FC = () => {
       <AssistantDrawerProvider>
         <Suspense fallback={<FullScreenLoader />}>
         <Routes>
-          {/* Dedicated Full-Width Search Experience (No Sidebar) */}
+          {/* Dedicated Full-Width Search View (No Sidebar) */}
           <Route
             path="/search"
             element={<SearchView key={activeSpace?.id || "default"} />}
@@ -89,7 +89,7 @@ export const App: React.FC = () => {
             <Route path="/" element={<Navigate to="/photos" replace />} />
             <Route path="/photos" element={<PhotosView />} />
 
-            {/* Explore Hub, Curated Detail & Map Views */}
+            {/* Explore, Category Detail & Map Views */}
             <Route path="/explore" element={<ExploreView />} />
             <Route path="/explore/moments" element={<MomentsView />} />
             <Route path="/explore/moments/:key" element={<MomentDetailView />} />
@@ -101,7 +101,7 @@ export const App: React.FC = () => {
             <Route path="/explore/places" element={<ExplorePlacesView />} />
             <Route path="/map" element={<MapView />} />
 
-            {/* Albums Hub & Album Detail View */}
+            {/* Albums & Album Detail Views */}
             <Route path="/albums" element={<AlbumsView />} />
             <Route path="/albums/:id" element={<AlbumDetailView />} />
 

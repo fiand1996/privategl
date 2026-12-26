@@ -66,7 +66,7 @@ final folderCacheProvider = NotifierProvider<FolderCacheNotifier, int>(
 );
 
 /// Bounded LRU in-memory cache for `FoldersBrowserScreen` snapshots so Back/Up
-/// navigation restores folder contents and scroll position instantaneously with
+/// navigation restores folder contents and scroll position immediately with
 /// zero unnecessary requests to the server while staying synced with local
 /// mutations and SSE events.
 class FolderCacheNotifier extends Notifier<int> {

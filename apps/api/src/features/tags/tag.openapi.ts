@@ -42,7 +42,7 @@ export const tagOpenApiRoutes: RouteDoc[] = [
     method: "get",
     path: "/tags/{id}/suggestions",
     tag: "Tags",
-    summary: "Find candidate media matching a tag using SigLIP multi-prototype learning",
+    summary: "Find candidate media matching a tag using SigLIP multi-prototype similarity",
     spaceScoped: true,
     role: "viewer",
     params: [pathParam("id", "Tag ID")],

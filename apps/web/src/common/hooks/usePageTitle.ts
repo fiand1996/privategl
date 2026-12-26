@@ -50,7 +50,7 @@ export function resolveRouteTitle(pathname: string, search: string): string {
   if (pathname === "/explore") return formatPageTitle("Explore");
   if (pathname === "/explore/moments") return formatPageTitle("Moments");
   if (pathname.startsWith("/explore/moments/")) return formatPageTitle("Moment");
-  if (pathname === "/explore/curated") return formatPageTitle("Curated");
+  if (pathname === "/explore/curated") return formatPageTitle("Collection");
   if (pathname === "/explore/duplicates") return formatPageTitle("Duplicates");
   if (pathname === "/explore/people") return formatPageTitle("People");
   if (pathname.startsWith("/explore/people/")) return formatPageTitle("Person");

@@ -253,7 +253,7 @@ export function computeHighlightsOnDb(
     {
       id: MediaTopic.VIDEOS,
       title: "Motion Videos",
-      description: "All captured video reels and recordings",
+      description: "All video files",
       count: agg.totalVideos,
     },
   ];

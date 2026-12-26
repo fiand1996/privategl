@@ -179,7 +179,7 @@ export const TagSuggestionsModal: React.FC<TagSuggestionsModalProps> = ({
               </h2>
               <p className="text-xs text-content-muted">
                 {data
-                  ? `Trained on ${data.positiveExampleCount} indexed ${data.positiveExampleCount === 1 ? "photo" : "photos"} · ${data.rejectedExampleCount} rejected`
+                  ? `Based on ${data.positiveExampleCount} indexed ${data.positiveExampleCount === 1 ? "photo" : "photos"} · ${data.rejectedExampleCount} rejected`
                   : "Analyzing visual embeddings in this Space..."}
                 {acceptedTotal > 0 ? ` · ${acceptedTotal} tagged this session` : ""}
               </p>
@@ -255,7 +255,7 @@ export const TagSuggestionsModal: React.FC<TagSuggestionsModalProps> = ({
             <EmptyState
               icon={<Sparkles className="h-8 w-8 text-accent" />}
               title={`Need at least ${data.minExamplesRequired} indexed examples`}
-              description={`#${tagName} currently has ${data.positiveExampleCount} photo${data.positiveExampleCount === 1 ? "" : "s"} with SigLIP embeddings. Tag a few more photos (and ensure Semantic Search ML indexing is enabled) so PrivateGL can learn this concept.`}
+              description={`#${tagName} currently has ${data.positiveExampleCount} photo${data.positiveExampleCount === 1 ? "" : "s"} with SigLIP embeddings. Tag a few more photos (and ensure Semantic Search ML indexing is enabled) so PrivateGL can match visually similar photos.`}
             />
           ) : items.length === 0 ? (
             <EmptyState

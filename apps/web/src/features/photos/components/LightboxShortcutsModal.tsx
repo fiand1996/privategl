@@ -31,7 +31,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     ],
   },
   {
-    title: "Curation & Actions",
+    title: "Organization & Actions",
     items: [
       { keys: ["F"], description: "Toggle Favorite" },
       { keys: ["1 – 5"], description: "Set star rating (press again to clear)" },

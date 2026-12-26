@@ -154,7 +154,7 @@ export const ExploreCategoryView: React.FC = () => {
       case "favorite":
         return {
           title: "Favorites",
-          subtitle: "All your starred and favorited memories",
+          subtitle: "All your favorited items",
           icon: Heart,
           iconColor: "text-danger fill-danger",
           iconBg: "bg-danger-subtle text-danger",
@@ -162,7 +162,7 @@ export const ExploreCategoryView: React.FC = () => {
       case "rating":
         return {
           title: `${value}-Star Rated Media`,
-          subtitle: `Curated photos with ${value} star rating`,
+          subtitle: `Items rated ${value} stars`,
           icon: Star,
           iconColor: "text-warning fill-warning",
           iconBg: "bg-warning-subtle text-warning",
@@ -240,7 +240,7 @@ export const ExploreCategoryView: React.FC = () => {
         if (value === MediaTopic.PANORAMAS) {
           return {
             title: "Panoramas",
-            subtitle: "Ultra-wide landscape and panoramic vista photos (2:1+)",
+            subtitle: "Wide panoramic photos (aspect ratio 2:1 or wider)",
             icon: MountainSnow,
             iconColor: "text-accent",
             iconBg: "bg-accent-subtle text-accent",
@@ -294,7 +294,7 @@ export const ExploreCategoryView: React.FC = () => {
         if (value === MediaTopic.VIDEOS) {
           return {
             title: "Motion Videos",
-            subtitle: "All video reels and recordings",
+            subtitle: "All video files",
             icon: Video,
             iconColor: "text-accent",
             iconBg: "bg-accent-subtle text-accent",
@@ -302,14 +302,14 @@ export const ExploreCategoryView: React.FC = () => {
         }
         return {
           title: "Topic Collection",
-          subtitle: "Curated metadata topic",
+          subtitle: "Metadata topic",
           icon: ImageIcon,
           iconColor: "text-accent",
           iconBg: "bg-accent-subtle text-accent",
         };
       default:
         return {
-          title: "Curated Collection",
+          title: "Collection",
           subtitle: "Filtered collection from Explore",
           icon: ImageIcon,
           iconColor: "text-accent",
