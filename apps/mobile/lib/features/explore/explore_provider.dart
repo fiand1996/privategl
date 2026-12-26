@@ -69,7 +69,7 @@ final exploreSessionProvider =
 );
 
 /// Preserves loaded Explore sections per active Space so switching tabs back to
-/// Explore renders instantaneously without a loading spinner while revalidating
+/// Explore renders immediately without a loading spinner while revalidating
 /// in the background.
 class ExploreSessionNotifier extends Notifier<ExploreSessionState> {
   @override

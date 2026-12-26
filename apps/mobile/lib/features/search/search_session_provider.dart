@@ -91,7 +91,7 @@ final searchSessionProvider =
 
 /// Preserves the last general Search filters, loaded timeline groups,
 /// metadata, and scroll offset within the active Space so closing and
-/// returning to Search feels instantaneous while staying synced via SSE.
+/// returning to Search restores immediately while staying synced via SSE.
 class SearchSessionNotifier extends Notifier<SearchSessionState> {
   StreamSubscription<SseEvent>? _sseSub;
 

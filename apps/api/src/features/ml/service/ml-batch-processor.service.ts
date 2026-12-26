@@ -34,8 +34,8 @@ import { VectorSearchService } from "./vector-search.service.js";
 import {
   MediaCharacterAssignment,
   MediaTagAssignment,
-  ZeroShotTaggerService,
-} from "./zero-shot-tagger.service.js";
+  AutoTaggerService,
+} from "./auto-tagger.service.js";
 
 const log = createScopedLogger("MlBatchProcessorService");
 
@@ -288,13 +288,13 @@ export class MlBatchProcessorService {
 
     if (scannedIds.length > 0) {
       db.transaction((tx) => {
-        tagsAssigned = ZeroShotTaggerService.applyTagsToMediaBatchInTx(
+        tagsAssigned = AutoTaggerService.applyTagsToMediaBatchInTx(
           tx,
           spaceId,
           tagAssignments,
           { source: MediaTagSource.ILLUSTRATION, replaceMediaIds: scannedIds }
         );
-        const charRes = ZeroShotTaggerService.syncIllustrationCharactersToPeopleInTx(
+        const charRes = AutoTaggerService.syncIllustrationCharactersToPeopleInTx(
           tx,
           spaceId,
           characterAssignments,
@@ -364,7 +364,7 @@ export class MlBatchProcessorService {
     const scannedAt = new Date();
     if (scannedIds.length > 0) {
       db.transaction((tx) => {
-        tagsAssigned = ZeroShotTaggerService.applyTagsToMediaBatchInTx(
+        tagsAssigned = AutoTaggerService.applyTagsToMediaBatchInTx(
           tx,
           spaceId,
           tagAssignments,

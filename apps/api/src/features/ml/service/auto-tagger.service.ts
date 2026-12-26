@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "../../../common/db/index.js";
 import { mediaFaces, people } from "../../people/schema/people.schema.js";
 import { mediaTags, tags } from "../../tags/schema/tag.schema.js";
-import { formatCharacterDisplayName } from "../helper/zero-shot-tagger.helper.js";
+import { formatCharacterDisplayName } from "../helper/auto-tagger.helper.js";
 import type { MlTagIllustrationCharacterResult } from "./ml-client.service.js";
 
 export { formatCharacterDisplayName };
@@ -32,7 +32,7 @@ export interface ApplyMediaTagsOptions {
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export class ZeroShotTaggerService {
+export class AutoTaggerService {
   /**
    * Upserts tag definitions inside `spaceId` and creates missing `media_tags` links
    * in a single transaction, returning the number of link rows attempted.
@@ -128,7 +128,7 @@ export class ZeroShotTaggerService {
 
   /**
    * Maps WD-Tagger category-4 character detections into Space-scoped `people`
-   * profiles and `media_faces` links so characters browse & search seamlessly in People.
+   * profiles and `media_faces` links so characters can be browsed and searched in People.
    */
   public static syncIllustrationCharactersToPeopleInTx(
     tx: DbTransaction,

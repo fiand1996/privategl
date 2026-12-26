@@ -371,7 +371,7 @@ export const AlbumsView: React.FC = () => {
               Albums
             </h1>
             <p className="text-xs sm:text-sm text-content-muted mt-1">
-              Folder collections and curated virtual albums
+              Folder collections, virtual albums, and smart albums
             </p>
           </div>
 

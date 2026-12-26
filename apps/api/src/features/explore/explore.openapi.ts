@@ -15,7 +15,7 @@ export const exploreOpenApiRoutes: RouteDoc[] = [
     method: "get",
     path: "/explore/highlights",
     tag: "Explore",
-    summary: "Get Explore quick highlights, cover IDs, rating distribution, smart topics, and pending places count",
+    summary: "Get Explore quick highlights, cover IDs, rating distribution, metadata topics, and pending places count",
     spaceScoped: true,
     role: "viewer",
     responseSchema: ExploreHighlightsResponseSchema,

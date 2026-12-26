@@ -12,14 +12,14 @@ Designed for personal photo libraries, Camera RAW archives, videos, screenshots,
 
 - **🗂️ Multi-Space Organization & Roles**: Keep personal photos, screenshots, artwork, and shared libraries separate in isolated Spaces with `Owner`, `Editor`, and `Viewer` permissions.
 - **🖼️ Justified Mosaic Timeline & Scrubber**: Browse date-grouped photos and videos in a clean aspect-ratio-preserving grid with quick date scrubbing, hover video/GIF playback, Favorites, star ratings, Archive, and Trash with auto-purge retention.
-- **⚡ Fast Thumbnails & Smooth Video Playback**: Automatically prepares lightweight previews for large photos, Camera RAW files, and videos while keeping your original files untouched on disk.
-- **🔍 Powerful Search & Filters**: Find any photo by filename, description, tags, people, places, camera/lens gear, rating, date range, or visual similarity.
-- **✨ Moments, Explore, People & Map**: Revisit automatic _On This Day_ memories, _Location Trips_, and _Monthly Highlights_, browse curated topics, explore your photos on an interactive world map, group faces/characters, and clean up exact, pixel-identical (_Same Image_), and near/burst duplicates.
+- **⚡ Thumbnails & Video Transcoding**: Automatically prepares lightweight previews for large photos, Camera RAW files, and browser-compatible video proxies while keeping your original files untouched on disk.
+- **🔍 Search & Filters**: Find any photo by filename, description, tags, people, places, camera/lens gear, rating, date range, or visual similarity.
+- **✨ Moments, Explore, People & Map**: Revisit automatic _On This Day_ items, _Location Trips_, and _Monthly Highlights_, browse metadata topics, explore your photos on an interactive world map, group faces/characters, and clean up exact, pixel-identical (_Same Image_), and near/burst duplicates.
 - **📁 Albums & Folder Browser**: Organize with auto-discovered folder albums or custom virtual albums, browse your directory tree, upload via drag-and-drop, move files, and download selections as ZIP archives.
 - **🎨 Built-In Photo & AI Editor**: Rotate and crop photos directly in the Lightbox, or optionally remove backgrounds and upscale 2x via local ML—or edit with text prompts via admin-configured AI providers (Gemini, fal.ai, OpenAI Images, OpenRouter)—saving as a copy or overwriting the original.
-- **🧠 Optional Machine Learning Features**: Optionally connect a local or remote GPU ML service to unlock natural-language visual search, automatic photo & illustration tagging, multi-prototype face/character grouping with negative-memory feedback, custom tag learning by example (_Find More_) with Lightbox visual tag suggestions, and text search inside screenshots and documents.
+- **🧠 Optional Machine Learning Features**: Optionally connect a local or remote GPU ML service to enable natural-language visual search, automatic photo & illustration tagging, multi-prototype face/character grouping with negative-memory feedback, custom tag matching by example (_Find More_) with Lightbox visual tag suggestions, and text search inside screenshots and documents.
 - **🤖 Optional AI Gallery Assistant**: Connect local or cloud LLM providers (OpenAI-compatible, Gemini, Anthropic) with privacy & Space controls to search your library, inspect duplicates, ask about selected photos or the active page in the drawer, and organize metadata, capture dates, tags, people, ratings, albums, or Trash with confirmation-gated actions.
-- **🎨 Customizable Themes & Mobile-Friendly UI**: Switch between dark and light themes with custom accent colors, designed to feel crisp on both desktop and mobile screens.
+- **🎨 Customizable Themes & Mobile-Friendly UI**: Switch between dark and light themes with custom accent colors, designed for both desktop and mobile screens.
 
 ---
 

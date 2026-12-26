@@ -128,7 +128,7 @@ export const MomentsView: React.FC = () => {
                 Moments
               </h1>
               <p className="text-xs sm:text-sm text-content-muted">
-                On This Day memories, location trips, and curated monthly highlights
+                On This Day, location trips, and monthly highlights
               </p>
             </div>
           </div>

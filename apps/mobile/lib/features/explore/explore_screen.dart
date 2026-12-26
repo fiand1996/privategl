@@ -438,7 +438,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           ] else ...[
             _HighlightCoverCard(
               title: 'Favorites',
-              subtitle: '${highlights.totalFavorites} starred memories',
+              subtitle: '${highlights.totalFavorites} starred items',
               icon: Icons.favorite,
               accentColor: p.danger,
               coverUrl: highlights.favoriteCoverId != null
@@ -470,7 +470,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             const SizedBox(height: 10),
             _HighlightCoverCard(
               title: 'Top Rated (5 Stars)',
-              subtitle: '${highlights.fiveStarCount} master shots',
+              subtitle: '${highlights.fiveStarCount} 5-star items',
               icon: Icons.star,
               accentColor: p.warning,
               coverUrl: highlights.topRatedCoverId != null
@@ -1129,7 +1129,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               ),
             ),
 
-          // Zone 6: Equipment & Gear Lab
+          // Zone 6: Camera & Lens Gear
           if (_gear.cameras.isNotEmpty ||
               _gear.lenses.isNotEmpty ||
               _gear.focalLengths.isNotEmpty ||
@@ -1138,7 +1138,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             const SizedBox(height: 24),
             const _SectionHeader(
               icon: Icons.camera_alt_outlined,
-              title: 'Equipment & Gear Lab',
+              title: 'Camera & Lens Gear',
             ),
             const SizedBox(height: 10),
             if (_gear.cameras.isNotEmpty) ...[

@@ -1,5 +1,5 @@
 {
-  "name": "with-vite-react",
+  "name": "privategl",
   "private": true,
   "scripts": {
     "build": "turbo run build",

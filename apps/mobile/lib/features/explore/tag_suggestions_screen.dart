@@ -220,7 +220,7 @@ class _TagSuggestionsScreenState extends ConsumerState<TagSuggestionsScreen> {
                 children: [
                   Text(
                     res != null
-                        ? 'Trained on ${res.positiveExampleCount} indexed photos · ${res.rejectedExampleCount} rejected'
+                        ? 'Based on ${res.positiveExampleCount} indexed photos · ${res.rejectedExampleCount} rejected'
                         : 'Analyzing visual embeddings...',
                     style: TextStyle(fontSize: 12, color: p.contentMuted),
                   ),
@@ -295,7 +295,7 @@ class _TagSuggestionsScreenState extends ConsumerState<TagSuggestionsScreen> {
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      '${widget.tagTitle} has ${res.positiveExampleCount} photo(s) with SigLIP embeddings. Tag a few more photos so PrivateGL can learn this concept.',
+                                      '${widget.tagTitle} has ${res.positiveExampleCount} photo(s) with SigLIP embeddings. Tag a few more photos so PrivateGL can match visually similar photos.',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         fontSize: 13,

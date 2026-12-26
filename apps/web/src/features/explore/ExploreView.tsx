@@ -473,7 +473,7 @@ export const ExploreView: React.FC = () => {
           Explore
         </h1>
         <p className="text-xs sm:text-sm text-content-muted mt-1">
-          Discover your library by people, curated topics, camera gear, and tags
+          Browse your library by people, topics, camera gear, and tags
         </p>
       </div>
 
@@ -519,7 +519,7 @@ export const ExploreView: React.FC = () => {
                     Favorites
                   </h3>
                   <p className="text-xs text-content-muted">
-                    {highlights.totalFavorites} starred memories
+                    {highlights.totalFavorites} starred items
                   </p>
                 </div>
               </div>
@@ -559,7 +559,7 @@ export const ExploreView: React.FC = () => {
                   </h3>
                   <p className="text-xs text-content-muted">
                     {highlights.ratingDistribution.find((r) => r.rating === 5)?.count || 0}{" "}
-                    master shots
+                    5-star items
                   </p>
                 </div>
               </div>
@@ -893,12 +893,12 @@ export const ExploreView: React.FC = () => {
           </section>
         )}
 
-        {/* Zone 4: Equipment & Gear Lab (lazy-loaded near viewport) */}
+        {/* Zone 4: Camera & Lens Gear (lazy-loaded near viewport) */}
         <div ref={gearSentinelRef}>
           <section className="space-y-5">
             <h2 className="text-sm font-bold uppercase tracking-wider text-content-subtle flex items-center gap-2">
               <Camera className="h-4 w-4 text-accent" />
-              Equipment & Gear Lab
+              Camera & Lens Gear
             </h2>
 
             {!gear && gearLoading ? (

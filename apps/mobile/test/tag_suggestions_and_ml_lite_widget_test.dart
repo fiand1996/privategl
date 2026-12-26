@@ -164,7 +164,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Need at least 3 indexed examples'), findsOneWidget);
-    expect(find.textContaining('Trained on 2 indexed photos'), findsOneWidget);
+    expect(find.textContaining('Based on 2 indexed photos'), findsOneWidget);
     expect(find.textContaining('Tag All'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -239,7 +239,7 @@ void main() {
     ]);
     expect(find.text('74%'), findsNothing);
     expect(find.text('Tag All (1)'), findsOneWidget);
-    expect(find.textContaining('Trained on 5 indexed photos'), findsOneWidget);
+    expect(find.textContaining('Based on 5 indexed photos'), findsOneWidget);
 
     // Tap Tag All for remaining candidate (m_3)
     await tester.tap(find.text('Tag All (1)'));

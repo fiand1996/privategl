@@ -381,7 +381,7 @@ export const FoldersView: React.FC = () => {
     [spaceScope, toastError],
   );
 
-  // Hydrate instantly from bounded LRU cache or fetch if missing/dirty
+  // Hydrate from bounded LRU cache or fetch if missing/dirty
   const prevNavKeyRef = useRef(navKey);
 
   useEffect(() => {
@@ -542,7 +542,7 @@ export const FoldersView: React.FC = () => {
     }
   }, [visibleEntries, allVisibleSelected, clearSelection]);
 
-  // Unified File Manager Selection (supports Shift+Click seamlessly across folders and files)
+  // Unified File Manager Selection (supports Shift+Click across folders and files)
   const applyEntrySelection = (
     key: FolderEntryKey,
     shiftKey: boolean,
